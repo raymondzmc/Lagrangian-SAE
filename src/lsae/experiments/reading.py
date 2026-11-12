@@ -95,3 +95,9 @@ def family_value(members: list[dict], k: float, metric: str) -> tuple[float, str
         return value, "interpolated"
     l0, value = min(points, key=lambda p: abs(math.log(p[0]) - math.log(k)))
     return value, f"closest run (L0 {l0:.1f}); target not bracketed"
+
+
+def at_fractions(rows: list[dict], key: str, fractions: list[float]) -> list[float | None]:
+    """A logged quantity at shares of the way through training: the logged step nearest each share."""
+    last = rows[-1]["step"]
+    return [min(rows, key=lambda row: abs(row["step"] - fraction * last)).get(key) for fraction in fractions]

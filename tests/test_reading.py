@@ -129,3 +129,11 @@ def test_a_swept_family_enters_comparisons_by_interpolation_at_k():
     assert value == pytest.approx(0.85) and how == "interpolated"
     value, how = family_value(members[:1], 16, "explained_variance")
     assert value == 0.80 and how.startswith("closest run")
+
+
+def test_a_logged_quantity_is_read_at_shares_of_the_way_through_training():
+    from lsae.experiments.reading import at_fractions
+
+    rows = [{"step": step, "l0": 100.0 - step, "coef": step / 10} for step in range(0, 100, 20)] + [{"step": 99, "l0": 1.0}]
+    assert at_fractions(rows, "l0", [0.0, 0.5, 1.0]) == [100.0, 60.0, 1.0]      # the logged step nearest each share
+    assert at_fractions(rows, "coef", [0.2, 1.0]) == [2.0, None]                # None where the nearest row lacks it

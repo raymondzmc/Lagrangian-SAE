@@ -1,0 +1,112 @@
+"""The one training loop.
+
+Each step: the trainable computes its task loss and reports its counts; the objective
+turns the counts into a penalty with the coefficients as they stand; one optimiser
+step; then the objective updates its coefficients from the same batch's hard counts.
+"""
+
+import itertools
+import math
+import time
+
+import numpy as np
+import torch
+
+from lsae.build import build_objective, build_trainable
+from lsae.config import RunConfig
+from lsae.data.activations import ActivationSource, site_widths
+from lsae.training.runlog import RunDir
+
+
+def lr_factor(step: int, n_steps: int, warmup_steps: int, min_factor: float) -> float:
+    """Linear warm-up to 1 over ``warmup_steps``, then a half cosine down to ``min_factor``."""
+    if step < warmup_steps:
+        return (step + 1) / warmup_steps
+    progress = (step - warmup_steps) / max(1, n_steps - warmup_steps)
+    return min_factor + (1.0 - min_factor) * 0.5 * (1.0 + math.cos(math.pi * min(progress, 1.0)))
+
+
+def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
+    """Train one trainable under one objective. Returns (trainable, objective, summary)."""
+    torch.manual_seed(cfg.run.seed)
+    device = cfg.run.device
+    source = ActivationSource(model, cfg.site, train_tokens[:cfg.optim.train_contexts],
+                              cfg.data.batch_contexts, cfg.data.drop_first_position, device)
+    d_in, d_out = site_widths(model, cfg.site)
+    trainable = build_trainable(cfg.trainable, d_in, d_out).to(device)
+    objective = build_objective(cfg.objective)
+
+    # Scales and thresholds are set from the first batches of the training stream,
+    # which are then trained on like any others.
+    section = cfg.trainable
+    n_scale = section.normalise.batches if section.normalise.kind != "none" else 0
+    n_calibrate = section.calibration.batches if section.calibration is not None else 0
+    first = list(itertools.islice(iter(source), max(n_scale, n_calibrate)))
+    trainable.fit_scales(first[:n_scale])
+    trainable.calibrate(first[:n_calibrate])
+    del first
+
+    optim = cfg.optim
+    optimizer = torch.optim.Adam(trainable.parameters(), lr=optim.lr, betas=tuple(optim.betas), eps=optim.eps)
+    max_norm = optim.max_grad_norm if optim.max_grad_norm is not None else float("inf")
+    n_steps = len(source)
+    tail_start = n_steps - max(1, n_steps // 10)
+    tail = {term.count: [] for term in objective.terms}
+    tokens_seen = 0
+    started = time.time()
+
+    for step, batch in enumerate(source):
+        lr = optim.lr * lr_factor(step, n_steps, optim.warmup_steps, optim.min_lr_factor)
+        for group in optimizer.param_groups:
+            group["lr"] = lr
+
+        out = trainable.training_step(batch)
+        penalty = objective.loss(out.counts)
+        loss = out.task_loss + penalty + out.aux_loss
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        grad_norm = torch.nn.utils.clip_grad_norm_(trainable.parameters(), max_norm)
+        optimizer.step()
+        trainable.after_optimizer_step()
+        objective.update(out.counts)
+
+        tokens_seen += batch.x_in.shape[0]
+        if step >= tail_start:
+            for term in objective.terms:
+                tail[term.count].append(term.controller.value)
+        if step % cfg.log.every_steps == 0 or step == n_steps - 1:
+            row = {
+                "step": step,
+                "tokens": tokens_seen,
+                "loss": loss.item(),
+                "task_loss": out.task_loss.item(),
+                "penalty": float(penalty),
+                "aux_loss": out.aux_loss.item(),
+                "lr": lr,
+                "grad_norm": float(grad_norm),
+                **out.metrics,
+                **objective.log(),
+                **trainable.pop_window_stats(),
+                "seconds": time.time() - started,
+            }
+            if hasattr(trainable, "threshold"):
+                row["threshold_mean"] = trainable.threshold.mean().item()
+            run.log(row)
+        every = cfg.log.checkpoint_every_steps
+        if every is not None and (step + 1) % every == 0:
+            run.save_checkpoint(checkpoint(cfg, trainable, objective))
+
+    stats = objective.summary()
+    for count, values in tail.items():
+        stats[count]["mean_last_10pct"] = sum(values) / len(values)
+    summary = {
+        "steps": n_steps,
+        "tokens": tokens_seen,
+        "train_seconds": time.time() - started,
+        "objective": stats,
+    }
+    return trainable, objective, summary
+
+
+def checkpoint(cfg: RunConfig, trainable, objective) -> dict:
+    return {"config": cfg.to_dict(), "trainable": trainable.state_dict(), "objective": objective.state()}

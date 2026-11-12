@@ -63,7 +63,7 @@ class ActivationSource:
 
     def token_batch(self, index: int) -> torch.Tensor:
         rows = self.tokens[index * self.batch_contexts:(index + 1) * self.batch_contexts]
-        return torch.from_numpy(np.ascontiguousarray(rows)).long().to(self.device)
+        return torch.from_numpy(np.array(rows, dtype=np.int64)).to(self.device)
 
     def __iter__(self) -> Iterator[Batch]:
         for index in range(len(self)):

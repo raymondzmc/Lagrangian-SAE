@@ -44,7 +44,7 @@ def evaluate(model, reconstructor, tokens: np.ndarray, site: SiteSection, batch_
 
     for index in range(n_batches):
         rows = tokens[index * batch_contexts:(index + 1) * batch_contexts]
-        batch = torch.from_numpy(np.ascontiguousarray(rows)).long().to(device)
+        batch = torch.from_numpy(np.array(rows, dtype=np.int64)).to(device)
         x_in, x_tgt = read_site(model, site, batch)
         shape = x_tgt[:, first:].shape
         y = x_tgt[:, first:].reshape(-1, shape[-1])

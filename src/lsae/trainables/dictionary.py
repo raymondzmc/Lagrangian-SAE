@@ -5,6 +5,9 @@
     a  = activation(z)                         (jumprelu | topk | batchtopk)
     y' = a W_dec + b_dec                       (decoder rows kept at unit norm)
 
+The decoder is used through ``F.normalize``, so its gradient never has a component
+along a row, and rows are set back to unit norm after every optimiser step.
+
 The reconstruction returned to callers is ``y' * out_scale``, in the model's units.
 The sparsity penalty is not computed here: ``training_step`` reports the count of
 active latents and the objective decides what to do with it.
@@ -91,6 +94,9 @@ class Dictionary(nn.Module):
         if not bool(self.scales_fitted):
             raise RuntimeError("call fit_scales before training, calibrating or reconstructing")
 
+    def _rows(self) -> torch.Tensor:
+        return F.normalize(self.W_dec, dim=1)
+
     def _pre(self, x_in: torch.Tensor) -> torch.Tensor:
         x = x_in / self.in_scale
         if self.cfg.pre_bias:
@@ -134,7 +140,7 @@ class Dictionary(nn.Module):
         z = self._pre(batch.x_in)
         acts, count = self._activate(z, training=True)
         y = batch.x_tgt / self.out_scale
-        y_hat = acts @ self.W_dec + self.b_dec
+        y_hat = acts @ self._rows() + self.b_dec
         sse = (y_hat - y).pow(2).sum(-1)  # per token, normalised units
 
         per_token = sse if self.cfg.recon.reduction == "sum" else sse / self.d_out
@@ -178,7 +184,7 @@ class Dictionary(nn.Module):
         values, indices = dead_z.topk(min(aux.k, n_dead), dim=-1, sorted=False)
         aux_acts = torch.zeros_like(dead_z).scatter_(-1, indices, values)
         residual = (y - y_hat).detach()
-        error = (residual - aux_acts @ self.W_dec[dead]).pow(2).sum(-1).mean()
+        error = (residual - aux_acts @ self._rows()[dead]).pow(2).sum(-1).mean()
         variance = (residual - residual.mean(0)).pow(2).sum(-1).mean()
         return aux.coefficient * (error / variance).nan_to_num(0.0)
 
@@ -187,16 +193,9 @@ class Dictionary(nn.Module):
         """Reconstruction in the model's units and the activations, as used at inference."""
         self._require_scales()
         acts, _ = self._activate(self._pre(x_in), training=False)
-        return (acts @ self.W_dec + self.b_dec) * self.out_scale, acts
+        return (acts @ self._rows() + self.b_dec) * self.out_scale, acts
 
     # ------------------------------------------------------- around the optimiser
-
-    @torch.no_grad()
-    def before_optimizer_step(self) -> None:
-        """Remove the part of the decoder gradient that would change row norms."""
-        if self.W_dec.grad is not None:
-            rows = F.normalize(self.W_dec.data, dim=1)
-            self.W_dec.grad -= (self.W_dec.grad * rows).sum(dim=1, keepdim=True) * rows
 
     @torch.no_grad()
     def after_optimizer_step(self) -> None:

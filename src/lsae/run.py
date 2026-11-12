@@ -1,0 +1,84 @@
+"""Run one config from start to finish: ``python -m lsae.run configs/<test>/<run>.yaml``.
+
+Everything that defines the run is in the YAML file. The only command-line switch,
+``--force``, replaces an existing finished run of the same name.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+import torch
+import yaml
+
+from lsae.build import build_trainable
+from lsae.config import RunConfig, load_config
+from lsae.data.activations import site_widths
+from lsae.data.tokens import TokenStore
+from lsae.evaluation.metrics import evaluate
+from lsae.training.loop import checkpoint, train
+from lsae.training.runlog import RunDir, environment
+
+
+def load_model(name: str, device: str):
+    from transformer_lens import HookedTransformer
+
+    model = HookedTransformer.from_pretrained(name, device=device)
+    model.eval()
+    for parameter in model.parameters():
+        parameter.requires_grad_(False)
+    return model
+
+
+def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore) -> dict:
+    rows = store.rows(getattr(cfg.data, cfg.eval.split))[:cfg.eval.contexts]
+    return evaluate(model, trainable, rows, cfg.site, cfg.eval.batch_contexts,
+                    cfg.data.drop_first_position, cfg.eval.spliced_loss, cfg.run.device)
+
+
+def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
+    run = RunDir(cfg.run.out_dir, cfg.run.name, force=force)
+    run.write_config(cfg)
+    model = model if model is not None else load_model(cfg.model.name, cfg.run.device)
+    store = TokenStore(cfg.data.token_file)
+
+    trainable, objective, summary = train(cfg, model, store.rows(cfg.data.train), run)
+    run.save_checkpoint(checkpoint(cfg, trainable, objective))
+    final = {
+        "run": cfg.run.name,
+        "test": cfg.run.test,
+        "arm": cfg.run.arm,
+        "seed": cfg.run.seed,
+        **summary,
+        "eval_split": cfg.eval.split,
+        "eval": _evaluate(cfg, model, trainable, store),
+        "environment": environment(cfg.run.device),
+    }
+    run.write_final(final)
+    return final
+
+
+def evaluate_run(run_dir: str | Path, model=None) -> dict:
+    """Score a finished run's checkpoint again with the evaluation settings in its config."""
+    run_dir = Path(run_dir)
+    cfg = RunConfig.model_validate(yaml.safe_load((run_dir / "config.yaml").read_text()))
+    model = model if model is not None else load_model(cfg.model.name, cfg.run.device)
+    state = torch.load(run_dir / "checkpoint.pt", map_location=cfg.run.device, weights_only=True)
+    trainable = build_trainable(cfg.trainable, *site_widths(model, cfg.site)).to(cfg.run.device)
+    trainable.load_state_dict(state["trainable"])
+    return _evaluate(cfg, model, trainable, TokenStore(cfg.data.token_file))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("config", type=Path)
+    parser.add_argument("--force", action="store_true", help="replace a finished run of the same name")
+    args = parser.parse_args()
+    final = execute(load_config(args.config), force=args.force)
+    print(json.dumps({key: final[key] for key in ("run", "steps", "tokens", "train_seconds")}))
+    print(json.dumps({key: value for key, value in final["eval"].items() if key != "frequency_histogram"}))
+    print(json.dumps(final["objective"]))
+
+
+if __name__ == "__main__":
+    main()

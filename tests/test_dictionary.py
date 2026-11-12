@@ -196,7 +196,6 @@ def test_the_decoder_gradient_loses_its_component_along_each_row():
     m.fit_scales([b])
     m.calibrate([b])
     m.training_step(b).task_loss.backward()
-    m.before_optimizer_step()
     along = (m.W_dec.grad * m.W_dec.data).sum(dim=1)
     assert torch.allclose(along, torch.zeros(N_LATENTS), atol=1e-6)
 

@@ -158,3 +158,25 @@ def test_t2_reads_its_points_from_finished_runs_and_names_incomplete_methods(tmp
     assert "left out, not every layer has two budgets yet: A" in out
     assert "| TopK | 8 | 3 |" in out and "| TopK | 16 |" in out
     assert "Outcome by the reading rule:" in out
+
+
+def test_fetch_with_checkpoints_does_not_ask_again_for_a_checkpoint_already_here(tmp_path):
+    machine, laptop, fake_bin = tmp_path / "machine", tmp_path / "laptop", tmp_path / "bin"
+    for name in ("t1-A-k16-s42", "t1-A-k64-s42"):
+        run_dir(machine / "runs", name, final={"run": name})
+        (machine / "runs" / name / "checkpoint.pt").write_text("weights of " + name)
+    (machine / "logs").mkdir()
+    run_dir(laptop / "runs", "t1-A-k16-s42", final={"run": "t1-A-k16-s42"})
+    (laptop / "runs" / "t1-A-k16-s42" / "checkpoint.pt").write_text("already here")
+    fake_bin.mkdir()
+    # the stand-in for ssh records the command it was asked to run, then runs it
+    (fake_bin / "ssh").write_text(f'#!/bin/bash\necho "${{@: -1}}" >> {tmp_path}/asked\nexec bash -c "${{@: -1}}"\n')
+    (fake_bin / "ssh").chmod(0o755)
+    env = {"PATH": f"{fake_bin}:/usr/bin:/bin"}
+    result = subprocess.run(["bash", str(ROOT / "scripts" / "remote" / "fetch.sh"), "2222", "10.0.0.1", str(machine),
+                             "--checkpoints"], capture_output=True, text=True, cwd=laptop, env=env)
+    assert result.returncode == 0, result.stderr
+    assert (laptop / "runs" / "t1-A-k64-s42" / "checkpoint.pt").read_text() == "weights of t1-A-k64-s42"
+    assert (laptop / "runs" / "t1-A-k16-s42" / "checkpoint.pt").read_text() == "already here"
+    asked = (tmp_path / "asked").read_text()
+    assert "--exclude=runs/t1-A-k16-s42/checkpoint.pt" in asked and "t1-A-k64-s42/checkpoint.pt" not in asked

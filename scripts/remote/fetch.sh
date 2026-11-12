@@ -12,7 +12,13 @@ port="$1"
 host="$2"
 dest="${3:-/workspace/lsae}"
 exclude="--exclude=checkpoint.pt"
-if [ "${4:-}" = "--checkpoints" ]; then exclude=""; fi
+if [ "${4:-}" = "--checkpoints" ]; then
+  # a checkpoint is about 150 MB: leave out the ones that are already here
+  exclude=""
+  for kept in runs/*/checkpoint.pt; do
+    [ -f "$kept" ] && exclude="$exclude --exclude=$kept"
+  done
+fi
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 # shellcheck disable=SC2086

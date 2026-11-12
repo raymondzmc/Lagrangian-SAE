@@ -16,6 +16,13 @@ Arms (all at the same budget, each with three data-order seeds):
 - ``topk-pooled``: the K largest per token over all layers, on activations divided by each
   neuron's scale. No training.
 - ``topk-uniform-zero``: ``topk-uniform`` with dropped neurons at zero, one seed, for the record.
+- ``topk-contrib`` and ``topk-pooled-contrib``: not in the plan. The two top-k baselines with
+  neurons ranked by magnitude times the norm of their output weights, the size of what
+  dropping a neuron removes from the residual stream. Added on 2026-11-12 after the learned
+  mask's runs and the plan's untrained baselines had been read: every one of the plan's
+  controls ranks neurons without regard to how much their output matters, so none of them
+  could show whether the learned mask's gain is more than that. The plan's rules are applied
+  to the plan's controls; the outcome with these two included is given beside it.
 
 A change to the plan, made on 2026-11-12 before any T3 run: the plan zeroes a dropped
 neuron. GPT-2's neurons are GELU units that sit a little below zero when off, and on a
@@ -54,6 +61,7 @@ BANDWIDTH = 0.2  # in units of a neuron's mean absolute activation
 NEIGHBOUR_STEP = 0.06  # the uniform baseline is also run this far below and above each budget
 UNTRAINED = ("M-pct", "topk-uniform", "topk-pooled")
 CONTROLS = ("M-pct", "topk-realloc", "topk-pooled")  # what needs no training of thresholds
+EXTRA_CONTROLS = ("topk-contrib", "topk-pooled-contrib")  # added to the plan's; also untrained
 # (multiplier step, learning rate). The first four were run first; 0.03 beat 0.003 by so much
 # (KL 0.50 against 1.07 at the same sparsity after 600 steps) that 0.1 was added before choosing.
 PILOTS = tuple((eta, lr) for lr in (0.003, 0.03) for eta in (0.01, 0.1)) + ((0.1, 0.1), (0.3, 0.1))
@@ -104,8 +112,12 @@ def config(arm: str, budget: int, seed: int, *, step_size: float | None = None,
         c["trainable"]["mask"] = {"kind": "topk_layer", "k": [budget // N_LAYERS] * N_LAYERS}
         if arm == "topk-uniform-zero":
             c["trainable"]["off_value"] = "zero"
-    elif arm == "topk-pooled":
+    elif arm == "topk-contrib":
+        c["trainable"]["mask"] = {"kind": "topk_layer", "k": [budget // N_LAYERS] * N_LAYERS, "score": "contribution"}
+    elif arm in ("topk-pooled", "topk-pooled-contrib"):
         c["trainable"]["mask"] = {"kind": "topk_pooled", "k": budget}
+        if arm == "topk-pooled-contrib":
+            c["trainable"]["mask"]["score"] = "contribution"
     elif arm == "topk-realloc":
         c["trainable"]["mask"] = {"kind": "topk_layer", "k": list(_need(per_layer, "a per-layer allocation", arm))}
     elif arm == "M-dual" or arm.startswith("M-pilot"):
@@ -143,6 +155,11 @@ def static_configs() -> list[dict]:
             out += [config("topk-uniform", size, seed) for size in neighbours(budget)]
         out.append(config("topk-uniform-zero", budget, SEEDS[0]))
     return out
+
+
+def extra_configs() -> list[dict]:
+    """The two controls added to the plan's, at every budget and seed. No training."""
+    return [config(arm, budget, seed) for arm in EXTRA_CONTROLS for budget in BUDGETS for seed in SEEDS]
 
 
 def pilot_configs() -> list[dict]:
@@ -187,11 +204,15 @@ def improvement(kl: float, active: float, uniform_curve: list[tuple[float, float
     return 1.0 - kl / uniform_kl_at(uniform_curve, active)
 
 
-def outcome(table: dict[int, dict[str, list[float]]]) -> str:
-    """The first rule that fits. ``table[budget][arm]`` is the arm's improvement in each seed."""
+def outcome(table: dict[int, dict[str, list[float]]], controls: tuple[str, ...] = CONTROLS) -> str:
+    """The first rule that fits. ``table[budget][arm]`` is the arm's improvement in each seed.
+
+    ``controls`` are the untrained arms the rules compare the learned mask with: the plan's,
+    unless the two added ones are asked for as well.
+    """
     learned_min = {b: min(arms["M-dual"]) for b, arms in table.items()}
     learned_mean = {b: statistics.fmean(arms["M-dual"]) for b, arms in table.items()}
-    control_mean = {b: {name: statistics.fmean(values) for name, values in arms.items() if name in CONTROLS}
+    control_mean = {b: {name: statistics.fmean(values) for name, values in arms.items() if name in controls}
                     for b, arms in table.items()}
     shown = ", ".join(f"K={b}: {learned_min[b]:.0%}" for b in table)
 
@@ -212,7 +233,7 @@ def outcome(table: dict[int, dict[str, list[float]]]) -> str:
     clear = [b for b in table
              if learned_min[b] >= 0.25
              and all(min(l - c for l, c in zip(table[b]["M-dual"], values)) >= 0.10
-                     for name, values in table[b].items() if name in CONTROLS)]
+                     for name, values in table[b].items() if name in controls)]
     if len(clear) >= 2:
         return (f"3: a clear gain at K = {', '.join(map(str, clear))} (at least 25% over uniform top-k and 10 points "
                 f"over every untrained control, in every seed; {shown}); candidate 4(a) leads")
@@ -262,7 +283,7 @@ def read(finals: list[dict]) -> dict:
                    "top1": [f["eval"]["top1_agreement"] for f in members.values()],
                    "improvement": [gain(f, seed) for seed, f in members.items()]}
             rows.append(row)
-            if arm == "M-dual" or arm in CONTROLS:
+            if arm == "M-dual" or arm in CONTROLS + EXTRA_CONTROLS:
                 table.setdefault(budget, {})[arm] = row["improvement"]
             if arm == "M-dual":
                 layers = [f["eval"]["active_per_layer"] for f in members.values()]

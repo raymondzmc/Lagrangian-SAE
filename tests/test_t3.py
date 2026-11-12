@@ -182,3 +182,35 @@ def test_the_fixed_sweep_matches_the_multiplier_when_its_improvement_is_within_f
         100: "the multiplier is ahead by 10.0 points"}
     assert t3.fixed_verdict([{"budget": 100, "dual_improvement": 0.50, "fixed_improvement": 0.60}]) == {
         100: "the fixed coefficient is ahead by 10.0 points"}
+
+
+# ------------------------------------------------------------------ two controls the plan does not have
+
+
+def test_the_added_controls_are_the_two_top_k_baselines_ranked_by_what_a_neuron_writes():
+    from test_t1_configs import differing
+
+    uniform, contrib = t3.config("topk-uniform", 1848, 42), t3.config("topk-contrib", 1848, 42)
+    assert differing(uniform, contrib) == {"run.name", "run.arm", "trainable.mask.score"}
+    assert RunConfig.model_validate(contrib).trainable.mask.score == "contribution"
+    pooled, pooled_contrib = t3.config("topk-pooled", 1848, 42), t3.config("topk-pooled-contrib", 1848, 42)
+    assert differing(pooled, pooled_contrib) == {"run.name", "run.arm", "trainable.mask.score"}
+    names = [c["run"]["name"] for c in t3.extra_configs()]
+    assert len(names) == len(set(names)) == 18 and "t3-topk-pooled-contrib-K3684-s1" in names
+    for c in t3.extra_configs():
+        assert RunConfig.model_validate(c).n_steps == 0
+
+
+def test_the_outcome_can_be_read_with_the_added_controls_beside_the_plans():
+    learned = [[0.80, 0.81, 0.79]] * 3
+    plan_only = table(learned, {"M-pct": [[0.0] * 3] * 3})
+    assert t3.outcome(plan_only).startswith("3:")
+    with_added = table(learned, {"M-pct": [[0.0] * 3] * 3, "topk-contrib": [[0.78, 0.78, 0.77]] * 3})
+    assert t3.outcome(with_added).startswith("3:")                               # the plan's rule looks at the plan's controls
+    verdict = t3.outcome(with_added, controls=t3.CONTROLS + t3.EXTRA_CONTROLS)
+    assert verdict.startswith("2:") and "topk-contrib" in verdict
+
+
+def test_the_added_controls_are_in_the_table_the_outcome_reads():
+    runs = some_runs() + [finished("topk-contrib", 100, seed, 100, 1.5) for seed in (42, 0, 1)]
+    assert t3.read(runs)["table"][100]["topk-contrib"] == pytest.approx([0.25, 0.25, 0.25])

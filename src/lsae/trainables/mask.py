@@ -16,6 +16,10 @@ deciding what is kept:
 - ``topk_pooled``: the K largest of ``|a_i - b_i| / s_i`` over all layers, per token, ranked
   on the unmodified model's activations. Nothing to train.
 
+Either top-k can instead rank by ``|a_i - b_i| * ||w_i||``, with ``w_i`` the neuron's output
+weights: the size of what dropping the neuron removes from the residual stream. That is a
+quantity in the same units in every layer.
+
 The model's weights are frozen and are not part of this module's state. The task loss is
 the KL divergence from the unmodified model's next-token distribution to the masked
 model's, averaged over tokens. Masks apply at every position; positions before
@@ -44,6 +48,8 @@ class NeuronMask(nn.Module):
             self.threshold = nn.Parameter(torch.zeros(self.n_layers, self.n_neurons))
         if kind == "topk_layer" and len(cfg.mask.k) != self.n_layers:
             raise ValueError(f"topk_layer needs one k per layer: {len(cfg.mask.k)} given for {self.n_layers} layers")
+        out_norm = torch.stack([model.blocks[layer].mlp.W_out.detach().norm(dim=-1) for layer in range(self.n_layers)])
+        self.register_buffer("out_norm", out_norm, persistent=False)  # the model's, so not part of this module's state
         self.register_buffer("scale", torch.ones(self.n_layers, self.n_neurons))
         self.register_buffer("baseline", torch.zeros(self.n_layers, self.n_neurons))
         self.register_buffer("prepared", torch.tensor(False))
@@ -114,7 +120,9 @@ class NeuronMask(nn.Module):
 
     def _pooled(self, tokens: torch.Tensor) -> torch.Tensor:
         with torch.no_grad():
-            score = ((self._clean_activations(tokens) - self.baseline).abs() / self.scale).flatten(2)
+            magnitude = (self._clean_activations(tokens) - self.baseline).abs()
+            weighted = magnitude * self.out_norm if self.cfg.mask.score == "contribution" else magnitude / self.scale
+            score = weighted.flatten(2)
             chosen = score.topk(self.cfg.mask.k, dim=-1).indices
             return torch.zeros_like(score, dtype=torch.bool).scatter_(-1, chosen, True).view(
                 *score.shape[:2], self.n_layers, self.n_neurons)
@@ -136,7 +144,10 @@ class NeuronMask(nn.Module):
             estimate = torch.sign(deviation) * self.scale[layer] * jumprelu(magnitude, theta, bandwidth)
             return out.detach() + estimate - estimate.detach(), step(magnitude, theta, bandwidth).sum(-1), keep
         if kind == "topk_layer":
-            chosen = deviation.detach().abs().topk(self.cfg.mask.k[layer], dim=-1).indices
+            score = deviation.detach().abs()
+            if self.cfg.mask.score == "contribution":
+                score = score * self.out_norm[layer]
+            chosen = score.topk(self.cfg.mask.k[layer], dim=-1).indices
             keep = torch.zeros_like(acts, dtype=torch.bool).scatter_(-1, chosen, True)
         else:
             keep = pooled[:, :, layer]

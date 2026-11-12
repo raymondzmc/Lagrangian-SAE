@@ -202,11 +202,16 @@ class ThresholdMask(Strict):
 class TopKLayerMask(Strict):
     kind: Literal["topk_layer"]
     k: list[int]  # neurons kept per token, one entry per layer
+    # ranked by magnitude, or by magnitude times the norm of the neuron's output weights (added
+    # after T3's first runs; absent, and so "magnitude", in every run before)
+    score: Literal["magnitude", "contribution"] = "magnitude"
 
 
 class TopKPooledMask(Strict):
     kind: Literal["topk_pooled"]
-    k: int  # neurons kept per token over all layers, ranked on activations divided by each neuron's scale
+    k: int  # neurons kept per token over all layers
+    # ranked on magnitude divided by each neuron's scale, or on magnitude times the norm of its output weights
+    score: Literal["scaled", "contribution"] = "scaled"
 
 
 class NeuronMaskSection(Strict):

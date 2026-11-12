@@ -4,7 +4,7 @@
 # those machines once every run of theirs is verified here (`fleet.py destroy --finished`
 # refuses otherwise). It stops, so that someone looks, when
 #
-#   - a machine it watched was destroyed (new results are on the laptop),
+#   - the last machine with some label was destroyed (that batch of runs is on the laptop),
 #   - a stage or a run failed somewhere,
 #   - a machine could not be reached twice in a row,
 #   - or no machine is left.
@@ -39,10 +39,17 @@ while true; do
     done
     gone="$(fleet destroy --finished | cut -c1-300)"
     echo "$gone"
-    if echo "$gone" | grep -q 'destroyed'; then
-      echo "$(stamp) stopping: machines were destroyed; their runs are here"
-      exit 0
-    fi
+    gone_ids="$(echo "$gone" | grep 'destroyed' | cut -d: -f1 | tr '\n' ' ')"
+    for label in $(echo "$status" | awk '{print $2}' | sort -u); do
+      left=0
+      for id in $(echo "$status" | awk -v label="$label" '$2 == label {print $1}'); do
+        case " $gone_ids " in *" $id "*) ;; *) left=$((left + 1)) ;; esac
+      done
+      if [ "$left" -eq 0 ]; then
+        echo "$(stamp) stopping: every machine labelled $label is destroyed; its runs are here"
+        exit 0
+      fi
+    done
   fi
   failed="$(echo "$status" | grep 'FAILED:' | awk '{print $1}')"
   for id in $failed; do

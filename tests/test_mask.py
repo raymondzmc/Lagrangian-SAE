@@ -227,3 +227,45 @@ def test_thresholds_still_learn_with_a_mean_off_value():
     (out.task_loss + 0.1 * out.counts["active"].ste.mean()).backward()
     assert m.threshold.grad.abs().sum() > 0
     assert set(m.state_dict()) == {"threshold", "scale", "baseline", "prepared", "steps"}
+
+
+# ------------------------------------------------------------------ top-k by what a neuron writes
+
+
+def out_norms(model):
+    """The norm of each neuron's output weights: how far a unit of its activation moves the residual stream."""
+    return torch.stack([model.blocks[layer].mlp.W_out.norm(dim=-1) for layer in range(N_LAYERS)])
+
+
+def test_per_layer_top_k_can_rank_by_the_size_of_what_each_neuron_writes():
+    model = unsettled(tiny_model())
+    with torch.no_grad():
+        model.blocks[0].mlp.W_out[:4] *= 50.0                     # four neurons whose output is large whatever they do
+    by_size, by_write = mean_off(model, kind="topk_layer", k=[3, 5]), mean_off(model, kind="topk_layer", k=[3, 5], score="contribution")
+    batch = tokens(seed=3)
+    kept = by_write.kept(batch)
+    assert (kept[:, :, 0].sum(-1) == 3).all() and (kept[:, :, 1].sum(-1) == 5).all()
+    acts = clean_activations(model, batch)[:, :, 0]               # layer 0 sees the unmodified model
+    score = (acts - by_write.baseline[0]).abs() * out_norms(model)[0]
+    assert torch.equal(kept[:, :, 0], torch.zeros_like(score, dtype=torch.bool).scatter(-1, score.topk(3).indices, True))
+    assert kept[:, :, 0, :4].float().mean() > 0.6 > by_size.kept(batch)[:, :, 0, :4].float().mean()
+
+
+def test_pooled_top_k_can_rank_all_layers_by_the_size_of_what_each_neuron_writes():
+    model = unsettled(tiny_model())
+    m = mean_off(model, kind="topk_pooled", k=10, score="contribution")
+    batch = tokens(seed=3)
+    kept = m.kept(batch)
+    assert (kept.sum((-1, -2)) == 10).all()
+    score = ((clean_activations(model, batch) - m.baseline).abs() * out_norms(model)).flatten(2)
+    assert torch.equal(kept.flatten(2), torch.zeros_like(score, dtype=torch.bool).scatter(-1, score.topk(10).indices, True))
+
+
+def test_the_ranking_is_by_magnitude_unless_said_and_the_output_norms_are_not_saved():
+    model = unsettled(tiny_model())
+    assert NeuronMaskSection.model_validate({"kind": "neuron_mask", "calibration_batches": 2,
+                                             "mask": {"kind": "topk_layer", "k": [3, 5]}}).mask.score == "magnitude"
+    m = mean_off(model, kind="topk_layer", k=[3, 5], score="contribution")
+    assert set(m.state_dict()) == {"scale", "baseline", "prepared", "steps"}
+    with pytest.raises(ValueError):
+        make(model, kind="topk_layer", k=[3, 5], score="importance")

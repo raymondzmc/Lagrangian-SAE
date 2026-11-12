@@ -106,6 +106,8 @@ def t3_tables(finals: list[dict], runs: Path) -> None:
         missing = [name for name in t3.CONTROLS if any(name not in arms for arms in complete.values())]
         if missing or len(complete) < len(t3.BUDGETS):
             print(f"(interim: {len(complete)} of {len(t3.BUDGETS)} budgets; controls not yet in: {', '.join(missing) or 'none'})")
+        if any(name in arms for arms in complete.values() for name in t3.EXTRA_CONTROLS):
+            print(f"With the two controls added to the plan's: {t3.outcome(complete, controls=t3.CONTROLS + t3.EXTRA_CONTROLS)}")
 
     if report["allocation"]:
         layers = len(next(iter(report["allocation"].values())))

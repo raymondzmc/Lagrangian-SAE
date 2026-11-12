@@ -48,7 +48,9 @@ BANDWIDTH = 0.2  # in units of a neuron's mean absolute activation
 NEIGHBOUR_STEP = 0.06  # the uniform baseline is also run this far below and above each budget
 UNTRAINED = ("M-pct", "topk-uniform", "topk-pooled")
 CONTROLS = ("M-pct", "topk-realloc", "topk-pooled")  # what needs no training of thresholds
-PILOTS = tuple((eta, lr) for lr in (0.003, 0.03) for eta in (0.01, 0.1))  # (multiplier step, learning rate)
+# (multiplier step, learning rate). The first four were run first; 0.03 beat 0.003 by so much
+# (KL 0.50 against 1.07 at the same sparsity after 600 steps) that 0.1 was added before choosing.
+PILOTS = tuple((eta, lr) for lr in (0.003, 0.03) for eta in (0.01, 0.1)) + ((0.1, 0.1), (0.3, 0.1))
 PILOT_CONTEXTS = 4800  # 600 steps
 
 

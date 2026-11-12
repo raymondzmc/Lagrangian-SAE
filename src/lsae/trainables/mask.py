@@ -1,0 +1,187 @@
+"""A mask on the model's own MLP neurons (T3).
+
+For neuron i of a layer with activation a_i after the nonlinearity (the value the MLP's
+output projection multiplies), the masked model uses ``a_i`` when the neuron is kept and
+0 otherwise. Three ways of deciding:
+
+- ``threshold``: kept when ``|a_i| / s_i > theta_i``, with one learned threshold per
+  neuron. ``s_i`` is the neuron's mean absolute activation, so thresholds and the kernel
+  width are in each neuron's own units. Thresholds get gradients through the same
+  straight-through estimators as JumpReLU and start at per-neuron percentiles, so that
+  every neuron is kept on the same share of tokens.
+- ``topk_layer``: the k largest magnitudes of each layer, per token. Nothing to train.
+- ``topk_pooled``: the K largest of ``|a_i| / s_i`` over all layers, per token, ranked on
+  the unmodified model's activations. Nothing to train.
+
+The model's weights are frozen and are not part of this module's state. The task loss is
+the KL divergence from the unmodified model's next-token distribution to the masked
+model's, averaged over tokens. Masks apply at every position; positions before
+``first_position`` are neither counted nor scored.
+"""
+
+import torch
+from torch import nn
+
+from lsae.config import NeuronMaskSection
+from lsae.data.fused import fused_forward
+from lsae.objectives.estimators import jumprelu, step
+from lsae.objectives.objective import Count
+from lsae.trainables.base import StepOutput
+
+
+class NeuronMask(nn.Module):
+    def __init__(self, cfg: NeuronMaskSection, model, first_position: int):
+        super().__init__()
+        self.cfg = cfg
+        self._model = [model]  # in a list: not a submodule, so never trained or saved from here
+        self.first = first_position
+        self.n_layers, self.n_neurons = model.cfg.n_layers, model.cfg.d_mlp
+        kind = cfg.mask.kind
+        if kind == "threshold":
+            self.threshold = nn.Parameter(torch.zeros(self.n_layers, self.n_neurons))
+        if kind == "topk_layer" and len(cfg.mask.k) != self.n_layers:
+            raise ValueError(f"topk_layer needs one k per layer: {len(cfg.mask.k)} given for {self.n_layers} layers")
+        self.register_buffer("scale", torch.ones(self.n_layers, self.n_neurons))
+        self.register_buffer("prepared", torch.tensor(False))
+        self.register_buffer("steps", torch.tensor(0, dtype=torch.long))
+
+    @property
+    def model(self):
+        return self._model[0]
+
+    # ------------------------------------------------------------ before training
+
+    def _clean_activations(self, tokens: torch.Tensor) -> torch.Tensor:
+        """Neuron activations of the unmodified model, [contexts, positions, layers, neurons]."""
+        points = {(layer, "mlp_post") for layer in range(self.n_layers)}
+        captured = fused_forward(self.model, tokens, capture=points, logits=False).captured
+        return torch.stack([captured[layer, "mlp_post"] for layer in range(self.n_layers)], dim=2)
+
+    @torch.no_grad()
+    def prepare(self, batches: list[torch.Tensor]) -> None:
+        """Per-neuron scales, and for a threshold mask the starting thresholds, from token batches.
+
+        Scales come from the unmodified model. Thresholds are set one layer at a time, each
+        from that layer's activations with the earlier layers already masked, because a
+        layer's activations change once the layers before it are masked. Every neuron then
+        starts kept on the same number of calibration tokens, in the masked model itself.
+        """
+        if not batches:
+            raise ValueError("a neuron mask needs calibration batches")
+        n_tokens = sum(b.shape[0] * (b.shape[1] - self.first) for b in batches)
+        total = torch.zeros_like(self.scale)
+        for tokens in batches:
+            total += self._clean_activations(tokens)[:, self.first:].abs().sum((0, 1))
+        self.scale.copy_((total / n_tokens).clamp_min(1e-8))
+        if self.cfg.mask.kind != "threshold":
+            self.prepared.fill_(True)
+            return
+
+        share = self.cfg.mask.initial_active / (self.n_layers * self.n_neurons)
+        kept_tokens = max(1, round(share * n_tokens))  # tokens on which each neuron starts kept
+        for layer in range(self.n_layers):
+
+            def earlier_masked(index: int, acts: torch.Tensor) -> torch.Tensor:
+                if index >= layer:
+                    return acts
+                return acts * (acts.abs() / self.scale[index] > self.threshold[index])
+
+            top = None
+            for tokens in batches:
+                acts = fused_forward(self.model, tokens, capture={(layer, "mlp_post")}, mlp_post=earlier_masked,
+                                     logits=False).captured[layer, "mlp_post"]
+                magnitude = acts[:, self.first:].abs().flatten(0, 1) / self.scale[layer]
+                candidates = magnitude if top is None else torch.cat([top, magnitude], dim=0)
+                top = candidates.topk(min(kept_tokens + 1, candidates.shape[0]), dim=0).values
+            # halfway between the last magnitude kept and the first one dropped: exactly kept_tokens lie
+            # above it, and none sits on it where rounding could tip it either way
+            self.threshold[layer] = (top[-1] + top[-2]) / 2 if top.shape[0] > 1 else top[-1]
+        self.prepared.fill_(True)
+
+    def _require_prepared(self) -> None:
+        if not bool(self.prepared):
+            raise RuntimeError("call prepare before training or evaluating a neuron mask")
+
+    # ------------------------------------------------------------------- the mask
+
+    def _pooled(self, tokens: torch.Tensor) -> torch.Tensor:
+        with torch.no_grad():
+            score = (self._clean_activations(tokens).abs() / self.scale).flatten(2)
+            chosen = score.topk(self.cfg.mask.k, dim=-1).indices
+            return torch.zeros_like(score, dtype=torch.bool).scatter_(-1, chosen, True).view(
+                *score.shape[:2], self.n_layers, self.n_neurons)
+
+    def _run(self, tokens: torch.Tensor, training: bool):
+        """Masked forward pass: logits, per-layer counts ([contexts, positions] each) and keep masks."""
+        self._require_prepared()
+        kind = self.cfg.mask.kind
+        pooled = self._pooled(tokens) if kind == "topk_pooled" else None
+        counts, kept = [], []
+
+        def mask(layer: int, acts: torch.Tensor) -> torch.Tensor:
+            if kind == "threshold":
+                magnitude = acts.abs() / self.scale[layer]
+                theta = self.threshold[layer]
+                keep = magnitude.detach() > theta
+                out = acts * keep
+                if training:
+                    # the value is exactly the inference one; the gradients are the estimators'
+                    bandwidth = self.cfg.mask.bandwidth
+                    estimate = torch.sign(acts) * self.scale[layer] * jumprelu(magnitude, theta, bandwidth)
+                    out = out.detach() + estimate - estimate.detach()
+                    counts.append(step(magnitude, theta, bandwidth).sum(-1))
+                else:
+                    counts.append(keep.sum(-1).to(acts.dtype))
+            else:
+                if kind == "topk_layer":
+                    chosen = acts.detach().abs().topk(self.cfg.mask.k[layer], dim=-1).indices
+                    keep = torch.zeros_like(acts, dtype=torch.bool).scatter_(-1, chosen, True)
+                else:
+                    keep = pooled[:, :, layer]
+                out = acts * keep
+                counts.append(keep.sum(-1).to(acts.dtype))
+            kept.append(keep)
+            return out
+
+        logits = fused_forward(self.model, tokens, mlp_post=mask).logits
+        return logits, counts, kept
+
+    @torch.no_grad()
+    def kept(self, tokens: torch.Tensor) -> torch.Tensor:
+        """Which neurons the mask keeps, as used at inference: [contexts, positions, layers, neurons]."""
+        _, _, kept = self._run(tokens, training=False)
+        return torch.stack(kept, dim=2)
+
+    @torch.no_grad()
+    def masked_logits(self, tokens: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Logits of the masked model and the number of kept neurons, [contexts, positions, layers]."""
+        logits, counts, _ = self._run(tokens, training=False)
+        return logits, torch.stack(counts, dim=-1)
+
+    def training_step(self, tokens: torch.Tensor) -> StepOutput:
+        with torch.no_grad():
+            clean = fused_forward(self.model, tokens).logits.log_softmax(-1)
+        logits, counts, _ = self._run(tokens, training=True)
+        masked = logits.log_softmax(-1)
+        kl = (clean.exp() * (clean - masked)).sum(-1)[:, self.first:]
+        per_layer = [c[:, self.first:].flatten() for c in counts]
+        total = torch.stack(per_layer).sum(0)
+        named = {"active": Count(ste=total, hard=total.detach())}
+        metrics = {"kl": float(kl.mean()), "active": float(total.detach().mean())}
+        for layer, count in enumerate(per_layer):
+            named[f"active_l{layer}"] = Count(ste=count, hard=count.detach())
+            metrics[f"active_l{layer}"] = float(count.detach().mean())
+        zero = torch.zeros((), device=kl.device, dtype=kl.dtype)
+        return StepOutput(task_loss=kl.mean(), aux_loss=zero, counts=named, acts=None, metrics=metrics,
+                          n_tokens=kl.numel())
+
+    # ------------------------------------------------------- around the optimiser
+
+    @torch.no_grad()
+    def after_optimizer_step(self) -> None:
+        if self.cfg.mask.kind == "threshold":
+            self.threshold.clamp_(min=0.0)
+        self.steps += 1
+
+    def pop_window_stats(self) -> dict[str, float]:
+        return {}

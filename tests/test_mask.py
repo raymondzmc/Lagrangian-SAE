@@ -1,0 +1,165 @@
+"""The neuron mask (T3): the model's own MLP neurons, kept or zeroed per token."""
+
+import pytest
+import torch
+
+from lsae.config import NeuronMaskSection
+from lsae.data.fused import fused_forward
+from lsae.trainables.mask import NeuronMask
+
+from helpers import tiny_model, tiny_tokens, unsettled
+
+N_LAYERS, N_NEURONS = 2, 32   # the tiny model: 64 neurons in all
+
+
+def tokens(n=8, seed=0):
+    return torch.from_numpy(tiny_tokens(n, seed=seed)).long()
+
+
+def make(model, first=1, **mask):
+    section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "mask": mask, "calibration_batches": 2})
+    return NeuronMask(section, model, first_position=first)
+
+
+def thresholds(model, active=16.0, bandwidth=0.2, first=1):
+    m = make(model, first=first, kind="threshold", bandwidth=bandwidth, initial_active=active)
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    return m
+
+
+# ------------------------------------------------------------------ learned thresholds
+
+
+def test_percentile_thresholds_start_with_about_the_asked_number_of_active_neurons():
+    model = unsettled(tiny_model())
+    m = thresholds(model, active=16.0)
+    out = m.training_step(tokens(seed=0))
+    assert out.metrics["active"] == pytest.approx(16.0, rel=0.15)
+    assert out.counts["active"].hard.shape == (8 * 11,)          # one count per scored token
+    per_layer = [out.metrics[f"active_l{layer}"] for layer in range(N_LAYERS)]
+    assert sum(per_layer) == pytest.approx(out.metrics["active"], rel=1e-5)
+
+
+def test_every_neuron_in_every_layer_starts_kept_on_the_same_share_of_tokens():
+    """Later layers too: their thresholds are set with the earlier layers already masked."""
+    model = unsettled(tiny_model())
+    m = thresholds(model, active=16.0)
+    calibration = torch.cat([tokens(seed=0), tokens(seed=1)])
+    kept = m.kept(calibration)                                   # [contexts, positions, layers, neurons]
+    rate = kept[:, 1:].float().mean((0, 1))
+    assert rate.shape == (N_LAYERS, N_NEURONS)
+    assert torch.allclose(rate, torch.full_like(rate, 16 / 64), atol=1e-6)
+
+
+def test_a_mask_that_keeps_everything_leaves_the_model_as_it_was():
+    model = unsettled(tiny_model())
+    m = thresholds(model)
+    with torch.no_grad():
+        m.threshold.fill_(0.0)
+    out = m.training_step(tokens())
+    assert out.task_loss.item() == pytest.approx(0.0, abs=1e-6)
+    assert out.metrics["active"] == pytest.approx(64.0, rel=0.02)   # all but activations of exactly zero
+
+
+def test_the_loss_is_the_divergence_from_the_unmodified_model_and_grows_as_more_is_masked():
+    model = unsettled(tiny_model())
+    loose, tight = thresholds(model, active=32.0), thresholds(model, active=4.0)
+    kl_loose, kl_tight = loose.training_step(tokens()).task_loss, tight.training_step(tokens()).task_loss
+    assert 0 < kl_loose.item() < kl_tight.item()
+    # by hand, for the tight mask: KL(clean || masked), mean over scored positions
+    clean = fused_forward(model, tokens()).logits.log_softmax(-1)
+    keep = tight.kept(tokens())
+    masked = fused_forward(model, tokens(), mlp_post=lambda layer, acts: acts * keep[:, :, layer]).logits.log_softmax(-1)
+    by_hand = (clean.exp() * (clean - masked)).sum(-1)[:, 1:].mean()
+    assert kl_tight.item() == pytest.approx(by_hand.item(), rel=1e-4)
+
+
+def test_training_and_inference_apply_the_same_mask():
+    model = unsettled(tiny_model())
+    m = thresholds(model, active=16.0)
+    out = m.training_step(tokens(seed=3))
+    logits, counts = m.masked_logits(tokens(seed=3))
+    assert torch.equal(out.counts["active"].hard, counts[:, 1:].sum(-1).flatten())
+    clean = fused_forward(model, tokens(seed=3)).logits.log_softmax(-1)
+    kl = (clean.exp() * (clean - logits.log_softmax(-1))).sum(-1)[:, 1:].mean()
+    assert out.task_loss.item() == pytest.approx(kl.item(), rel=1e-6)
+
+
+def test_the_first_position_is_masked_like_any_other_but_neither_counted_nor_scored():
+    model = unsettled(tiny_model())
+    with_first, without = thresholds(model, first=0), thresholds(model, first=1)
+    a, b = with_first.training_step(tokens()), without.training_step(tokens())
+    assert a.counts["active"].hard.shape == (8 * 12,) and b.counts["active"].hard.shape == (8 * 11,)
+    assert b.n_tokens == 8 * 11
+
+
+def test_thresholds_learn_from_the_divergence_and_from_the_count_and_the_model_does_not_move():
+    model = unsettled(tiny_model())
+    m = thresholds(model, active=16.0)
+    out = m.training_step(tokens())
+    out.task_loss.backward(retain_graph=True)
+    from_kl = m.threshold.grad.clone()
+    assert from_kl.abs().sum() > 0
+    m.threshold.grad = None
+    out.counts["active"].ste.mean().backward()
+    from_count = m.threshold.grad
+    assert (from_count <= 0).all() and (from_count < 0).any()      # raising a threshold never adds active neurons
+    assert [name for name, _ in m.named_parameters()] == ["threshold"]
+    assert all(p.grad is None for p in model.parameters())
+
+
+def test_the_kernel_width_follows_each_neurons_own_scale():
+    model = unsettled(tiny_model())
+    m = thresholds(model, bandwidth=0.2)
+    assert m.scale.shape == (N_LAYERS, N_NEURONS) and (m.scale > 0).all()
+    calibration = torch.cat([tokens(seed=0), tokens(seed=1)])
+    acts = torch.stack([fused_forward(model, calibration, capture={(l, "mlp_post")}).captured[l, "mlp_post"]
+                        for l in range(N_LAYERS)], dim=2)
+    assert torch.allclose(m.scale, acts[:, 1:].abs().mean((0, 1)), rtol=1e-4)
+
+
+def test_only_thresholds_and_scales_are_saved_not_the_model():
+    m = thresholds(unsettled(tiny_model()))
+    assert set(m.state_dict()) == {"threshold", "scale", "prepared", "steps"}
+
+
+def test_an_unprepared_mask_is_refused():
+    m = make(tiny_model(), kind="threshold", bandwidth=0.2, initial_active=16.0)
+    with pytest.raises(RuntimeError, match="prepare"):
+        m.training_step(tokens())
+
+
+# ------------------------------------------------------------------ the top-k baselines
+
+
+def test_per_layer_top_k_keeps_exactly_k_neurons_per_token_in_each_layer_by_magnitude():
+    model = unsettled(tiny_model())
+    m = make(model, kind="topk_layer", k=[3, 5])
+    m.prepare([tokens()])
+    kept = m.kept(tokens())
+    assert (kept[:, :, 0].sum(-1) == 3).all() and (kept[:, :, 1].sum(-1) == 5).all()
+    # in layer 0, which the mask reaches first, the kept neurons are the three largest in magnitude
+    acts = fused_forward(model, tokens(), capture={(0, "mlp_post")}).captured[0, "mlp_post"]
+    top = acts.abs().topk(3, dim=-1).indices
+    assert kept[:, :, 0].gather(-1, top).all()
+    out = m.training_step(tokens())
+    assert out.metrics["active"] == pytest.approx(8.0) and out.metrics["active_l1"] == pytest.approx(5.0)
+
+
+def test_pooled_top_k_keeps_k_per_token_over_all_layers_ranked_on_scaled_activations():
+    model = unsettled(tiny_model())
+    m = make(model, kind="topk_pooled", k=10)
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    kept = m.kept(tokens())
+    assert (kept.sum((-1, -2)) == 10).all()
+    assert kept[:, :, 0].sum(-1).float().std() > 0                  # the split between layers varies by token
+    # ranked on the unmodified model's activations divided by each neuron's scale
+    clean = torch.stack([fused_forward(model, tokens(), capture={(l, "mlp_post")}).captured[l, "mlp_post"]
+                         for l in range(N_LAYERS)], dim=2)
+    score = (clean.abs() / m.scale).flatten(2)
+    assert torch.equal(kept.flatten(2), torch.zeros_like(score, dtype=torch.bool).scatter(-1, score.topk(10).indices, True))
+
+
+def test_a_top_k_mask_has_nothing_to_train():
+    m = make(tiny_model(), kind="topk_layer", k=[3, 5])
+    assert list(m.parameters()) == []

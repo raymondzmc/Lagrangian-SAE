@@ -138,6 +138,30 @@ class QuadraticTargetPenalty(Strict):
 Penalty = Annotated[HingePenalty | LinearPenalty | QuadraticTargetPenalty, Field(discriminator="kind")]
 
 
+class ThresholdMask(Strict):
+    kind: Literal["threshold"]
+    bandwidth: float  # width of the rectangle kernel, in units of each neuron's mean absolute activation
+    initial_active: float  # thresholds start at per-neuron percentiles giving about this many active neurons per token
+
+
+class TopKLayerMask(Strict):
+    kind: Literal["topk_layer"]
+    k: list[int]  # neurons kept per token, one entry per layer
+
+
+class TopKPooledMask(Strict):
+    kind: Literal["topk_pooled"]
+    k: int  # neurons kept per token over all layers, ranked on activations divided by each neuron's scale
+
+
+class NeuronMaskSection(Strict):
+    """The model's own MLP neurons, kept or zeroed per token; the model's weights stay frozen."""
+
+    kind: Literal["neuron_mask"]
+    mask: Annotated[ThresholdMask | TopKLayerMask | TopKPooledMask, Field(discriminator="kind")]
+    calibration_batches: int  # training batches used for per-neuron scales and the initial thresholds
+
+
 class FixedController(Strict):
     kind: Literal["fixed"]
     value: float
@@ -207,13 +231,19 @@ class EvalSection(Strict):
 class RunConfig(Strict):
     run: RunSection
     model: ModelSection
-    site: SiteSection
+    site: SiteSection | None  # where a dictionary reads and writes; null for a trainable that wraps the whole model
     data: DataSection
-    trainable: DictionarySection
+    trainable: Annotated[DictionarySection | NeuronMaskSection, Field(discriminator="kind")]
     objective: ObjectiveSection
     optim: OptimSection
     log: LogSection
     eval: EvalSection
+
+    @model_validator(mode="after")
+    def _a_dictionary_needs_a_site(self):
+        if (self.trainable.kind == "dictionary") != (self.site is not None):
+            raise ValueError("site is required for a dictionary and must be null for a neuron mask")
+        return self
 
     @model_validator(mode="after")
     def _budgets_fit_the_splits(self):

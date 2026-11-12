@@ -178,3 +178,93 @@ def test_when_no_candidate_holds_the_budget_nothing_is_chosen_and_the_note_says_
     chosen, notes = t4_derive.choose_step(tmp_path)
     assert chosen is None and "no candidate" in notes[0] and "eta10: off by 8.3%" in notes[0]
     assert t4_derive.dual_configs(tmp_path) == []
+
+
+# ------------------------------------------------------------------ reading the outcome
+
+
+def arms(quad, dual=None, cl_fvu=(0.30, 0.31, 0.29), dual_fvu=(0.30, 0.31, 0.29), dual_dead=(0.01, 0.01, 0.01)):
+    """One budget's arms: ``quad`` maps a coefficient arm to its off-by values, one per seed."""
+    out = {name: {"off_by": list(values), "fvu": [0.4] * len(values), "dead": [0.0] * len(values)} for name, values in quad.items()}
+    out["CL-TopK"] = {"off_by": [0.0] * len(cl_fvu), "fvu": list(cl_fvu), "dead": [0.02] * len(cl_fvu)}
+    if dual is not None:
+        out["J-dual"] = {"off_by": list(dual), "fvu": list(dual_fvu), "dead": list(dual_dead)}
+    return out
+
+
+MISSES = {"J-quad-x0.5": [0.60], "J-quad-x1": [0.30, 0.34, 0.31], "J-quad-x2": [0.15]}
+
+
+def test_off_by_is_the_relative_distance_of_the_final_count_from_the_budget():
+    assert t4.off_by(132.0, 120) == pytest.approx(0.10) and t4.off_by(108.0, 120) == pytest.approx(0.10)
+
+
+def test_the_miss_is_reproduced_and_removed_when_every_coefficient_is_over_ten_percent_off_and_the_multiplier_under_two():
+    lines = t4.outcome(arms(MISSES, dual=[0.004, 0.011, 0.007]))
+    assert lines[0].startswith("holds:") and len(lines) == 1
+
+
+def test_one_seed_of_the_multiplier_two_percent_off_means_the_controller_needs_work_whatever_the_baseline_did():
+    lines = t4.outcome(arms(MISSES, dual=[0.004, 0.025, 0.007]))
+    assert lines[0].startswith("the controller needs work:") and "2.5%" in lines[0]
+
+
+def test_a_baseline_within_three_percent_at_every_coefficient_is_a_miss_not_reproduced():
+    lines = t4.outcome(arms({"J-quad-x0.5": [0.02], "J-quad-x1": [0.01, 0.03, 0.02], "J-quad-x2": [0.01]}, dual=[0.004] * 3))
+    assert lines[0].startswith("not reproduced:")
+
+
+def test_a_baseline_within_three_percent_at_some_coefficients_only_leaves_one_run_instead_of_a_sweep():
+    lines = t4.outcome(arms({"J-quad-x0.5": [0.30], "J-quad-x1": [0.08, 0.09, 0.07], "J-quad-x2": [0.02]}, dual=[0.004] * 3))
+    assert lines[0].startswith("a sweep can hit the target:") and "J-quad-x2" in lines[0]
+    # a coefficient counts as within 3% only if every one of its seeds is
+    lines = t4.outcome(arms({"J-quad-x0.5": [0.30], "J-quad-x1": [0.02, 0.05, 0.02], "J-quad-x2": [0.12]}, dual=[0.004] * 3))
+    assert lines[0].startswith("partial:")
+
+
+def test_between_three_and_ten_percent_is_partial():
+    lines = t4.outcome(arms({"J-quad-x0.5": [0.30], "J-quad-x1": [0.08, 0.09, 0.07], "J-quad-x2": [0.05]}, dual=[0.004] * 3))
+    assert lines[0].startswith("partial:") and "5.0% to 30.0%" in lines[0]
+
+
+def test_without_the_multiplier_arm_the_baselines_reading_is_given_and_marked_as_waiting():
+    lines = t4.outcome(arms(MISSES))
+    assert lines[0].startswith("J-quad is more than 10% off at every coefficient") and "J-dual has not finished" in lines[0]
+
+
+def test_hitting_the_budget_is_not_enough_when_the_error_is_worse_than_cross_layer_top_k_by_more_than_the_spread():
+    worse = t4.outcome(arms(MISSES, dual=[0.004] * 3, dual_fvu=(0.36, 0.35, 0.37)))
+    assert worse[0].startswith("holds:") and worse[1].startswith("hitting the budget is not enough:") and "error" in worse[1]
+    close = t4.outcome(arms(MISSES, dual=[0.004] * 3, dual_fvu=(0.31, 0.32, 0.30)))      # 0.01 worse, spread 0.02
+    assert len(close) == 1
+    dead = t4.outcome(arms(MISSES, dual=[0.004] * 3, dual_dead=(0.12, 0.15, 0.11)))
+    assert dead[1].startswith("hitting the budget is not enough:") and "dead" in dead[1]
+
+
+def finished_run(root, arm, k, seed, l0, fvu, dead_logged, test="t4", multiplier=None):
+    name = f"t4-{arm}-k{k}-s{seed}"
+    (root / name).mkdir(parents=True)
+    rows = [{"step": 0, "l0": 20000.0, "fvu": 1.0}, {"step": 20, "l0": l0 * 2, "fvu": 0.5, "dead_frac": 0.5},
+            {"step": 40, "l0": l0 + 2, "fvu": fvu, "dead_frac": dead_logged}]
+    (root / name / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    objective = {} if multiplier is None else {"l0": {"target": 12.0 * k, "final": multiplier, "mean_last_10pct": multiplier}}
+    (root / name / "final.json").write_text(json.dumps({
+        "run": name, "test": test, "arm": arm, "seed": seed, "steps": 41, "objective": objective,
+        "eval": {"l0": l0, "fvu": fvu, "dead_frac": 0.4, "l0_per_layer": [l0 / 12] * 12, "fvu_per_layer": [fvu] * 12}}))
+
+
+def test_reading_takes_each_arms_runs_in_seed_order_with_the_dead_share_from_the_training_log(tmp_path):
+    for seed, l0 in ((1, 121.0), (42, 132.0), (0, 119.0)):
+        finished_run(tmp_path, "J-dual", 10, seed, l0, 0.30 + seed / 1000, 0.03, multiplier=800.0)
+    finished_run(tmp_path, "CL-TopK", 10, 42, 120.0, 0.28, 0.01)
+    finished_run(tmp_path, "CL-TopK", 20, 42, 240.0, 0.20, 0.01)
+    finished_run(tmp_path, "J-dual-eta10", 10, 42, 120.0, 0.3, 0.0)           # a candidate is not an arm
+    finished_run(tmp_path, "time-CL-TopK", 10, 42, 120.0, 0.8, 0.0, test="t4-timing")
+    report = t4.read(tmp_path)
+    assert set(report) == {10, 20} and set(report[10]) == {"J-dual", "CL-TopK"}
+    dual = report[10]["J-dual"]
+    assert dual["seeds"] == [42, 0, 1] and dual["l0"] == [132.0, 119.0, 121.0]
+    assert dual["off_by"] == pytest.approx([0.10, 1 / 120, 1 / 120])
+    assert dual["dead"] == [0.03] * 3 and dual["never_fired"] == [0.4] * 3      # 8.2M tokens without firing; and the test split
+    assert dual["multiplier"] == [800.0] * 3 and report[10]["CL-TopK"]["multiplier"] == [None]
+    assert dual["l0_per_layer"][0] == pytest.approx([11.0, 119 / 12, 121 / 12])

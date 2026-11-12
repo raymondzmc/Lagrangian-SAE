@@ -10,6 +10,11 @@ JumpReLU transcoder with 32 latents per layer, trained on all sixteen inputs.
   per-layer transcoders' second-layer L0.
 - ``clt-budget-floors``: no penalty; a budget on total L0 (the per-layer transcoders'
   total) and a floor on each layer's L0 (theirs), each enforced by a multiplier.
+  The floors are the per-layer transcoders' median L0 over seeds, and the budget their sum.
+  They were first taken as the mean (0.9875 and 0.25, budget 1.2375). On sixteen inputs L0
+  moves in steps of 1/16, so those floors need 1.0 and 0.25, which is above that budget: no
+  transcoder could meet all three, and in those ten runs the multipliers grew without
+  settling. That version is kept under ``runs/_superseded`` and is not read.
 - ``clt-tanh``, ``clt-tanh-separate``: the penalty of the post the toy comes from (tanh of
   activation times decoder norm) with the norm of the latent's joined decoder weights, and
   with the post's proposed fix, a separate norm per target layer.
@@ -85,7 +90,7 @@ def static_configs() -> list[dict]:
 
 
 def derived_configs(runs_dir: str | Path) -> list[dict]:
-    """The floor arms, once every per-layer run has finished: floors are their mean L0 by layer."""
+    """The floor arms, once every per-layer run has finished: floors are their median L0 by layer."""
     runs = Path(runs_dir)
     per_layer = []
     for seed in SEEDS:
@@ -93,7 +98,7 @@ def derived_configs(runs_dir: str | Path) -> list[dict]:
         if not path.exists():
             return []
         per_layer.append(json.loads(path.read_text())["eval"]["l0_per_layer"])
-    floors = [statistics.fmean(run[layer] for run in per_layer) for layer in range(2)]
+    floors = [statistics.median(run[layer] for run in per_layer) for layer in range(2)]
     return [config(arm, seed, floors=floors) for arm in DERIVED_ARMS for seed in SEEDS]
 
 

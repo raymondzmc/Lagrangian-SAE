@@ -43,7 +43,11 @@ shortened fivefold cannot bring the count down in its first quarter at all. Henc
 budget that starts where the transcoder starts, and candidates of full length.
 """
 
+import json
 import math
+import re
+import statistics
+from pathlib import Path
 
 from lsae.experiments import t1
 
@@ -156,3 +160,108 @@ def timing_configs() -> list[dict]:
         c["run"].update({"name": f"t4-time-{arm}-k{KS[0]}-s{SEEDS[0]}", "test": "t4-timing"})
         out.append(c)
     return out
+
+
+# ------------------------------------------------------------------ reading the outcome
+#
+# experiments.md, T4, read one budget at a time. Where the plan left a rule open, the choice
+# was fixed on 2026-11-12, before any full-length T4 run had finished:
+#
+# - "off by" is taken on the test split, run by run;
+# - an arm is "more than 10% off" when every one of its runs is, "within 3%" when every one
+#   of its runs is, and the multiplier arm is "under 2%" when every one of its runs is;
+# - "worse than cross-layer TopK by more than the spread across seeds": the difference of the
+#   two arms' mean error exceeds the larger of their ranges over seeds;
+# - "more than 10% of latents dead": the mean over seeds of the share that had not fired for
+#   8.2M tokens when training ended.
+
+READ_ARMS = (*QUAD_ARMS, "J-dual", "PL-TopK", "CL-TopK")
+RUN_NAME = re.compile(r"t4-(?P<arm>.+)-k(?P<k>\d+)-s(?P<seed>\d+)")
+OFF_MISS, OFF_HIT, OFF_DUAL, DEAD_LIMIT = 0.10, 0.03, 0.02, 0.10
+
+
+def off_by(l0: float, budget: float) -> float:
+    return abs(l0 - budget) / budget
+
+
+def read(runs_dir: str | Path) -> dict[int, dict[str, dict]]:
+    """Per k and arm, one value per seed (in the order of ``SEEDS``) of what the report needs."""
+    found: dict = {}
+    for path in sorted(Path(runs_dir).glob("t4-*/final.json")):
+        final = json.loads(path.read_text())
+        match = RUN_NAME.fullmatch(final["run"])
+        if match is None or match["arm"] not in READ_ARMS or final.get("test") != "t4":
+            continue
+        found[int(match["k"]), match["arm"], int(match["seed"])] = (final, path.parent)
+    out: dict = {}
+    for k, arm in sorted({(k, arm) for k, arm, _ in found}):
+        entry = {"seeds": [], "l0": [], "off_by": [], "fvu": [], "dead": [], "never_fired": [], "multiplier": [],
+                 "l0_per_layer": [], "fvu_per_layer": []}
+        layers_l0, layers_fvu = [], []
+        for seed in SEEDS:
+            if (k, arm, seed) not in found:
+                continue
+            final, run_dir = found[k, arm, seed]
+            logged = [json.loads(line) for line in (run_dir / "metrics.jsonl").read_text().splitlines()]
+            dead = [row["dead_frac"] for row in logged if "dead_frac" in row]
+            entry["seeds"].append(seed)
+            entry["l0"].append(final["eval"]["l0"])
+            entry["off_by"].append(off_by(final["eval"]["l0"], N_LAYERS * k))
+            entry["fvu"].append(final["eval"]["fvu"])
+            entry["dead"].append(dead[-1] if dead else None)
+            entry["never_fired"].append(final["eval"]["dead_frac"])
+            entry["multiplier"].append(final["objective"].get("l0", {}).get("mean_last_10pct"))
+            layers_l0.append(final["eval"]["l0_per_layer"])
+            layers_fvu.append(final["eval"]["fvu_per_layer"])
+        entry["l0_per_layer"] = [list(column) for column in zip(*layers_l0)]    # [layer][seed]
+        entry["fvu_per_layer"] = [list(column) for column in zip(*layers_fvu)]
+        out.setdefault(k, {})[arm] = entry
+    return out
+
+
+def outcome(arms: dict[str, dict]) -> list[str]:
+    """The reading rules that apply to one budget's arms, the main one first."""
+    quad = {name: arms[name]["off_by"] for name in QUAD_ARMS if name in arms}
+    if not quad:
+        return ["no J-quad run has finished"]
+    span = f"{min(min(v) for v in quad.values()):.1%} to {max(max(v) for v in quad.values()):.1%}"
+    every_miss = all(min(values) > OFF_MISS for values in quad.values())
+    hits = [name for name, values in quad.items() if max(values) <= OFF_HIT]
+    if every_miss:
+        baseline = f"J-quad is more than 10% off at every coefficient ({span})"
+    elif len(hits) == len(quad):
+        baseline = f"J-quad is within 3% at every coefficient ({span})"
+    elif hits:
+        baseline = (f"J-quad is within 3% at {', '.join(hits)} only, of {len(quad)} coefficients tried ({span} over all); "
+                    f"what survives is one run instead of a sweep")
+    else:
+        baseline = f"J-quad is {span} off"
+    dual = arms.get("J-dual")
+    if dual is None:
+        return [f"{baseline}; J-dual has not finished, so nothing is concluded yet"]
+    worst = max(dual["off_by"])
+    if worst >= OFF_DUAL:
+        return [f"the controller needs work: J-dual is {worst:.1%} off its budget in its worst seed, so nothing else is "
+                f"concluded ({baseline})"]
+    reached = f"J-dual is at most {worst:.1%} off"
+    if every_miss:
+        lines = [f"holds: the miss is reproduced and removed. {baseline}; {reached}"]
+    elif len(hits) == len(quad):
+        lines = [f"not reproduced: {baseline}; {reached}"]
+    elif hits:
+        lines = [f"a sweep can hit the target: {baseline}; {reached}"]
+    else:
+        lines = [f"partial: {baseline}; {reached}"]
+    reasons = []
+    reference = arms.get("CL-TopK")
+    if reference is not None:
+        gap = statistics.fmean(dual["fvu"]) - statistics.fmean(reference["fvu"])
+        spread = max(max(dual["fvu"]) - min(dual["fvu"]), max(reference["fvu"]) - min(reference["fvu"]))
+        if gap > spread:
+            reasons.append(f"its error is {gap:.4f} above cross-layer TopK's, more than the spread across seeds ({spread:.4f})")
+    dead = [value for value in dual["dead"] if value is not None]
+    if dead and statistics.fmean(dead) > DEAD_LIMIT:
+        reasons.append(f"{statistics.fmean(dead):.0%} of its latents are dead")
+    if reasons:
+        lines.append("hitting the budget is not enough: " + " and ".join(reasons) + "; firing-rate constraints are the next step")
+    return lines

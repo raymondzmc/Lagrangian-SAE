@@ -33,9 +33,15 @@ neurons. Where the plan left a rule open, the choice made here was fixed before 
 - a control is "within 5 points" at a budget when its mean improvement over seeds is less
   than 5 points below the learned mask's mean;
 - rule 2 applies when that happens for some control at two or more of the three budgets.
+
+The plan's separate question, whether the fixed-coefficient sweep matches the multiplier at
+equal sparsity, is read the same way (fixed on 2026-11-12, before any fixed-coefficient run
+was looked at): the sweep's KL is interpolated at the multiplier's realised sparsity, and it
+"matches" at a budget when its mean improvement is within 5 points of the multiplier's.
 """
 
 import math
+import re
 import statistics
 
 from lsae.experiments import t1
@@ -211,3 +217,94 @@ def outcome(table: dict[int, dict[str, list[float]]]) -> str:
         return (f"3: a clear gain at K = {', '.join(map(str, clear))} (at least 25% over uniform top-k and 10 points "
                 f"over every untrained control, in every seed; {shown}); candidate 4(a) leads")
     return f"4: moderate ({shown}); report it, it does not lead"
+
+
+# ------------------------------------------------------------------ from finished runs to the report's numbers
+
+RUN_NAME = re.compile(r"t3-(?P<arm>.+)-K(?P<budget>\d+)-s(?P<seed>\d+)")
+MATCH_POINTS = 0.05
+
+
+def read(finals: list[dict]) -> dict:
+    """What the T3 report is made of, from the ``final.json`` of every finished T3 run.
+
+    ``rows``: one per budget and arm, with one value per seed. ``table``: the improvements
+    ``outcome`` reads. ``fixed``: the fixed-coefficient sweep against the multiplier, one row per
+    budget and seed. ``allocation``: the learned mask's mean active neurons by layer.
+    ``multiplier``: its multiplier in each seed, averaged over the last 10% of steps.
+    """
+    runs = {}
+    for final in finals:
+        match = RUN_NAME.fullmatch(final["run"])
+        if match is None or match["arm"].startswith("M-pilot"):
+            continue
+        runs[match["arm"], int(match["budget"]), int(match["seed"])] = final
+    curves: dict[int, list] = {}
+    for (arm, _, seed), final in runs.items():
+        if arm == "topk-uniform":
+            curves.setdefault(seed, []).append((final["eval"]["active"], final["eval"]["kl"]))
+    budgets = sorted({budget for arm, budget, _ in runs if arm != "topk-uniform"})
+
+    def gain(final: dict, seed: int) -> float | None:
+        try:
+            return improvement(final["eval"]["kl"], final["eval"]["active"], curves.get(seed, []))
+        except (ValueError, IndexError):
+            return None  # no uniform run of this seed on both sides of this sparsity
+
+    rows, table, fixed, allocation, multiplier = [], {}, [], {}, {}
+    for budget in budgets:
+        for arm in sorted({a for a, b, _ in runs if b == budget}):
+            members = {seed: runs[arm, budget, seed] for seed in SEEDS if (arm, budget, seed) in runs}
+            row = {"budget": budget, "arm": arm, "seeds": list(members),
+                   "active": [f["eval"]["active"] for f in members.values()],
+                   "kl": [f["eval"]["kl"] for f in members.values()],
+                   "ce_delta": [f["eval"]["ce_delta"] for f in members.values()],
+                   "top1": [f["eval"]["top1_agreement"] for f in members.values()],
+                   "improvement": [gain(f, seed) for seed, f in members.items()]}
+            rows.append(row)
+            if arm == "M-dual" or arm in CONTROLS:
+                table.setdefault(budget, {})[arm] = row["improvement"]
+            if arm == "M-dual":
+                layers = [f["eval"]["active_per_layer"] for f in members.values()]
+                allocation[budget] = [statistics.fmean(column) for column in zip(*layers)]
+                multiplier[budget] = [f["objective"]["active"]["mean_last_10pct"] for f in members.values()]
+        for seed in SEEDS:
+            dual = runs.get(("M-dual", budget, seed))
+            sweep = sorted((f["eval"]["active"], f["eval"]["kl"]) for (arm, b, s), f in runs.items()
+                           if arm.startswith("M-fixed-x") and b == budget and s == seed)
+            if dual is None or not sweep:
+                continue
+            active = dual["eval"]["active"]
+            entry = {"budget": budget, "seed": seed, "dual_active": active, "dual_kl": dual["eval"]["kl"],
+                     "dual_improvement": gain(dual, seed)}
+            try:
+                entry["fixed_kl"] = uniform_kl_at(sweep, active)
+                entry["how"] = "interpolated"
+                at = active
+            except ValueError:
+                at, entry["fixed_kl"] = min(sweep, key=lambda p: abs(math.log(p[0]) - math.log(active)))
+                entry["how"] = f"closest run, at {at:.0f} active; the multiplier's sparsity is not bracketed"
+            try:
+                entry["fixed_improvement"] = improvement(entry["fixed_kl"], at, curves.get(seed, []))
+            except (ValueError, IndexError):
+                entry["fixed_improvement"] = None
+            fixed.append(entry)
+    return {"rows": rows, "table": table, "fixed": fixed, "allocation": allocation, "multiplier": multiplier}
+
+
+def fixed_verdict(fixed: list[dict]) -> dict[int, str]:
+    """Per budget: does the fixed-coefficient sweep match the multiplier at equal sparsity?"""
+    out = {}
+    for budget in sorted({row["budget"] for row in fixed}):
+        gaps = [row["dual_improvement"] - row["fixed_improvement"] for row in fixed
+                if row["budget"] == budget and row["dual_improvement"] is not None and row["fixed_improvement"] is not None]
+        if not gaps:
+            continue
+        gap = statistics.fmean(gaps)
+        if abs(gap) < MATCH_POINTS:
+            out[budget] = f"matches the multiplier ({abs(gap) * 100:.1f} points {'behind' if gap >= 0 else 'ahead'} on average)"
+        elif gap > 0:
+            out[budget] = f"the multiplier is ahead by {gap * 100:.1f} points"
+        else:
+            out[budget] = f"the fixed coefficient is ahead by {-gap * 100:.1f} points"
+    return out

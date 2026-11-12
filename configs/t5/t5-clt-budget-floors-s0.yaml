@@ -29,7 +29,7 @@ trainable:
 objective:
   terms:
   - count: l0
-    target: 1.2375
+    target: 1.25
     sense: upper
     penalty:
       kind: hinge
@@ -40,7 +40,7 @@ objective:
       proportional_gain: 0.5
       initial: 0.0
   - count: l0_l0
-    target: 0.9875
+    target: 1.0
     sense: lower
     penalty:
       kind: hinge

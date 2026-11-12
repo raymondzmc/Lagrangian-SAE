@@ -1,5 +1,7 @@
 """T3's arms as configs, and its reading rules as functions (experiments.md, T3)."""
 
+import math
+
 import pytest
 
 from lsae.config import RunConfig
@@ -112,3 +114,71 @@ def test_dropped_neurons_take_their_mean_in_every_arm_except_the_one_kept_to_sho
         assert RunConfig.model_validate(c).trainable.off_value == expected, c["run"]["name"]
     zero = [c["run"]["name"] for c in t3.static_configs() if c["run"]["arm"] == "topk-uniform-zero"]
     assert sorted(zero) == ["t3-topk-uniform-zero-K1848-s42", "t3-topk-uniform-zero-K3684-s42", "t3-topk-uniform-zero-K732-s42"]
+
+
+# ------------------------------------------------------------------ from finished runs to the report's numbers
+
+
+def finished(arm, budget, seed, active, kl, per_layer=None, coefficient=None):
+    objective = {} if coefficient is None else {"active": {"target": float(budget), "final": coefficient,
+                                                            "mean_last_10pct": coefficient, "frac_at_zero": 0.0}}
+    return {"run": f"t3-{arm}-K{budget}-s{seed}", "test": "t3", "arm": arm, "seed": seed, "objective": objective,
+            "eval": {"active": float(active), "kl": kl, "ce_delta": kl * 0.9, "top1_agreement": 0.7,
+                     "active_per_layer": per_layer or [active / 12] * 12}}
+
+
+def some_runs():
+    """A uniform baseline whose KL is 200 / size, so 2.0 at the budget of 100, and three arms beside it."""
+    runs = [finished("topk-uniform", size, seed, size, 200 / size) for size in (90, 100, 110) for seed in (42, 0, 1)]
+    for seed, active, kl in ((42, 100, 1.0), (0, 100, 1.2), (1, 95, 1.0)):
+        runs.append(finished("M-dual", 100, seed, active, kl, per_layer=[20.0] + [active - 20.0] + [0.0] * 10, coefficient=0.5))
+        runs.append(finished("topk-pooled", 100, seed, 100, 1.9))
+    runs.append(finished("M-fixed-x0.5", 100, 42, 110, 0.9))
+    runs.append(finished("M-fixed-x2", 100, 42, 90, 1.2))
+    runs.append(finished("M-pilot-eta0.1-lr0.1", 100, 42, 100, 0.1))   # a pilot is not part of the reading
+    return runs
+
+
+def test_every_arm_is_set_against_the_uniform_baseline_of_its_own_seed_at_its_own_sparsity():
+    report = t3.read(some_runs())
+    rows = {(r["budget"], r["arm"]): r for r in report["rows"]}
+    assert set(rows) == {(100, "M-dual"), (100, "topk-pooled"), (100, "topk-uniform"), (100, "M-fixed-x0.5"), (100, "M-fixed-x2")}
+    learned = rows[100, "M-dual"]
+    assert learned["seeds"] == [42, 0, 1] and learned["active"] == [100.0, 100.0, 95.0]
+    # at 95 active neurons the uniform baseline's KL is 200 / 95
+    assert learned["improvement"] == pytest.approx([0.5, 0.4, 1 - 1.0 / (200 / 95)])
+    assert rows[100, "topk-uniform"]["improvement"] == pytest.approx([0.0, 0.0, 0.0])
+    assert report["table"] == {100: {"M-dual": learned["improvement"], "topk-pooled": pytest.approx([0.05] * 3)}}
+
+
+def test_the_fixed_coefficient_sweep_is_read_at_the_multipliers_own_sparsity():
+    (row,) = t3.read(some_runs())["fixed"]
+    assert (row["budget"], row["seed"], row["dual_kl"]) == (100, 42, 1.0)
+    # between its runs at 90 (KL 1.2) and 110 (KL 0.9), in log count and log KL
+    weight = (math.log(100) - math.log(90)) / (math.log(110) - math.log(90))
+    assert row["fixed_kl"] == pytest.approx(math.exp(math.log(1.2) + weight * (math.log(0.9) - math.log(1.2))))
+    assert row["how"] == "interpolated"
+    assert row["fixed_improvement"] == pytest.approx(1 - row["fixed_kl"] / 2.0)
+
+
+def test_a_sweep_that_does_not_bracket_the_multiplier_is_read_at_its_closest_run_and_says_so():
+    runs = [r for r in some_runs() if r["arm"] != "M-fixed-x0.5"]
+    (row,) = t3.read(runs)["fixed"]
+    assert row["fixed_kl"] == 1.2 and row["how"] == "closest run, at 90 active; the multiplier's sparsity is not bracketed"
+    assert row["fixed_improvement"] == pytest.approx(1 - 1.2 / (200 / 90))     # against uniform at that run's sparsity
+
+
+def test_the_report_carries_the_learned_allocation_and_each_seeds_multiplier():
+    report = t3.read(some_runs())
+    assert report["allocation"][100][:3] == pytest.approx([20.0, (80 + 80 + 75) / 3, 0.0])
+    assert report["multiplier"][100] == pytest.approx([0.5, 0.5, 0.5])
+
+
+def test_the_fixed_sweep_matches_the_multiplier_when_its_improvement_is_within_five_points():
+    assert t3.fixed_verdict([{"budget": 100, "dual_improvement": 0.50, "fixed_improvement": 0.47},
+                             {"budget": 100, "dual_improvement": 0.52, "fixed_improvement": 0.49}]) == {
+        100: "matches the multiplier (3.0 points behind on average)"}
+    assert t3.fixed_verdict([{"budget": 100, "dual_improvement": 0.50, "fixed_improvement": 0.40}]) == {
+        100: "the multiplier is ahead by 10.0 points"}
+    assert t3.fixed_verdict([{"budget": 100, "dual_improvement": 0.50, "fixed_improvement": 0.60}]) == {
+        100: "the fixed coefficient is ahead by 10.0 points"}

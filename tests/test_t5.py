@@ -52,16 +52,17 @@ def write_plt(root, seed, l0):
     (root / f"t5-plt-s{seed}" / "final.json").write_text(json.dumps({"run": f"t5-plt-s{seed}", "eval": {"l0_per_layer": l0}}))
 
 
-def test_floors_are_the_per_layer_transcoders_mean_l0_by_layer(tmp_path):
+def test_floors_are_the_per_layer_transcoders_median_l0_by_layer(tmp_path):
+    """The median, so that the floors and their sum are counts a transcoder can have on sixteen inputs."""
     assert t5.derived_configs(tmp_path) == []                       # until every per-layer run has finished
     for seed in t5.SEEDS:
-        write_plt(tmp_path, seed, [1.0, 0.25] if seed % 2 else [0.9, 0.35])
+        write_plt(tmp_path, seed, [1.0, 0.25] if seed % 3 else [0.9375, 0.3125])
     configs = t5.derived_configs(tmp_path)
     assert len(configs) == 20
     floor = RunConfig.model_validate(next(c for c in configs if c["run"]["name"] == "t5-clt-floor-s4"))
-    assert floor.objective.terms[1].target == pytest.approx(0.30)
+    assert floor.objective.terms[1].target == 0.25
     budget = RunConfig.model_validate(next(c for c in configs if c["run"]["name"] == "t5-clt-budget-floors-s4"))
-    assert budget.objective.terms[0].target == pytest.approx(0.95 + 0.30)
+    assert [term.target for term in budget.objective.terms] == [1.25, 1.0, 0.25]
 
 
 # ------------------------------------------------------------------ reading one run

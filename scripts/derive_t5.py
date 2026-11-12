@@ -1,6 +1,6 @@
 """Write T5's floor arms from the finished per-layer runs: ``python scripts/derive_t5.py``.
 
-The floors are the per-layer transcoders' mean L0 in each layer, over all their seeds.
+The floors are the per-layer transcoders' median L0 in each layer, over all their seeds.
 """
 
 import argparse

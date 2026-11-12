@@ -12,15 +12,19 @@ import torch
 import yaml
 
 from lsae.build import build_trainable
-from lsae.config import RunConfig, load_config
+from lsae.config import TOY_MODEL, RunConfig, load_config
 from lsae.data.tokens import TokenStore
 from lsae.evaluation.mask import evaluate_mask
 from lsae.evaluation.metrics import evaluate
+from lsae.evaluation.toy import evaluate_toy
+from lsae.toy import ToyModel
 from lsae.training.loop import checkpoint, train
 from lsae.training.runlog import RunDir, environment
 
 
 def load_model(name: str, device: str):
+    if name == TOY_MODEL:
+        return ToyModel()
     from transformer_lens import HookedTransformer
 
     model = HookedTransformer.from_pretrained(name, device=device)
@@ -39,7 +43,9 @@ def _token_store(cfg: RunConfig) -> tuple[TokenStore, str]:
     return store, digest
 
 
-def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore) -> dict:
+def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore | None) -> dict:
+    if cfg.is_toy:
+        return evaluate_toy(model, trainable)
     rows = store.rows(getattr(cfg.data, cfg.eval.split))[:cfg.eval.contexts]
     if cfg.trainable.kind == "neuron_mask":
         return evaluate_mask(model, trainable, rows, cfg.eval.batch_contexts, cfg.data.drop_first_position,
@@ -49,12 +55,12 @@ def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore) -> dict:
 
 
 def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
-    store, digest = _token_store(cfg)
+    store, digest = (None, None) if cfg.is_toy else _token_store(cfg)
     run = RunDir(cfg.run.out_dir, cfg.run.name, force=force)
     run.write_config(cfg)
     model = model if model is not None else load_model(cfg.model.name, cfg.run.device)
 
-    trainable, objective, summary = train(cfg, model, store.rows(cfg.data.train), run)
+    trainable, objective, summary = train(cfg, model, None if cfg.is_toy else store.rows(cfg.data.train), run)
     run.save_checkpoint(checkpoint(cfg, trainable, objective))
     final = {
         "run": cfg.run.name,
@@ -62,8 +68,8 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
         "arm": cfg.run.arm,
         "seed": cfg.run.seed,
         **summary,
-        "data": {"token_file": cfg.data.token_file, "token_sha256": digest},
-        "eval_split": cfg.eval.split,
+        "data": {"kind": "toy"} if cfg.is_toy else {"token_file": cfg.data.token_file, "token_sha256": digest},
+        "eval_split": None if cfg.is_toy else cfg.eval.split,
         "eval": _evaluate(cfg, model, trainable, store),
         "environment": environment(cfg.run.device),
     }
@@ -75,7 +81,7 @@ def evaluate_run(run_dir: str | Path, model=None) -> dict:
     """Score a finished run's checkpoint again with the evaluation settings in its config."""
     run_dir = Path(run_dir)
     cfg = RunConfig.model_validate(yaml.safe_load((run_dir / "config.yaml").read_text()))
-    store, _ = _token_store(cfg)
+    store = None if cfg.is_toy else _token_store(cfg)[0]
     model = model if model is not None else load_model(cfg.model.name, cfg.run.device)
     state = torch.load(run_dir / "checkpoint.pt", map_location=cfg.run.device, weights_only=True)
     trainable = build_trainable(cfg, model).to(cfg.run.device)

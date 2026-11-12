@@ -11,6 +11,9 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+TOY_MODEL = "toy-xor-and"  # the hand-built model of T5; every other name is a TransformerLens model
+
+
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -52,6 +55,13 @@ class DataSection(Strict):
             if start < stop:
                 raise ValueError("data splits overlap")
         return self
+
+
+class ToyDataSection(Strict):
+    """The toy model's data: all sixteen inputs, every step."""
+
+    kind: Literal["toy"]
+    steps: int
 
 
 class JumpReLUActivation(Strict):
@@ -280,12 +290,25 @@ class RunConfig(Strict):
     run: RunSection
     model: ModelSection
     site: SiteSection | None  # where a dictionary reads and writes; null for a trainable that wraps the whole model
-    data: DataSection
+    data: DataSection | ToyDataSection
     trainable: Annotated[DictionarySection | NeuronMaskSection | CLTSection, Field(discriminator="kind")]
     objective: ObjectiveSection
     optim: OptimSection
     log: LogSection
-    eval: EvalSection
+    eval: EvalSection | None  # null for the toy model, whose evaluation has no settings
+
+    @property
+    def is_toy(self) -> bool:
+        return isinstance(self.data, ToyDataSection)
+
+    @model_validator(mode="after")
+    def _the_toy_parts_go_together(self):
+        toy_model = self.model.name == TOY_MODEL
+        if not (self.is_toy == toy_model == (self.eval is None)):
+            raise ValueError(f"toy data, the model {TOY_MODEL!r} and a null eval section go together")
+        if self.is_toy and self.trainable.kind != "clt":
+            raise ValueError("the toy model is only used with a transcoder (trainable kind clt)")
+        return self
 
     @model_validator(mode="after")
     def _a_dictionary_needs_a_site(self):
@@ -295,6 +318,8 @@ class RunConfig(Strict):
 
     @model_validator(mode="after")
     def _budgets_fit_the_splits(self):
+        if self.is_toy:
+            return self
         train_rows = self.data.train[1] - self.data.train[0]
         if self.optim.train_contexts > train_rows:
             raise ValueError(f"optim.train_contexts exceeds the train split ({train_rows} contexts)")
@@ -305,6 +330,8 @@ class RunConfig(Strict):
 
     @property
     def n_steps(self) -> int:
+        if self.is_toy:
+            return self.data.steps
         return self.optim.train_contexts // self.data.batch_contexts
 
     def to_dict(self) -> dict:

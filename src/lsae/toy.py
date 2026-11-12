@@ -55,3 +55,21 @@ class ToyModel:
     def ablated_accuracy(self) -> float:
         """Accuracy with the second layer's neuron removed: the output is then always 0."""
         return float((~self.labels()).float().mean())
+
+
+class ToySource:
+    """The same batch of all sixteen inputs, ``steps`` times."""
+
+    reader = "toy"
+
+    def __init__(self, model: ToyModel, steps: int, device: str):
+        self.batch = model.batch()
+        self.batch = Batch(x_in=self.batch.x_in.to(device), x_tgt=self.batch.x_tgt.to(device))
+        self.steps = steps
+
+    def __len__(self) -> int:
+        return self.steps
+
+    def __iter__(self):
+        for _ in range(self.steps):
+            yield self.batch

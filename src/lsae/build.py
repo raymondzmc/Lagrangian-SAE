@@ -4,6 +4,7 @@ from lsae.config import ObjectiveSection, RunConfig
 from lsae.data.activations import site_widths
 from lsae.objectives.controllers import DualAscent, Fixed, PI, Ramp
 from lsae.objectives.objective import Objective, Term
+from lsae.trainables.clt import CrossLayerTranscoder
 from lsae.trainables.dictionary import Dictionary
 from lsae.trainables.mask import NeuronMask
 
@@ -43,4 +44,9 @@ def build_trainable(cfg: RunConfig, model):
         return Dictionary(section, d_in=d_in, d_out=d_out)
     if section.kind == "neuron_mask":
         return NeuronMask(section, model, first_position=1 if cfg.data.drop_first_position else 0)
+    if section.kind == "clt":
+        if cfg.is_toy:
+            return CrossLayerTranscoder(section, n_layers=model.n_layers, d_in=model.width, d_out=model.width)
+        return CrossLayerTranscoder(section, n_layers=model.cfg.n_layers, d_in=model.cfg.d_model,
+                                    d_out=model.cfg.d_model)
     raise ValueError(f"unknown trainable {section.kind!r}")

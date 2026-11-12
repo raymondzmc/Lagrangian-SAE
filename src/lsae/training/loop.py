@@ -16,6 +16,7 @@ from lsae.build import build_objective, build_trainable
 from lsae.config import RunConfig
 from lsae.data.activations import ActivationSource, TokenSource
 from lsae.data.tokens import context_order
+from lsae.toy import ToySource
 from lsae.training.runlog import RunDir
 
 
@@ -31,15 +32,19 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
     """Train one trainable under one objective. Returns (trainable, objective, summary)."""
     torch.manual_seed(cfg.run.seed)
     device = cfg.run.device
-    full_order = context_order(train_tokens.shape[0], cfg.data.order_seed)
-    order = full_order[:cfg.optim.train_contexts]
     trainable = build_trainable(cfg, model).to(device)
     objective = build_objective(cfg.objective)
     section = cfg.trainable
+    if not cfg.is_toy:
+        full_order = context_order(train_tokens.shape[0], cfg.data.order_seed)
+        order = full_order[:cfg.optim.train_contexts]
 
     # Scales and thresholds are set from the first batches of the training stream,
     # which are then trained on like any others.
-    if section.kind == "dictionary":
+    if cfg.is_toy:
+        source = ToySource(model, cfg.data.steps, device)
+        trainable.fit_scales([source.batch])
+    elif section.kind == "dictionary":
         source = ActivationSource(model, cfg.site, train_tokens, cfg.data.batch_contexts,
                                   cfg.data.drop_first_position, device, order=order)
         n_scale = section.normalise.batches if section.normalise.kind != "none" else 0

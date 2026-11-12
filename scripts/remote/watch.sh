@@ -9,6 +9,10 @@
 #   - a machine could not be reached twice in a row,
 #   - or no machine is left.
 #
+# LSAE_KNOWN_FAILURES="<instance ids>": failures already being handled, which should not stop it.
+# LSAE_CHECKPOINTS_FOR="<labels>": finished machines with these labels also have their checkpoints
+# fetched before they are destroyed, for at most five minutes each (small checkpoints only).
+#
 #   bash scripts/remote/watch.sh [seconds between looks, default 600] >> logs/fleet-watch.log 2>&1
 set -uo pipefail
 pause="${1:-600}"
@@ -28,6 +32,11 @@ while true; do
   if [ -n "$finished" ]; then
     # shellcheck disable=SC2086
     fleet fetch $finished | cut -c1-300
+    for label in ${LSAE_CHECKPOINTS_FOR:-}; do
+      for id in $(echo "$status" | grep ' FINISHED ' | awk -v label="$label" '$2 == label {print $1}'); do
+        perl -e 'alarm shift; exec @ARGV' 300 .venv/bin/python scripts/fleet.py fetch "$id" --checkpoints 2>&1 | cut -c1-300
+      done
+    done
     gone="$(fleet destroy --finished | cut -c1-300)"
     echo "$gone"
     if echo "$gone" | grep -q 'destroyed'; then

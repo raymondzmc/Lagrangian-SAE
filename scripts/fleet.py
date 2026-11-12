@@ -338,6 +338,24 @@ def cmd_drop(args) -> None:
     _destroy(book, m, "bad" if args.bad else "destroyed")
 
 
+def cmd_bad(args) -> None:
+    """Record a host's machine id as one never to rent, without touching any instance."""
+    ledger().mark_bad(args.machine_id, args.reason)
+    print(f"machine {args.machine_id}: never rented again ({args.reason})")
+
+
+def cmd_requeue(args) -> None:
+    """Make a machine whose queue is done available to ``launch`` again, once its runs are all here."""
+    book = ledger()
+    m = book.get(args.id)
+    problems = fleet.unverified(ROOT / "runs", m["configs"], m["commit"] or "")
+    if problems:
+        print(f"{m['id']}: left as it is, its runs are not all here: {problems}")
+        return
+    book.update(m["id"], state="ready")
+    print(f"{m['id']}: ready for another queue ({minutes_left(m):.0f} minutes to its deadline, which does not move)")
+
+
 def cmd_run(args) -> None:
     """Run one command on one machine and print what it prints."""
     result = ssh(ledger().get(args.id), args.remote_command, timeout=args.timeout)
@@ -398,6 +416,13 @@ def main() -> None:
     p.add_argument("id", type=int)
     p.add_argument("--bad", help="reason; the host is never rented again")
     p.set_defaults(run=cmd_drop)
+    p = sub.add_parser("bad")
+    p.add_argument("machine_id", type=int)
+    p.add_argument("reason")
+    p.set_defaults(run=cmd_bad)
+    p = sub.add_parser("requeue")
+    p.add_argument("id", type=int)
+    p.set_defaults(run=cmd_requeue)
     p = sub.add_parser("run")
     p.add_argument("id", type=int)
     p.add_argument("remote_command")

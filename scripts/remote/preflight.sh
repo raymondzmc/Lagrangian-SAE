@@ -21,11 +21,17 @@ if ! bash scripts/remote/bootstrap.sh > logs/bootstrap.log 2>&1; then
 fi
 echo "$(stamp) $(tail -1 logs/bootstrap.log)"
 
-# The full token file builds in the background while the tests run; the timing runs wait for it.
-echo "$(stamp) stage tokens (background)"
-( $python scripts/build_tokens.py --contexts 303000 --out "$tokens.npy" > logs/tokens.log 2>&1
-  echo "$(stamp) tokens exit $? sha256 $(grep -o '"sha256": "[0-9a-f]*"' "$tokens.json" 2> /dev/null | cut -d'"' -f4)" ) &
-tokens_job=$!
+# The full token file builds in the background while the tests run; the runs wait for it. A
+# machine on its second queue already has it, and every run checks the file's hash itself.
+tokens_job=""
+if [ -f "$tokens.npy" ] && [ -f "$tokens.json" ]; then
+  echo "$(stamp) tokens already here sha256 $(grep -o '"sha256": "[0-9a-f]*"' "$tokens.json" | cut -d'"' -f4)"
+else
+  echo "$(stamp) stage tokens (background)"
+  ( $python scripts/build_tokens.py --contexts 303000 --out "$tokens.npy" > logs/tokens.log 2>&1
+    echo "$(stamp) tokens exit $? sha256 $(grep -o '"sha256": "[0-9a-f]*"' "$tokens.json" 2> /dev/null | cut -d'"' -f4)" ) &
+  tokens_job=$!
+fi
 
 # A failed test here means this machine does not behave like the laptop: nothing after it
 # would be worth its rent, so the job stops.
@@ -48,7 +54,7 @@ if ! HF_HUB_OFFLINE=0 LSAE_SMOKE_DEVICE=cuda $python -m pytest -m gpt2 -q > logs
 fi
 echo "$(stamp) $(tail -1 logs/cuda-smoke.log)"
 
-wait "$tokens_job"
+if [ -n "$tokens_job" ]; then wait "$tokens_job"; fi
 if [ ! -f "$tokens.npy" ]; then
   echo "$(stamp) FAILED tokens: $(tail -1 logs/tokens.log)"
   exit 1

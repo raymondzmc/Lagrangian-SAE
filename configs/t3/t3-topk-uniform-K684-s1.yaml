@@ -1,0 +1,64 @@
+run:
+  name: t3-topk-uniform-K684-s1
+  test: t3
+  arm: topk-uniform
+  seed: 1
+  out_dir: runs
+  device: cuda
+model:
+  name: gpt2
+site: null
+data:
+  token_file: data/tokens/openwebtext-gpt2-s42.npy
+  token_sha256: 928a3df5135eafebcc9016d3a7c0fa5f8478d2da713f2b0c1e414f03deb4a809
+  train:
+  - 0
+  - 300000
+  val:
+  - 300000
+  - 301000
+  test:
+  - 301000
+  - 303000
+  batch_contexts: 8
+  drop_first_position: true
+  order_seed: 1
+trainable:
+  kind: neuron_mask
+  calibration_batches: 4
+  mask:
+    kind: topk_layer
+    k:
+    - 57
+    - 57
+    - 57
+    - 57
+    - 57
+    - 57
+    - 57
+    - 57
+    - 57
+    - 57
+    - 57
+    - 57
+objective:
+  terms: []
+optim:
+  lr: 0.01
+  betas:
+  - 0.9
+  - 0.999
+  eps: 1.0e-08
+  schedule: cosine
+  warmup_steps: 100
+  min_lr_factor: 0.1
+  max_grad_norm: null
+  train_contexts: 0
+log:
+  every_steps: 20
+  checkpoint_every_steps: null
+eval:
+  split: test
+  contexts: 200
+  batch_contexts: 8
+  spliced_loss: false

@@ -10,10 +10,11 @@ from pathlib import Path
 import yaml
 
 from lsae.config import RunConfig
-from lsae.experiments import t1, t2
+from lsae.experiments import t1, t2, t3
 
 GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.timing_configs,
-              "t2": t2.configs, "t1s": t1.supplement_configs}
+              "t2": t2.configs, "t1s": t1.supplement_configs, "t3": t3.static_configs,
+              "t3-pilot": t3.pilot_configs}
 
 
 def write(config: dict, directory: Path) -> Path:

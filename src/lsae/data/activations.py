@@ -4,13 +4,12 @@ A batch is a fixed number of whole contexts with their positions flattened, in f
 order. The model is deterministic, so every arm that reads the same rows sees the
 same activations without a cache on disk.
 
-Two readers give the same activations. ``read_site`` asks TransformerLens, which builds
-every attention pattern (contexts x heads x positions x positions) and masks and
-normalises it in separate passes; for GPT-2 small on 8 contexts of 1,024 tokens that
-took 103 ms on an RTX 4090, more than the dictionary's own step. ``read_site_fused``
-computes the same blocks from the model's own weights with PyTorch's fused attention
-(37 ms, relative difference 1.6e-6). A source uses the fused reader only after checking
-it against TransformerLens on its first batch, and says which one it used.
+Two readers give the same activations. ``read_site`` asks TransformerLens; for GPT-2
+small on 8 contexts of 1,024 tokens that took 103 ms on an RTX 4090, more than the
+dictionary's own step. ``read_site_fused`` uses the fused forward pass of
+``lsae.data.fused`` (37 ms, relative difference 1.6e-6). A source uses the fused reader
+only after checking it against TransformerLens on its first batch, and says which one
+it used.
 """
 
 import re
@@ -18,9 +17,9 @@ from collections.abc import Iterator
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 
 from lsae.config import SiteSection
+from lsae.data import fused
 from lsae.trainables.base import Batch
 
 
@@ -51,35 +50,21 @@ def read_site(model, site: SiteSection, tokens: torch.Tensor) -> tuple[torch.Ten
     return cache[site.input], cache[site.target]
 
 
-_FUSED_HOOKS = ("hook_resid_pre", "ln2.hook_normalized", "hook_mlp_out")
-_ACTIVATIONS = {"gelu": F.gelu, "gelu_new": lambda x: F.gelu(x, approximate="tanh"), "relu": F.relu}
+_POINT_OF_HOOK = {hook: point for point, hook in fused.HOOKS.items() if point != "mlp_post"}
 FUSED_TOLERANCE = 1e-4  # largest relative difference from TransformerLens at which the fused reader is used
 
 
 def _fused_plan(model, site: SiteSection) -> dict[str, tuple[int, str]] | None:
     """Hook name -> (block, point) when the fused reader covers this model and site, else None."""
-    cfg = model.cfg
-    plain = (cfg.normalization_type in ("LN", "LNPre") and cfg.act_fn in _ACTIVATIONS
-             and cfg.positional_embedding_type == "standard" and cfg.attention_dir == "causal"
-             and not cfg.attn_only and cfg.use_attn_scale and not getattr(cfg, "gated_mlp", False)
-             and getattr(cfg, "n_key_value_heads", None) is None and not cfg.use_local_attn)
-    if not plain:
+    if not fused.covers(model):
         return None
     plan = {}
     for hook in {site.input, site.target}:
         match = re.fullmatch(r"blocks\.(\d+)\.(.+)", hook)
-        if match is None or match.group(2) not in _FUSED_HOOKS:
+        if match is None or match.group(2) not in _POINT_OF_HOOK:
             return None
-        plan[hook] = (int(match.group(1)), match.group(2))
+        plan[hook] = (int(match.group(1)), _POINT_OF_HOOK[match.group(2)])
     return plan
-
-
-def _layer_norm(module, x: torch.Tensor, eps: float) -> torch.Tensor:
-    x = x - x.mean(-1, keepdim=True)
-    x = x / (x.pow(2).mean(-1, keepdim=True) + eps).sqrt()
-    if hasattr(module, "w"):  # a full layer norm; a folded one has no scale or shift left
-        x = x * module.w + module.b
-    return x
 
 
 @torch.no_grad()
@@ -88,34 +73,8 @@ def read_site_fused(model, site: SiteSection, tokens: torch.Tensor) -> tuple[tor
     plan = _fused_plan(model, site)
     if plan is None:
         raise ValueError(f"the fused reader does not cover {site.input} and {site.target} on this model")
-    wanted = {where: hook for hook, where in plan.items()}
-    found: dict[str, torch.Tensor] = {}
-    act = _ACTIVATIONS[model.cfg.act_fn]
-    eps = model.cfg.eps
-
-    x = model.W_E[tokens] + model.W_pos[: tokens.shape[1]]
-    for index, block in enumerate(model.blocks):
-        if (index, "hook_resid_pre") in wanted:
-            found[wanted[index, "hook_resid_pre"]] = x
-        if len(found) == len(plan):
-            break
-        attn = block.attn
-        h = _layer_norm(block.ln1, x, eps)
-        q = torch.einsum("bpd,hde->bhpe", h, attn.W_Q) + attn.b_Q[None, :, None, :]
-        k = torch.einsum("bpd,hde->bhpe", h, attn.W_K) + attn.b_K[None, :, None, :]
-        v = torch.einsum("bpd,hde->bhpe", h, attn.W_V) + attn.b_V[None, :, None, :]
-        z = F.scaled_dot_product_attention(q, k, v, is_causal=True)
-        x = x + torch.einsum("bhpe,hed->bpd", z, attn.W_O) + attn.b_O
-        h = _layer_norm(block.ln2, x, eps)
-        if (index, "ln2.hook_normalized") in wanted:
-            found[wanted[index, "ln2.hook_normalized"]] = h
-        mlp_out = act(h @ block.mlp.W_in + block.mlp.b_in) @ block.mlp.W_out + block.mlp.b_out
-        if (index, "hook_mlp_out") in wanted:
-            found[wanted[index, "hook_mlp_out"]] = mlp_out
-        if len(found) == len(plan):
-            break
-        x = x + mlp_out
-    return found[site.input], found[site.target]
+    out = fused.fused_forward(model, tokens, capture=set(plan.values()), logits=False)
+    return out.captured[plan[site.input]], out.captured[plan[site.target]]
 
 
 def _relative_difference(a: torch.Tensor, b: torch.Tensor) -> float:

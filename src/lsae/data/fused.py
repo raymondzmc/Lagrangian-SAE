@@ -1,0 +1,106 @@
+"""A forward pass of a GPT-2-style model from its TransformerLens weights, with fused attention.
+
+TransformerLens builds every attention pattern (contexts x heads x positions x positions)
+and masks and normalises it in separate passes; for GPT-2 small on 8 contexts of 1,024
+tokens that is two thirds of the time to reach layer 8. This pass computes the same blocks
+with PyTorch's ``scaled_dot_product_attention`` and gives the same activations to about
+1e-6 in relative terms. It can
+
+- return the logits,
+- capture activations at named points of any block, and
+- replace a block's neuron activations with a function of them (a mask, for T3), with
+  gradients flowing through whatever that function depends on.
+
+Nothing here decides whether to trust it: ``lsae.data.activations`` checks it against
+TransformerLens on real data before using it.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import torch
+import torch.nn.functional as F
+
+# point name -> the TransformerLens hook that holds the same activation, relative to its block
+HOOKS = {"resid_pre": "hook_resid_pre", "ln2_normalized": "ln2.hook_normalized",
+         "mlp_post": "mlp.hook_post", "mlp_out": "hook_mlp_out"}
+ACTIVATIONS = {"gelu": F.gelu, "gelu_new": lambda x: F.gelu(x, approximate="tanh"), "relu": F.relu}
+
+
+@dataclass
+class Forward:
+    logits: torch.Tensor | None
+    captured: dict = field(default_factory=dict)  # (block, point) -> activation
+    blocks_run: int = 0
+
+
+def covers(model) -> bool:
+    """Whether the model is of the plain kind this pass reproduces."""
+    cfg = model.cfg
+    return bool(cfg.normalization_type in ("LN", "LNPre") and cfg.act_fn in ACTIVATIONS
+                and cfg.positional_embedding_type == "standard" and cfg.attention_dir == "causal"
+                and not cfg.attn_only and cfg.use_attn_scale and not getattr(cfg, "gated_mlp", False)
+                and getattr(cfg, "n_key_value_heads", None) is None and not cfg.use_local_attn)
+
+
+def layer_norm(module, x: torch.Tensor, eps: float) -> torch.Tensor:
+    x = x - x.mean(-1, keepdim=True)
+    x = x / (x.pow(2).mean(-1, keepdim=True) + eps).sqrt()
+    if hasattr(module, "w"):  # a full layer norm; a folded one has no scale or shift left
+        x = x * module.w + module.b
+    return x
+
+
+def fused_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
+                  mlp_post: Callable[[int, torch.Tensor], torch.Tensor] | None = None,
+                  logits: bool = True) -> Forward:
+    """Run the model on ``tokens`` ([contexts, positions]).
+
+    ``capture`` is a set of (block, point) with point one of ``HOOKS``. ``mlp_post(block,
+    activations)`` returns what the block's output projection should read instead of its
+    neuron activations; a captured ``mlp_post`` is the value after that replacement.
+    Without ``logits`` the pass stops as soon as everything asked for has been captured.
+    """
+    if not covers(model):
+        raise ValueError("the fused forward pass does not cover this model's configuration")
+    unknown = {point for _, point in capture} - set(HOOKS)
+    if unknown:
+        raise ValueError(f"unknown capture points {sorted(unknown)}")
+    act = ACTIVATIONS[model.cfg.act_fn]
+    eps = model.cfg.eps
+    out = Forward(logits=None)
+
+    def done() -> bool:
+        return not logits and len(out.captured) == len(capture)
+
+    x = model.W_E[tokens] + model.W_pos[: tokens.shape[1]]
+    for index, block in enumerate(model.blocks):
+        if (index, "resid_pre") in capture:
+            out.captured[index, "resid_pre"] = x
+        if done():
+            break
+        out.blocks_run += 1
+        attn = block.attn
+        h = layer_norm(block.ln1, x, eps)
+        q = torch.einsum("bpd,hde->bhpe", h, attn.W_Q) + attn.b_Q[None, :, None, :]
+        k = torch.einsum("bpd,hde->bhpe", h, attn.W_K) + attn.b_K[None, :, None, :]
+        v = torch.einsum("bpd,hde->bhpe", h, attn.W_V) + attn.b_V[None, :, None, :]
+        z = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        x = x + torch.einsum("bhpe,hed->bpd", z, attn.W_O) + attn.b_O
+        h = layer_norm(block.ln2, x, eps)
+        if (index, "ln2_normalized") in capture:
+            out.captured[index, "ln2_normalized"] = h
+        acts = act(h @ block.mlp.W_in + block.mlp.b_in)
+        if mlp_post is not None:
+            acts = mlp_post(index, acts)
+        if (index, "mlp_post") in capture:
+            out.captured[index, "mlp_post"] = acts
+        mlp_out = acts @ block.mlp.W_out + block.mlp.b_out
+        if (index, "mlp_out") in capture:
+            out.captured[index, "mlp_out"] = mlp_out
+        if done():
+            break
+        x = x + mlp_out
+    if logits:
+        out.logits = layer_norm(model.ln_final, x, eps) @ model.W_U + model.b_U
+    return out

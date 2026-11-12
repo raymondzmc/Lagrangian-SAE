@@ -11,7 +11,7 @@ from lsae.data import activations
 from lsae.data.activations import ActivationSource, read_site, read_site_fused, site_widths
 from lsae.data.tokens import TokenStore, context_order, save_token_file
 
-from helpers import D_MODEL, N_CTX, tiny_model, tiny_tokens
+from helpers import D_MODEL, N_CTX, tiny_model, tiny_tokens, unsettled
 
 SAE_SITE = SiteSection(input="blocks.1.hook_resid_pre", target="blocks.1.hook_resid_pre")
 TRANSCODER_SITE = SiteSection(input="blocks.1.ln2.hook_normalized", target="blocks.1.hook_mlp_out")
@@ -109,15 +109,6 @@ def test_the_source_reads_contexts_in_the_given_order():
 
 
 # ------------------------------------------------- the fused reader against TransformerLens
-
-
-def unsettled(model):
-    """Move every parameter off its initial value, so a forgotten bias or scale shows."""
-    generator = torch.Generator().manual_seed(1)
-    with torch.no_grad():
-        for parameter in model.parameters():
-            parameter.add_(0.1 * torch.randn(parameter.shape, generator=generator))
-    return model
 
 
 @pytest.mark.parametrize("site", [SAE_SITE, TRANSCODER_SITE], ids=["sae", "transcoder"])

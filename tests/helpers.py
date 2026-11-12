@@ -22,3 +22,12 @@ def tiny_model(seed: int = 0, normalization: str = "LN", act_fn: str = "gelu") -
 def tiny_tokens(n_contexts: int = 88, seed: int = 0) -> np.ndarray:
     rng = np.random.default_rng(seed)
     return rng.integers(0, D_VOCAB, size=(n_contexts, N_CTX), dtype=np.int32)
+
+
+def unsettled(model):
+    """Move every parameter off its initial value, so a forgotten bias or scale shows."""
+    generator = torch.Generator().manual_seed(1)
+    with torch.no_grad():
+        for parameter in model.parameters():
+            parameter.add_(0.1 * torch.randn(parameter.shape, generator=generator))
+    return model

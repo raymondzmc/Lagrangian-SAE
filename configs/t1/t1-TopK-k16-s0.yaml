@@ -1,0 +1,66 @@
+run:
+  name: t1-TopK-k16-s0
+  test: t1
+  arm: TopK
+  seed: 0
+  out_dir: runs
+  device: cuda
+model:
+  name: gpt2
+site:
+  input: blocks.8.hook_resid_pre
+  target: blocks.8.hook_resid_pre
+data:
+  token_file: data/tokens/openwebtext-gpt2-s42.npy
+  train:
+  - 0
+  - 300000
+  val:
+  - 300000
+  - 301000
+  test:
+  - 301000
+  - 303000
+  batch_contexts: 8
+  drop_first_position: true
+  order_seed: 0
+trainable:
+  kind: dictionary
+  n_latents: 24576
+  activation:
+    kind: topk
+    k: 16
+  pre_bias: true
+  tied_init: true
+  normalise:
+    kind: unit_mean_sq
+    batches: 100
+  recon:
+    space: raw
+    reduction: mean
+  calibration: null
+  aux:
+    k: 512
+    coefficient: 0.03125
+    dead_tokens: 10000000
+objective:
+  terms: []
+optim:
+  lr: 0.0005
+  betas:
+  - 0.9
+  - 0.999
+  eps: 1.0e-08
+  schedule: cosine
+  warmup_steps: 2500
+  min_lr_factor: 0.1
+  max_grad_norm: 10.0
+  train_contexts: 300000
+log:
+  every_steps: 20
+  checkpoint_every_steps: null
+eval:
+  split: test
+  contexts: 1000
+  batch_contexts: 8
+  spliced_loss: true

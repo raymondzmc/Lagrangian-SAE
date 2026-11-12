@@ -1,0 +1,36 @@
+"""Write the config files for a test: ``python scripts/make_configs.py t1`` or ``smoke``.
+
+Only runs that do not depend on another run's result are written here; see
+``scripts/derive_configs.py`` for the rest.
+"""
+
+import argparse
+from pathlib import Path
+
+import yaml
+
+from lsae.config import RunConfig
+from lsae.experiments import t1
+
+GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs}
+
+
+def write(config: dict, directory: Path) -> Path:
+    RunConfig.model_validate(config)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{config['run']['name']}.yaml"
+    path.write_text(yaml.safe_dump(config, sort_keys=False))
+    return path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("test", choices=sorted(GENERATORS))
+    parser.add_argument("--out", type=Path, default=Path("configs"))
+    args = parser.parse_args()
+    paths = [write(config, args.out / args.test) for config in GENERATORS[args.test]()]
+    print(f"wrote {len(paths)} configs to {args.out / args.test}")
+
+
+if __name__ == "__main__":
+    main()

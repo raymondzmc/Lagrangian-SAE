@@ -27,6 +27,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not gpt2'"
 markers = [
   "gpt2: needs GPT-2 small weights and a token file; slow on CPU",
 ]

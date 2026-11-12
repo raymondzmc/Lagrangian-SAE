@@ -1,0 +1,129 @@
+"""T1's arms as configs: each arm differs from arm A in what its row of the plan says, nothing else."""
+
+import pytest
+
+from lsae.config import RunConfig
+from lsae.experiments import t1
+
+ALWAYS = {"run.name", "run.arm"}
+
+# For every arm: the config subtrees allowed to differ from arm A at the same k and seed.
+ALLOWED = {
+    "A-rho0": {"objective.terms.0.penalty.rho"},
+    "A-nocal": {"trainable.calibration"},
+    "C-x0.5": {"trainable.activation.bandwidth", "trainable.recon", "objective.terms.0.penalty",
+               "objective.terms.0.controller"},
+    "C-x1": {"trainable.activation.bandwidth", "trainable.recon", "objective.terms.0.penalty",
+             "objective.terms.0.controller"},
+    "C-x2": {"trainable.activation.bandwidth", "trainable.recon", "objective.terms.0.penalty",
+             "objective.terms.0.controller"},
+    "C-nocal": {"trainable.activation.bandwidth", "trainable.recon", "objective.terms.0.penalty",
+                "objective.terms.0.controller", "trainable.calibration"},
+    "TopK": {"trainable.activation", "trainable.calibration", "objective.terms"},
+    "BatchTopK": {"trainable.activation", "trainable.calibration", "objective.terms"},
+    "tc-A": {"site", "trainable.pre_bias", "trainable.tied_init"},
+}
+
+
+def leaves(node, prefix=""):
+    if isinstance(node, dict):
+        out = {}
+        for key, value in node.items():
+            out.update(leaves(value, f"{prefix}.{key}" if prefix else str(key)))
+        return out
+    if isinstance(node, list):
+        out = {prefix: len(node)} if not node else {}
+        for index, value in enumerate(node):
+            out.update(leaves(value, f"{prefix}.{index}"))
+        return out
+    return {prefix: node}
+
+
+def differing(a: dict, b: dict) -> set[str]:
+    la, lb = leaves(a), leaves(b)
+    return {key for key in la.keys() | lb.keys() if la.get(key, "<absent>") != lb.get(key, "<absent>")}
+
+
+def under(path: str, prefixes: set[str]) -> bool:
+    return any(path == p or path.startswith(p + ".") for p in prefixes)
+
+
+@pytest.mark.parametrize("arm", sorted(ALLOWED))
+def test_an_arm_differs_from_arm_a_only_where_its_row_says(arm):
+    base = t1.config("A", k=16, seed=42)
+    other = t1.config(arm, k=16, seed=42)
+    changed = differing(base, other) - ALWAYS
+    stray = {path for path in changed if not under(path, ALLOWED[arm])}
+    assert not stray, f"{arm} also changes {sorted(stray)}"
+    untouched = {p for p in ALLOWED[arm] if not any(under(path, {p}) for path in changed)}
+    assert not untouched, f"{arm} was expected to change {sorted(untouched)}"
+
+
+def test_every_static_config_validates_and_is_named_after_its_arm_k_and_seed():
+    configs = t1.static_configs()
+    names = [c["run"]["name"] for c in configs]
+    assert len(names) == len(set(names))
+    for c in configs:
+        cfg = RunConfig.model_validate(c)
+        assert cfg.run.test == "t1"
+    assert "t1-A-k16-s42" in names and "t1-tc-TopK-k64-s1" in names
+
+
+def test_the_grid_has_the_runs_the_plan_lists():
+    by_arm = {}
+    for c in t1.static_configs():
+        by_arm.setdefault(c["run"]["arm"], []).append(c)
+    six = {"A", "A-rho0", "A-nocal", "C-x0.5", "C-x1", "C-x2", "C-nocal", "TopK", "BatchTopK",
+           "tc-A", "tc-C-x1", "tc-TopK"}
+    for arm in six:
+        assert len(by_arm[arm]) == 6, arm  # two budgets, three seeds
+    assert {arm for arm in by_arm if arm.startswith("E-pilot")} == {"E-pilot-kp1", "E-pilot-kp10", "E-pilot-kp100"}
+
+
+def test_arm_a_carries_the_published_hyperparameters():
+    cfg = RunConfig.model_validate(t1.config("A", k=16, seed=42))
+    term = cfg.objective.terms[0]
+    assert (term.target, term.sense, term.penalty.kind, term.penalty.rho) == (16.0, "upper", "hinge", 0.001)
+    assert term.controller.model_dump() == {"kind": "dual_ascent", "step_size": 0.01, "cap": 5.0,
+                                            "ema_momentum": 0.99, "initial": 0.0}
+    assert cfg.trainable.activation.bandwidth == 0.01
+    assert cfg.trainable.n_latents == 24576 and cfg.site.input == "blocks.8.hook_resid_pre"
+    assert (cfg.optim.lr, cfg.optim.warmup_steps, cfg.optim.max_grad_norm) == (5e-4, 2500, 10.0)
+    assert cfg.n_steps == 37500 and cfg.data.order_seed == 42
+
+
+def test_arm_c_is_the_gemma_scope_2_recipe():
+    cfg = RunConfig.model_validate(t1.config("C-x2", k=64, seed=0))
+    term = cfg.objective.terms[0]
+    assert term.penalty.kind == "quadratic_target" and term.target == 64.0
+    assert term.controller.model_dump() == {"kind": "ramp", "value": 2.0, "warmup_steps": 25000}
+    assert cfg.trainable.activation.bandwidth == 0.001 and cfg.trainable.activation.initial_threshold == 0.001
+    assert cfg.trainable.recon.model_dump() == {"space": "normalised", "reduction": "sum"}
+
+
+def test_the_uncapped_pilot_uses_the_relative_step_that_matches_the_paper_in_raw_units():
+    cfg = RunConfig.model_validate(t1.config("E-pilot-kp10", k=64, seed=42))
+    controller = cfg.objective.terms[0].controller
+    assert controller.kind == "pi"
+    assert controller.step_size == pytest.approx(0.01 * 64)
+    assert controller.proportional_gain == pytest.approx(10 * 0.01 * 64)
+    assert cfg.optim.train_contexts < 300000 and cfg.eval.split == "val"
+
+
+def test_dependent_arms_take_their_coefficient_as_an_argument():
+    b = RunConfig.model_validate(t1.config("B", k=16, seed=42, coefficient=0.73))
+    assert b.objective.terms[0].controller.model_dump() == {"kind": "fixed", "value": 0.73}
+    assert b.objective.terms[0].penalty.model_dump() == {"kind": "hinge", "rho": 0.0}
+    d = RunConfig.model_validate(t1.config("D-mid", k=16, seed=42, coefficient=0.045))
+    assert d.objective.terms[0].penalty.kind == "linear"
+    with pytest.raises(ValueError, match="coefficient"):
+        t1.config("B", k=16, seed=42)
+
+
+def test_smoke_configs_cover_every_kind_of_arm_at_cpu_size():
+    configs = t1.smoke_configs()
+    arms = {c["run"]["arm"] for c in configs}
+    assert {"A", "A-nocal", "B", "C-x1", "D-mid", "E", "TopK", "BatchTopK", "tc-A", "tc-TopK"} <= arms
+    for c in configs:
+        cfg = RunConfig.model_validate(c)
+        assert cfg.run.device == "cpu" and cfg.n_steps <= 16

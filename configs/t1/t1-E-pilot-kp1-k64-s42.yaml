@@ -1,0 +1,81 @@
+run:
+  name: t1-E-pilot-kp1-k64-s42
+  test: t1
+  arm: E-pilot-kp1
+  seed: 42
+  out_dir: runs
+  device: cuda
+model:
+  name: gpt2
+site:
+  input: blocks.8.hook_resid_pre
+  target: blocks.8.hook_resid_pre
+data:
+  token_file: data/tokens/openwebtext-gpt2-s42.npy
+  train:
+  - 0
+  - 300000
+  val:
+  - 300000
+  - 301000
+  test:
+  - 301000
+  - 303000
+  batch_contexts: 8
+  drop_first_position: true
+  order_seed: 42
+trainable:
+  kind: dictionary
+  n_latents: 24576
+  activation:
+    kind: jumprelu
+    bandwidth: 0.01
+    initial_threshold: 0.001
+  pre_bias: true
+  tied_init: true
+  normalise:
+    kind: unit_mean_sq
+    batches: 100
+  recon:
+    space: raw
+    reduction: mean
+  calibration:
+    target_l0: 64.0
+    batches: 1
+    min_threshold: 0.0001
+  aux:
+    k: 512
+    coefficient: 0.03125
+    dead_tokens: 10000000
+objective:
+  terms:
+  - count: l0
+    target: 64.0
+    sense: upper
+    penalty:
+      kind: hinge
+      rho: 0.0
+    controller:
+      kind: pi
+      step_size: 0.64
+      proportional_gain: 0.64
+      initial: 0.0
+optim:
+  lr: 0.0005
+  betas:
+  - 0.9
+  - 0.999
+  eps: 1.0e-08
+  schedule: cosine
+  warmup_steps: 2500
+  min_lr_factor: 0.1
+  max_grad_norm: 10.0
+  train_contexts: 40000
+log:
+  every_steps: 20
+  checkpoint_every_steps: null
+eval:
+  split: val
+  contexts: 200
+  batch_contexts: 8
+  spliced_loss: true

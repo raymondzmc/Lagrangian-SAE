@@ -206,3 +206,13 @@ def test_scoring_a_run_again_checks_the_token_file_too(tmp_path):
     save_token_file(tmp_path / "tokens.npy", tiny_tokens(88, seed=1), source={})  # other tokens, same name
     with pytest.raises(ValueError, match="sha256"):
         evaluate_run(tmp_path / "runs" / "unit-A", model=tiny_model())
+
+
+def test_the_run_record_names_the_installed_versions():
+    from importlib.metadata import version
+
+    from lsae.training.runlog import environment
+
+    versions = environment("cpu")["versions"]
+    assert versions["torch"] == torch.__version__
+    assert versions["transformer_lens"] == version("transformer-lens")  # the package has no __version__

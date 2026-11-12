@@ -2,6 +2,7 @@
 
 import json
 import platform
+from importlib import metadata
 import subprocess
 import sys
 from pathlib import Path
@@ -42,12 +43,10 @@ def _git(*args: str) -> str:
 
 
 def environment(device: str) -> dict:
-    import transformer_lens
-
     versions = {
         "python": sys.version.split()[0],
         "torch": torch.__version__,
-        "transformer_lens": getattr(transformer_lens, "__version__", "unknown"),
+        "transformer_lens": metadata.version("transformer-lens"),
     }
     return {
         "git_commit": _git("rev-parse", "HEAD"),

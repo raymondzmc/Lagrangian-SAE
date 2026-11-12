@@ -292,3 +292,56 @@ def test_the_shape_of_a_moving_target_comes_from_the_config_and_is_linear_unless
     assert linear.current_target() == pytest.approx(5050.0) and geometric.current_target() == pytest.approx(1000.0)
     with pytest.raises(ValueError):
         built({"start": 10000.0, "steps": 10, "shape": "exponential"})
+
+
+# ------------------------------------------------------------------ a target held from both sides
+
+
+def test_the_relative_penalty_is_the_coefficient_times_the_signed_relative_distance_from_the_target():
+    from lsae.objectives import penalties
+
+    count = torch.tensor([10.0, 14.0], requires_grad=True)             # mean 12 against a target of 16: a quarter under
+    value = penalties.relative(count, coefficient=-2.0, target=16.0, sense=1)
+    assert value.item() == pytest.approx(-2.0 * -0.25)
+    value.backward()
+    assert (count.grad < 0).all()                                      # a negative coefficient pays for more active units
+    over = penalties.relative(torch.tensor([20.0, 28.0]), coefficient=3.0, target=16.0, sense=1)
+    assert over.item() == pytest.approx(3.0 * 0.5)
+
+
+def test_a_signed_multiplier_goes_below_zero_when_the_count_is_under_its_target():
+    one_sided = PI(target=16.0, sense=1, step_size=1.0, proportional_gain=0.0)
+    two_sided = PI(target=16.0, sense=1, step_size=1.0, proportional_gain=0.0, signed=True)
+    for controller in (one_sided, two_sided):
+        controller.update(8.0)                                         # half the target: violation -0.5
+        controller.update(8.0)
+    assert one_sided.value == 0.0 and two_sided.value == pytest.approx(-1.0)
+    two_sided.update(32.0)
+    assert two_sided.value == pytest.approx(0.0)
+
+
+def test_a_term_with_a_signed_multiplier_pushes_the_count_towards_its_target_from_below_too():
+    from lsae.build import build_objective
+    from lsae.config import ObjectiveSection
+
+    term = {"count": "l0", "target": 16.0, "sense": "upper", "penalty": {"kind": "relative"},
+            "controller": {"kind": "pi", "step_size": 1.0, "proportional_gain": 0.0, "initial": 0.0, "signed": True}}
+    objective = build_objective(ObjectiveSection.model_validate({"terms": [term]}))
+    ste = torch.full((4,), 8.0, requires_grad=True)
+    counts = {"l0": Count(ste=ste, hard=ste.detach())}
+    objective.update(counts)                                           # under the target: the multiplier turns negative
+    loss = objective.loss(counts)
+    loss.backward()
+    assert objective.terms[0].controller.value == pytest.approx(-0.5) and loss.item() == pytest.approx(0.25)
+    assert (ste.grad < 0).all()                                        # so descent on the loss raises the count
+
+
+def test_a_signed_multiplier_is_refused_with_a_one_sided_penalty():
+    from lsae.config import ObjectiveSection
+
+    term = {"count": "l0", "target": 16.0, "sense": "upper", "penalty": {"kind": "hinge", "rho": 0.0},
+            "controller": {"kind": "pi", "step_size": 1.0, "proportional_gain": 0.0, "initial": 0.0, "signed": True}}
+    with pytest.raises(ValueError, match="signed"):
+        ObjectiveSection.model_validate({"terms": [term]})
+    term["controller"]["signed"] = False
+    assert ObjectiveSection.model_validate({"terms": [term]}).terms[0].controller.signed is False

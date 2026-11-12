@@ -19,7 +19,8 @@ def test_the_learned_mask_has_one_uncapped_multiplier_on_the_total_and_starts_at
     assert cfg.trainable.mask.kind == "threshold" and cfg.trainable.mask.initial_active == 1848.0
     (term,) = cfg.objective.terms
     assert (term.count, term.target, term.sense, term.penalty.kind, term.penalty.rho) == ("active", 1848.0, "upper", "hinge", 0.0)
-    assert term.controller.model_dump() == {"kind": "pi", "step_size": 0.03, "proportional_gain": 0.3, "initial": 0.0}
+    assert term.controller.model_dump() == {"kind": "pi", "step_size": 0.03, "proportional_gain": 0.3, "initial": 0.0,
+                                            "signed": False}                    # one-sided: the multiplier stays at or above zero
     assert cfg.data.order_seed == 0 and cfg.data.token_sha256 == t1.TOKEN_SHA256
     tokens = cfg.n_steps * cfg.data.batch_contexts * 1023
     assert 10e6 <= tokens <= 50e6

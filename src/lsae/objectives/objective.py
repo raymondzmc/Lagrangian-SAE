@@ -27,7 +27,7 @@ class Term:
     count: str
     target: float
     sense: int  # +1: the target is a budget; -1: it is a floor
-    penalty: str  # "hinge" | "linear" | "quadratic_target"
+    penalty: str  # "hinge" | "relative" | "linear" | "quadratic_target"
     controller: Controller
     rho: float = 0.0  # quadratic coefficient of the hinge
     warmup_from: float | None = None  # the target starts here and moves to ``target``
@@ -53,6 +53,8 @@ class Term:
         target = self.current_target()
         if self.penalty == "hinge":
             value = penalties.hinge(count.ste, coefficient, target, self.sense, self.rho)
+        elif self.penalty == "relative":
+            value = penalties.relative(count.ste, coefficient, target, self.sense)
         elif self.penalty == "linear":
             value = penalties.linear(count.ste, coefficient)
         elif self.penalty == "quadratic_target":

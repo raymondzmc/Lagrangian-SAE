@@ -145,7 +145,13 @@ class QuadraticTargetPenalty(Strict):
     kind: Literal["quadratic_target"]
 
 
-Penalty = Annotated[HingePenalty | LinearPenalty | QuadraticTargetPenalty, Field(discriminator="kind")]
+class RelativePenalty(Strict):
+    """The coefficient times the signed relative distance from the target: the term of an equality constraint."""
+
+    kind: Literal["relative"]
+
+
+Penalty = Annotated[HingePenalty | LinearPenalty | QuadraticTargetPenalty | RelativePenalty, Field(discriminator="kind")]
 
 
 class LayerTopKActivation(Strict):
@@ -249,6 +255,7 @@ class PIController(Strict):
     step_size: float
     proportional_gain: float
     initial: float
+    signed: bool = False  # no floor at zero; added for T4, absent and so False in every run before it
 
 
 ControllerSection = Annotated[
@@ -270,6 +277,13 @@ class TermSection(Strict):
     penalty: Penalty
     controller: ControllerSection
     target_warmup: TargetWarmup | None = None  # added for T4; absent in every run before it
+
+    @model_validator(mode="after")
+    def _a_signed_multiplier_needs_a_two_sided_penalty(self):
+        if getattr(self.controller, "signed", False) and self.penalty.kind != "relative":
+            raise ValueError("a signed multiplier goes with the relative penalty: under a hinge a negative "
+                             "multiplier would pay for exceeding the budget")
+        return self
 
 
 class ObjectiveSection(Strict):

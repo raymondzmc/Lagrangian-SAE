@@ -21,7 +21,7 @@ def build_controller(section, target: float, sense: int):
                           ema_momentum=section.ema_momentum, initial=section.initial)
     if section.kind == "pi":
         return PI(target=target, sense=sense, step_size=section.step_size,
-                  proportional_gain=section.proportional_gain, initial=section.initial)
+                  proportional_gain=section.proportional_gain, initial=section.initial, signed=section.signed)
     raise ValueError(f"unknown controller {section.kind!r}")
 
 

@@ -106,19 +106,24 @@ class PI(Controller):
     ``g = sense * (L0 - k) / k``. With ``kappa`` equal to the quadratic penalty
     coefficient this is gradient descent-ascent on the augmented Lagrangian
     (Ramirez and Lacoste-Julien, arXiv 2509.22500; Sohrabi et al., arXiv 2406.04558).
+
+    ``signed`` drops the floor at zero: the multiplier of an equality constraint, which
+    turns negative while the count is under its target.
     """
 
     def __init__(self, target: float, sense: int, step_size: float, proportional_gain: float,
-                 initial: float = 0.0):
+                 initial: float = 0.0, signed: bool = False):
         super().__init__(initial=initial)
         self.target = float(target)
         self.sense = int(sense)
         self.step_size = float(step_size)
         self.proportional_gain = float(proportional_gain)
+        self.signed = bool(signed)
         self.previous = None
 
     def _advance(self, mean_count: float) -> None:
         g = self.sense * (mean_count - self.target) / self.target
         previous = g if self.previous is None else self.previous
-        self.value = max(0.0, self.value + self.step_size * g + self.proportional_gain * (g - previous))
+        value = self.value + self.step_size * g + self.proportional_gain * (g - previous)
+        self.value = value if self.signed else max(0.0, value)
         self.previous = g

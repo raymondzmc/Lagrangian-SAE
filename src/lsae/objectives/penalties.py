@@ -23,6 +23,15 @@ def hinge(count: torch.Tensor, coefficient: float, target: float, sense: int, rh
     return coefficient * phi + 0.5 * rho * phi**2
 
 
+def relative(count: torch.Tensor, coefficient: float, target: float, sense: int) -> torch.Tensor:
+    """``coefficient * violation`` of the batch mean, on both sides of the target.
+
+    The term of an equality constraint: with a multiplier that may be negative, a count
+    under its target is pushed up as one over it is pushed down.
+    """
+    return coefficient * relative_violation(count.mean(), target, sense)
+
+
 def linear(count: torch.Tensor, coefficient: float) -> torch.Tensor:
     """``coefficient * L0``: the plain L0 penalty."""
     return coefficient * count.mean()

@@ -6,6 +6,8 @@
 #   nohup bash scripts/remote/preflight.sh > /workspace/preflight.log 2>&1 &
 set -uo pipefail
 cd "$(dirname "$0")/../.."
+# shellcheck source=scripts/remote/threads.sh
+source scripts/remote/threads.sh
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 mkdir -p logs
 python=.venv/bin/python

@@ -5,6 +5,8 @@
 #
 #   nohup bash scripts/remote/queue.sh configs/timing/*.yaml > logs/queue.log 2>&1 &
 set -uo pipefail
+# shellcheck source=scripts/remote/threads.sh
+source "$(dirname "$0")/threads.sh"
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 mkdir -p logs
 for config in "$@"; do

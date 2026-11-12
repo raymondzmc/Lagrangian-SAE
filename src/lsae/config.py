@@ -160,6 +160,9 @@ class NeuronMaskSection(Strict):
     kind: Literal["neuron_mask"]
     mask: Annotated[ThresholdMask | TopKLayerMask | TopKPooledMask, Field(discriminator="kind")]
     calibration_batches: int  # training batches used for per-neuron scales and the initial thresholds
+    # What a dropped neuron is set to, and what magnitude is measured from: zero, or the neuron's
+    # mean activation on the calibration batches. A GELU neuron that is "off" is not at zero.
+    off_value: Literal["zero", "mean"] = "zero"
 
 
 class FixedController(Strict):

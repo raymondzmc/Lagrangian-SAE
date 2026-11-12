@@ -26,6 +26,7 @@ data:
 trainable:
   kind: neuron_mask
   calibration_batches: 4
+  off_value: mean
   mask:
     kind: topk_pooled
     k: 3684

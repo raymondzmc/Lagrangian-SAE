@@ -15,6 +15,14 @@ Arms (all at the same budget, each with three data-order seeds):
 - ``topk-realloc``: per-layer top-k with each layer's k taken from ``M-dual`` (derived).
 - ``topk-pooled``: the K largest per token over all layers, on activations divided by each
   neuron's scale. No training.
+- ``topk-uniform-zero``: ``topk-uniform`` with dropped neurons at zero, one seed, for the record.
+
+A change to the plan, made on 2026-11-12 before any T3 run: the plan zeroes a dropped
+neuron. GPT-2's neurons are GELU units that sit a little below zero when off, and on a
+sample of real activations zeroing all but the top 2% to 10% cost 2.5 to 3.1 nats of KL in
+every arm. Here a dropped neuron takes its mean activation and magnitude is measured from
+that mean; uniform top-k then cost 2.2, 1.9 and 1.3 nats on the same sample. Both are far
+from preserving the model, so the report gives absolute KL beside the improvements.
 
 Reading (experiments.md, T3). "Improvement" is ``1 - KL(arm) / KL(uniform top-k)`` with the
 uniform baseline's KL interpolated, in log count, at the arm's realised number of active
@@ -60,7 +68,7 @@ def _base(arm: str, budget: int, seed: int) -> dict:
             "drop_first_position": True,
             "order_seed": seed,
         },
-        "trainable": {"kind": "neuron_mask", "calibration_batches": 4,
+        "trainable": {"kind": "neuron_mask", "calibration_batches": 4, "off_value": "mean",
                       "mask": {"kind": "threshold", "bandwidth": BANDWIDTH, "initial_active": float(budget)}},
         "objective": {"terms": []},
         "optim": {"lr": 0.01, "betas": [0.9, 0.999], "eps": 1e-8, "schedule": "cosine", "warmup_steps": 100,
@@ -82,10 +90,12 @@ def config(arm: str, budget: int, seed: int, *, step_size: float | None = None,
     c = _base(arm, budget, seed)
     if arm == "M-pct":
         return c
-    if arm == "topk-uniform":
+    if arm in ("topk-uniform", "topk-uniform-zero"):
         if budget % N_LAYERS:
             raise ValueError(f"a uniform budget must divide by {N_LAYERS}: {budget}")
         c["trainable"]["mask"] = {"kind": "topk_layer", "k": [budget // N_LAYERS] * N_LAYERS}
+        if arm == "topk-uniform-zero":
+            c["trainable"]["off_value"] = "zero"
     elif arm == "topk-pooled":
         c["trainable"]["mask"] = {"kind": "topk_pooled", "k": budget}
     elif arm == "topk-realloc":
@@ -123,6 +133,7 @@ def static_configs() -> list[dict]:
         for seed in SEEDS:
             out += [config(arm, budget, seed) for arm in UNTRAINED]
             out += [config("topk-uniform", size, seed) for size in neighbours(budget)]
+        out.append(config("topk-uniform-zero", budget, SEEDS[0]))
     return out
 
 

@@ -120,7 +120,7 @@ def test_the_kernel_width_follows_each_neurons_own_scale():
 
 def test_only_thresholds_and_scales_are_saved_not_the_model():
     m = thresholds(unsettled(tiny_model()))
-    assert set(m.state_dict()) == {"threshold", "scale", "prepared", "steps"}
+    assert set(m.state_dict()) == {"threshold", "scale", "baseline", "prepared", "steps"}
 
 
 def test_an_unprepared_mask_is_refused():
@@ -163,3 +163,67 @@ def test_pooled_top_k_keeps_k_per_token_over_all_layers_ranked_on_scaled_activat
 def test_a_top_k_mask_has_nothing_to_train():
     m = make(tiny_model(), kind="topk_layer", k=[3, 5])
     assert list(m.parameters()) == []
+
+
+# ------------------------------------------------------------------ what a dropped neuron is set to
+
+
+def mean_off(model, first=1, **mask):
+    section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "mask": mask, "calibration_batches": 2,
+                                                "off_value": "mean"})
+    m = NeuronMask(section, model, first_position=first)
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    return m
+
+
+def clean_activations(model, batch):
+    return torch.stack([fused_forward(model, batch, capture={(l, "mlp_post")}).captured[l, "mlp_post"]
+                        for l in range(N_LAYERS)], dim=2)
+
+
+def test_by_default_a_dropped_neuron_is_zero_and_the_baseline_is_zero():
+    m = thresholds(unsettled(tiny_model()))
+    assert m.cfg.off_value == "zero" and torch.count_nonzero(m.baseline) == 0
+
+
+def test_with_a_mean_off_value_a_dropped_neuron_takes_its_mean_and_magnitude_is_measured_from_it():
+    model = unsettled(tiny_model())
+    m = mean_off(model, kind="topk_layer", k=[3, 5])
+    calibration = torch.cat([tokens(seed=0), tokens(seed=1)])
+    clean = clean_activations(model, calibration)
+    assert torch.allclose(m.baseline, clean[:, 1:].mean((0, 1)), atol=1e-6)
+    assert torch.allclose(m.scale, (clean[:, 1:] - m.baseline).abs().mean((0, 1)), rtol=1e-4)
+    # layer 0: the three neurons furthest from their means are kept as they are, the rest sit at their means
+    seen = fused_forward(model, tokens(), mlp_post=lambda layer, acts: m._mask_layer(layer, acts, None, False)[0],
+                         capture={(0, "mlp_post")}).captured[0, "mlp_post"]
+    acts = clean_activations(model, tokens())[:, :, 0]
+    furthest = (acts - m.baseline[0]).abs().topk(3, dim=-1).indices
+    keep = torch.zeros_like(acts, dtype=torch.bool).scatter(-1, furthest, True)
+    assert torch.allclose(seen, torch.where(keep, acts, m.baseline[0].expand_as(acts)), atol=1e-6)
+
+
+def test_mean_off_thresholds_keep_what_is_far_from_the_mean_and_everything_kept_is_the_model_itself():
+    model = unsettled(tiny_model())
+    m = mean_off(model, kind="threshold", bandwidth=0.2, initial_active=16.0)
+    kept = m.kept(torch.cat([tokens(seed=0), tokens(seed=1)]))
+    assert torch.allclose(kept[:, 1:].float().mean((0, 1)), torch.full((N_LAYERS, N_NEURONS), 16 / 64), atol=1e-6)
+    with torch.no_grad():
+        m.threshold.fill_(0.0)
+    assert m.training_step(tokens()).task_loss.item() == pytest.approx(0.0, abs=1e-6)
+
+
+def test_mean_off_loses_less_than_zeroing_at_the_same_number_of_kept_neurons():
+    model = unsettled(tiny_model())
+    zero = make(model, kind="topk_layer", k=[4, 4])
+    zero.prepare([tokens(seed=0), tokens(seed=1)])
+    mean = mean_off(model, kind="topk_layer", k=[4, 4])
+    assert mean.training_step(tokens(seed=3)).task_loss < zero.training_step(tokens(seed=3)).task_loss
+
+
+def test_thresholds_still_learn_with_a_mean_off_value():
+    model = unsettled(tiny_model())
+    m = mean_off(model, kind="threshold", bandwidth=0.2, initial_active=16.0)
+    out = m.training_step(tokens())
+    (out.task_loss + 0.1 * out.counts["active"].ste.mean()).backward()
+    assert m.threshold.grad.abs().sum() > 0
+    assert set(m.state_dict()) == {"threshold", "scale", "baseline", "prepared", "steps"}

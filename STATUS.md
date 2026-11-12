@@ -25,6 +25,20 @@ Recorded here because the plan's files are not tracked in this repository.
     every other arm.
   - T2 can no longer take its numbers from the paper's runs.
 
+- 2026-11-12, decided without the project lead (who had set the goal of finishing the
+  week-1 assessment unattended), each before the runs it governs:
+  - T2's per-layer numbers are trained again (TopK at layers 2, 4, 6, 8, 10 and five
+    budgets, T1's settings); only TopK's curves, unless its predicted gain is near 5%.
+  - T1 supplement, not in the plan: A, C, TopK and BatchTopK at both budgets, one seed,
+    with the decoder bias started at the data mean (`configs/t1s/`). Reason: with the bias
+    at zero, as in the paper's code, more than half of the latents were dead a fifth of
+    the way through training in every arm that had got that far.
+  - T3: a dropped neuron takes its mean activation instead of zero, and magnitude is
+    measured from that mean (`src/lsae/experiments/t3.py` gives the measurement behind it).
+    The zeroing variant is kept as one untrained arm.
+  - T3's reading rule left three things open (what "in all three seeds" binds, when a
+    control is "within 5 points", at how many budgets); the choices are in `t3.py`.
+
 ## Timing of 2026-11-12
 
 Measured on one RTX 4090 (vast.ai, \$0.329 an hour), commit f9c52c5, with the timing configs

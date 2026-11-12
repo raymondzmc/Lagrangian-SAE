@@ -104,3 +104,11 @@ def test_rule_3_a_clear_gain_needs_25_percent_and_ten_points_over_every_control_
 def test_rule_4_is_everything_else():
     t = table([[0.15, 0.16, 0.17]] * 3, {"M-pct": [[0.02] * 3] * 3})
     assert t3.outcome(t).startswith("4:")
+
+
+def test_dropped_neurons_take_their_mean_in_every_arm_except_the_one_kept_to_show_what_zeroing_does():
+    for c in t3.static_configs() + t3.pilot_configs():
+        expected = "zero" if c["run"]["arm"] == "topk-uniform-zero" else "mean"
+        assert RunConfig.model_validate(c).trainable.off_value == expected, c["run"]["name"]
+    zero = [c["run"]["name"] for c in t3.static_configs() if c["run"]["arm"] == "topk-uniform-zero"]
+    assert sorted(zero) == ["t3-topk-uniform-zero-K1848-s42", "t3-topk-uniform-zero-K3684-s42", "t3-topk-uniform-zero-K732-s42"]

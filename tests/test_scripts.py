@@ -143,3 +143,18 @@ def test_fetch_brings_runs_and_keeps_each_machines_logs_apart(tmp_path):
                            capture_output=True, text=True, cwd=laptop, env=env)
     assert again.returncode == 0, again.stderr
     assert "new finished runs: 0" in again.stdout
+
+
+def test_t2_reads_its_points_from_finished_runs_and_names_incomplete_methods(tmp_path):
+    for layer, scale in ((2, 0.05), (4, 0.10), (6, 0.15), (8, 0.20), (10, 0.25)):
+        for k in (16, 64, 256):
+            name = f"t1-TopK-k{k}-s42" if (layer == 8 and k in (16, 64)) else f"t2-TopK-l{layer}-k{k}-s42"
+            (tmp_path / name).mkdir()
+            fvu = scale * (k / 16) ** -0.5
+            (tmp_path / name / "final.json").write_text(json.dumps({"run": name, "eval": {"l0": float(k), "explained_variance": 1 - fvu}}))
+    (tmp_path / "t1-A-k16-s42").mkdir()
+    (tmp_path / "t1-A-k16-s42" / "final.json").write_text(json.dumps({"run": "t1-A-k16-s42", "eval": {"l0": 15.8, "explained_variance": 0.7}}))
+    out = script("t2_allocation.py", "--runs", str(tmp_path))
+    assert "left out, not every layer has two budgets yet: A" in out
+    assert "| TopK | 8 | 3 |" in out and "| TopK | 16 |" in out
+    assert "Outcome by the reading rule:" in out

@@ -1,26 +1,47 @@
 """T2: predicted gain of a global L0 budget across layers over equal budgets.
 
-    python scripts/t2_allocation.py points.csv --per-layer-budgets 16 64 256
+    python scripts/t2_allocation.py --runs runs --per-layer-budgets 16 64 256
+    python scripts/t2_allocation.py points.csv
 
-``points.csv`` has the columns method, layer, l0, explained_variance: one row per
-trained dictionary, with the realised L0. Prints the report's results table.
+The points are one row per trained dictionary with its realised L0: read from the
+finished T2 runs (and T1's layer-8 runs of the same seed) under ``--runs``, or from a
+CSV with the columns method, layer, l0, explained_variance. A method needs at least
+two budgets at every layer to be fitted; others are named and left out. Prints the
+report's results table.
 """
 
 import argparse
 import csv
 from pathlib import Path
 
+from lsae.experiments import t2
 from lsae.experiments.allocation import t2_outcome, t2_report
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("points", type=Path)
+    parser.add_argument("points", type=Path, nargs="?")
+    parser.add_argument("--runs", type=Path)
     parser.add_argument("--per-layer-budgets", type=float, nargs="+", default=[16, 64, 256])
     args = parser.parse_args()
-    with open(args.points) as handle:
-        points = [{"method": r["method"], "layer": int(r["layer"]), "l0": float(r["l0"]),
-                   "explained_variance": float(r["explained_variance"])} for r in csv.DictReader(handle)]
+    if (args.points is None) == (args.runs is None):
+        parser.error("give either a points file or --runs")
+    if args.runs is not None:
+        points = t2.points(args.runs)
+    else:
+        with open(args.points) as handle:
+            points = [{"method": r["method"], "layer": int(r["layer"]), "l0": float(r["l0"]),
+                       "explained_variance": float(r["explained_variance"])} for r in csv.DictReader(handle)]
+    counts: dict = {}
+    for p in points:
+        counts.setdefault(p["method"], {}).setdefault(p["layer"], 0)
+        counts[p["method"]][p["layer"]] += 1
+    complete = {m for m, layers in counts.items() if set(layers) == set(t2.LAYERS) and min(layers.values()) >= 2}
+    for method in sorted(set(counts) - complete):
+        print(f"left out, not every layer has two budgets yet: {method} {dict(sorted(counts[method].items()))}")
+    points = [p for p in points if p["method"] in complete]
+    if not points:
+        raise SystemExit("no method has a curve at every layer yet")
     report = t2_report(points, args.per_layer_budgets)
 
     print("| Method | Layer | Points | c | beta | R2 |\n|---|---|---|---|---|---|")

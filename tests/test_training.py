@@ -216,3 +216,8 @@ def test_the_run_record_names_the_installed_versions():
     versions = environment("cpu")["versions"]
     assert versions["torch"] == torch.__version__
     assert versions["transformer_lens"] == version("transformer-lens")  # the package has no __version__
+
+
+def test_the_run_record_says_how_activations_were_read(tmp_path):
+    final = execute(make_cfg(tmp_path), model=tiny_model())
+    assert final["activation_reader"] == "fused"

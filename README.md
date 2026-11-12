@@ -64,11 +64,33 @@ five minutes on a laptop):
 .venv/bin/python scripts/t2_allocation.py points.csv           # T2, from a table of per-layer results
 ```
 
+## Running on a rented machine
+
+The scripts in `scripts/remote/` take one commit to a rented GPU machine and bring results back.
+`.env` never leaves the laptop.
+
+| Script | Where it runs | What it does |
+|---|---|---|
+| `onstart.sh` | machine, at start-up | Arms a deadline after which the machine destroys itself (`LSAE_MAX_MINUTES`, default 90). |
+| `ship.sh <port> <host>` | laptop | Copies the current commit, and only that, to `/workspace/lsae`. Refuses while tracked files are modified. |
+| `bootstrap.sh` | machine | Measures the download speed and stops under 100 Mb/s; builds the environment from `requirements.lock`; checks the GPU. |
+| `preflight.sh` | machine | Set-up, unit tests, every kind of arm for a few steps on the GPU, the token file, then the timing runs. |
+| `queue.sh <configs>` | machine | Runs configs one after the other, skipping finished runs, with a UTC time on every line. |
+| `fetch.sh <port> <host>` | laptop | Brings back `runs/` (without checkpoints unless asked) and `logs/`. |
+
+`scripts/estimate_cost.py t1 --queue-log logs/remote/queue.log --price <dollars per hour>` turns the
+timing runs into GPU-hours and dollars for the whole of T1.
+
+Every config names its token file's sha256, and a run refuses any other file. The file built on a rented
+Linux machine and the one built on a laptop are byte-identical for the 256-context case; the 303,000-context
+file's hash is the one in `src/lsae/experiments/t1.py`.
+
 A run writes `runs/<name>/`: `config.yaml`, `metrics.jsonl` (every 20 steps: losses,
 batch L0, the multiplier and its moving average, dead and dense fractions),
 `checkpoint.pt` and `final.json` (evaluation on the held-out split, the share of steps
 the multiplier spent at zero and at its cap, its mean over the last 10% of steps, the
-git commit and versions). A finished run is never overwritten without `--force`.
+token file's hash, the git commit and versions). A finished run is never overwritten
+without `--force`.
 Nothing is sent to an experiment tracker. (`wandb` appears in the lock file only
 because TransformerLens depends on it; this code never imports it.)
 

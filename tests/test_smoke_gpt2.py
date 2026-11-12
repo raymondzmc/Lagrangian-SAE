@@ -48,6 +48,7 @@ def test_arm_trains_and_is_evaluated(arm, gpt2, tmp_path):
     assert final["steps"] == len(rows) == 8
     assert all(math.isfinite(row["loss"]) and math.isfinite(row["grad_norm"]) for row in rows)
     assert rows[-1]["task_loss"] < rows[0]["task_loss"]
+    assert final["activation_reader"] == "fused"  # checked against TransformerLens on the first batch
     for key in ("l0", "explained_variance", "ce_clean", "ce_spliced", "ce_zero"):
         assert math.isfinite(final["eval"][key]), key
     assert 2.5 < final["eval"]["ce_clean"] < 4.5  # GPT-2 small on OpenWebText

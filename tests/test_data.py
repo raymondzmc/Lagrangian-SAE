@@ -7,7 +7,8 @@ import pytest
 import torch
 
 from lsae.config import SiteSection
-from lsae.data.activations import ActivationSource, site_widths
+from lsae.data import activations
+from lsae.data.activations import ActivationSource, read_site, read_site_fused, site_widths
 from lsae.data.tokens import TokenStore, context_order, save_token_file
 
 from helpers import D_MODEL, N_CTX, tiny_model, tiny_tokens
@@ -105,3 +106,62 @@ def test_the_source_reads_contexts_in_the_given_order():
                               device="cpu", order=order)
     assert len(source) == 1
     assert source.token_batch(0).tolist() == tokens[order].tolist()
+
+
+# ------------------------------------------------- the fused reader against TransformerLens
+
+
+def unsettled(model):
+    """Move every parameter off its initial value, so a forgotten bias or scale shows."""
+    generator = torch.Generator().manual_seed(1)
+    with torch.no_grad():
+        for parameter in model.parameters():
+            parameter.add_(0.1 * torch.randn(parameter.shape, generator=generator))
+    return model
+
+
+@pytest.mark.parametrize("site", [SAE_SITE, TRANSCODER_SITE], ids=["sae", "transcoder"])
+@pytest.mark.parametrize("normalization", ["LN", "LNPre"])
+@pytest.mark.parametrize("act_fn", ["gelu", "gelu_new"])
+def test_the_fused_reader_gives_the_activations_transformer_lens_gives(site, normalization, act_fn):
+    model = unsettled(tiny_model(normalization=normalization, act_fn=act_fn))
+    tokens = torch.from_numpy(tiny_tokens()[:4]).long()
+    fused, reference = read_site_fused(model, site, tokens), read_site(model, site, tokens)
+    for fast, slow in zip(fused, reference):
+        assert fast.shape == slow.shape
+        assert torch.allclose(fast, slow, rtol=1e-4, atol=1e-5)
+
+
+def test_the_source_uses_the_fused_reader_and_says_so():
+    model, tokens = unsettled(tiny_model()), tiny_tokens()
+    source = ActivationSource(model, TRANSCODER_SITE, tokens[:4], batch_contexts=4,
+                              drop_first_position=False, device="cpu")
+    assert source.reader == "fused"
+    (batch,) = list(source)
+    _, cache = model.run_with_cache(torch.from_numpy(tokens[:4]).long())
+    assert torch.allclose(batch.x_in, cache[TRANSCODER_SITE.input].reshape(-1, D_MODEL), rtol=1e-4, atol=1e-5)
+    assert torch.allclose(batch.x_tgt, cache[TRANSCODER_SITE.target].reshape(-1, D_MODEL), rtol=1e-4, atol=1e-5)
+
+
+def test_a_site_the_fused_reader_does_not_know_is_read_with_transformer_lens():
+    model, tokens = tiny_model(), tiny_tokens()
+    site = SiteSection(input="blocks.1.hook_resid_mid", target="blocks.1.hook_resid_mid")
+    source = ActivationSource(model, site, tokens[:4], batch_contexts=4, drop_first_position=False, device="cpu")
+    assert source.reader == "transformer_lens"
+    (batch,) = list(source)
+    _, cache = model.run_with_cache(torch.from_numpy(tokens[:4]).long(), names_filter=site.input)
+    assert torch.allclose(batch.x_in, cache[site.input].reshape(-1, D_MODEL), atol=1e-6)
+
+
+def test_a_fused_reader_that_disagrees_with_transformer_lens_is_not_used(monkeypatch):
+    def wrong(model, site, tokens):
+        x_in, x_tgt = read_site(model, site, tokens)
+        return x_in * 1.01, x_tgt
+
+    monkeypatch.setattr(activations, "read_site_fused", wrong)
+    model, tokens = tiny_model(), tiny_tokens()
+    source = ActivationSource(model, SAE_SITE, tokens[:4], batch_contexts=4, drop_first_position=False, device="cpu")
+    assert source.reader == "transformer_lens"
+    (batch,) = list(source)
+    _, cache = model.run_with_cache(torch.from_numpy(tokens[:4]).long(), names_filter=SAE_SITE.input)
+    assert torch.allclose(batch.x_in, cache[SAE_SITE.input].reshape(-1, D_MODEL), atol=1e-6)

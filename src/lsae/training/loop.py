@@ -105,6 +105,7 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
         "steps": n_steps,
         "tokens": tokens_seen,
         "train_seconds": time.time() - started,
+        "activation_reader": source.reader,
         "objective": stats,
     }
     return trainable, objective, summary

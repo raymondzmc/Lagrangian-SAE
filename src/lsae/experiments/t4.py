@@ -34,10 +34,13 @@ Where this differs from the paper, for every arm alike:
 
 - 102M tokens in steps of 4 contexts (4,092 tokens), not 3.2B in batches of 32,768 drawn
   from a shuffled buffer. A latent counts as dead after 8.2M tokens without firing, as there.
-- Adam at 5e-4 with a 500-step warm-up and a cosine to 10%, not AdamW at 8e-5. Adam moves
-  a threshold by about the learning rate per step, and thresholds that start at 0.03 have
-  to travel about one unit to reach these budgets: at 8e-5 a run this short could not get
-  there under any penalty.
+- Adam at 5e-4 with a 500-step warm-up and a cosine to 10%, not AdamW at 8e-5 with weight
+  decay 0.01, a square-root warm-up and a linear decay to 10%. Adam moves a threshold by
+  about the learning rate per step, and thresholds that start at 0.03 have to travel
+  nearly two units to reach these budgets: at 8e-5 a run this short could not get there
+  under any penalty.
+- GPT-2 small (12 layers) and 4,096 latents per layer, not Qwen3-8B (36 layers). Position 0
+  of every context is dropped, where the paper filters out activations with outlying norms.
 
 The multiplier arm was changed once, on 2026-11-12, after one pilot and before any
 full-length run. As first written its budget started at 10 K and came down linearly, and

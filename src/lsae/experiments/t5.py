@@ -37,6 +37,7 @@ RAMP_STEPS = 5000
 TANH_PENALTY = 0.1
 FLOOR_STEP = 0.05  # multiplier step for the floors and the budget; proportional gain 10 times it
 STATIC_ARMS = ("plt", "clt", "clt-tanh", "clt-tanh-separate")
+TRUE_RATE = 4 / 16  # the model's own second-layer neuron is active on four of the sixteen inputs
 DERIVED_ARMS = ("clt-floor", "clt-budget-floors")
 
 
@@ -115,3 +116,27 @@ def classify(result: dict) -> str:
     if result["ablated_accuracy"] == 1.0:
         return "shortcut with spurious second-layer latents" if spurious else "shortcut"
     return "partly shortcut"
+
+
+def summarise(finals: list[dict]) -> list[dict]:
+    """One row per arm, in the order the arms are defined: how its seeds are classified, and their means."""
+    rows = []
+    for arm in STATIC_ARMS + DERIVED_ARMS:
+        members = sorted((f for f in finals if f["arm"] == arm), key=lambda f: f["seed"])
+        if not members:
+            continue
+        kinds: dict[str, int] = {}
+        for final in members:
+            kind = classify(final["eval"])
+            kinds[kind] = kinds.get(kind, 0) + 1
+        evals = [f["eval"] for f in members]
+        rows.append({
+            "arm": arm, "seeds": len(members), "kinds": kinds,
+            "faithful": sum(n for kind, n in kinds.items() if kind.startswith("faithful")),
+            "l0": [statistics.fmean(e["l0_per_layer"][layer] for e in evals) for layer in range(2)],
+            "accuracy": statistics.fmean(e["replacement_accuracy"] for e in evals),
+            "ablated": statistics.fmean(e["ablated_accuracy"] for e in evals),
+            "share": statistics.fmean(e["layer1_share_of_output"] for e in evals),
+            "floor_met": sum(e["l0_per_layer"][1] >= TRUE_RATE - 1e-9 for e in evals),
+        })
+    return rows

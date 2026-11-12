@@ -86,3 +86,20 @@ def test_a_run_is_read_as_one_of_five_kinds():
     assert t5.classify(result(ablated=0.875, share=0.5, features=[feature(1), feature(1)])) == "partly shortcut"
     assert t5.classify(result(ablated=1.0, l1=1.0, share=0.0, features=[feature(16, only_true=False)])) == "shortcut with spurious second-layer latents"
     assert t5.classify(result(accuracy=0.875)) == "inaccurate"
+
+
+def test_an_arm_is_summarised_by_how_many_of_its_seeds_fall_in_each_kind():
+    def run(arm, seed, **kwargs):
+        return {"run": f"t5-{arm}-s{seed}", "test": "t5", "arm": arm, "seed": seed, "objective": {}, "eval": result(**kwargs)}
+
+    finals = [run("plt", 0, features=[feature(2), feature(2)]), run("plt", 1, features=[feature(4, matches_and=True)]),
+              run("clt", 0, ablated=1.0, l1=0.0, share=0.0), run("clt", 1, ablated=0.875, l1=0.125, share=0.5, features=[feature(1)]),
+              run("clt", 2, accuracy=0.9375)]
+    rows = {row["arm"]: row for row in t5.summarise(finals)}
+    assert list(rows) == ["plt", "clt"]                                   # in the order the arms are defined
+    assert rows["plt"]["seeds"] == 2 and rows["plt"]["faithful"] == 2
+    assert rows["clt"]["kinds"] == {"shortcut": 1, "partly shortcut": 1, "inaccurate": 1} and rows["clt"]["faithful"] == 0
+    assert rows["clt"]["l0"] == pytest.approx([1.0, (0.0 + 0.125 + 0.25) / 3])
+    assert rows["clt"]["ablated"] == pytest.approx((1.0 + 0.875 + 0.75) / 3)
+    assert rows["clt"]["share"] == pytest.approx((0.0 + 0.5 + 1.0) / 3)
+    assert rows["clt"]["floor_met"] == 1                                  # seeds whose second layer fires as often as the per-layer one's

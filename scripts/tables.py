@@ -1,15 +1,23 @@
 """Results tables for a test, generated from ``runs/``: ``python scripts/tables.py t1``.
 
-Prints one row per arm and budget (mean and spread across seeds, at realised L0, with
-the multiplier's behaviour), then each arm's verdict against arm A by the reading rules.
-The plan states a margin for explained variance only; for the spliced loss the verdict
-uses agreement of sign across seeds.
+- ``t1`` (and ``t1s``, the supplement): one row per arm and budget (mean and spread across
+  seeds, at realised L0, with the multiplier's behaviour), then each arm's verdict against arm
+  A by the reading rules. The plan states a margin for explained variance only; for the
+  spliced loss the verdict uses agreement of sign across seeds.
+- ``t3``: every arm against the uniform top-k baseline of its seed at its own sparsity, the
+  fixed-coefficient sweep at the multiplier's sparsity, the learned allocation, the outcome.
+- ``t4``: per budget, each arm's final total L0 against the budget, its error and dead
+  latents, the outcome by the reading rules, the allocation by layer, and the candidates the
+  multiplier's step was chosen among.
+- ``t5``: per arm, how many seeds recover the two-step circuit.
 """
 
 import argparse
 import json
+import statistics
 from pathlib import Path
 
+from lsae.experiments import t3, t4, t4_derive, t5
 from lsae.experiments.reading import compare, family_value, run_key, summarise
 
 FAMILIES = {"C": ("C-x0.5", "C-x1", "C-x2"), "D": ("D-lo", "D-mid", "D-hi")}
@@ -21,17 +29,18 @@ def fmt(mean, sd, digits=4) -> str:
     return f"{mean:.{digits}f}" + (f" ± {sd:.{digits}f}" if sd is not None else "")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("test")
-    parser.add_argument("--runs", type=Path, default=Path("runs"))
-    args = parser.parse_args()
-    finals = [json.loads(p.read_text()) for p in sorted(args.runs.glob("*/final.json"))]
-    finals = [f for f in finals if f["test"] == args.test]
-    if not finals:
-        print(f"no finished {args.test} runs in {args.runs}")
-        return
+def spread(values: list[float], digits: int) -> str:
+    values = [v for v in values if v is not None]
+    if not values:
+        return "n/a"
+    return fmt(statistics.fmean(values), statistics.stdev(values) if len(values) > 1 else None, digits)
 
+
+def percent(value) -> str:
+    return "n/a" if value is None else f"{value:.1%}"
+
+
+def t1_tables(finals: list[dict], runs: Path) -> None:
     print("| Arm | k | Seeds | Realised L0 | On target | Explained variance | Loss increase | "
           "Multiplier (final) | Max share at cap | Max share at zero |\n|---|---|---|---|---|---|---|---|---|---|")
     for r in summarise(finals):
@@ -67,6 +76,105 @@ def main() -> None:
             ev = compare(ev_a, ev_x)
             ce = compare(ce_a, ce_x, higher_is_better=False, margin=0.0)
             print(f"| {k} | {name} | {len(ev_x)} | {ev} | {ce} | {'; '.join(sorted(how))} |")
+
+
+
+def t3_tables(finals: list[dict], runs: Path) -> None:
+    report = t3.read(finals)
+    print("| K | Arm | Seeds | Active neurons | KL | Loss increase | Top-1 agreement | "
+          "Improvement over uniform top-k: lowest seed | mean |\n|---|---|---|---|---|---|---|---|---|")
+    for r in report["rows"]:
+        gains = [g for g in r["improvement"] if g is not None]
+        print(f"| {r['budget']} | {r['arm']} | {len(r['seeds'])} | {spread(r['active'], 1)} | {spread(r['kl'], 4)} | "
+              f"{spread(r['ce_delta'], 4)} | {statistics.fmean(r['top1']):.3f} | "
+              f"{percent(min(gains) if gains else None)} | {percent(statistics.fmean(gains) if gains else None)} |")
+
+    if report["fixed"]:
+        print("\nFixed coefficient against the multiplier, at the multiplier's sparsity\n")
+        print("| K | Seed | Active (multiplier) | KL (multiplier) | Improvement | KL (fixed sweep) | Improvement | How |\n"
+              "|---|---|---|---|---|---|---|---|")
+        for r in report["fixed"]:
+            print(f"| {r['budget']} | {r['seed']} | {r['dual_active']:.0f} | {r['dual_kl']:.4f} | {percent(r['dual_improvement'])} | "
+                  f"{r['fixed_kl']:.4f} | {percent(r['fixed_improvement'])} | {r['how']} |")
+        print()
+        for budget, verdict in t3.fixed_verdict(report["fixed"]).items():
+            print(f"Fixed coefficient at K = {budget}: {verdict}")
+
+    complete = {b: arms for b, arms in report["table"].items() if "M-dual" in arms and all(g is not None for g in arms["M-dual"])}
+    if complete:
+        print(f"\nOutcome: {t3.outcome(complete)}")
+        missing = [name for name in t3.CONTROLS if any(name not in arms for arms in complete.values())]
+        if missing or len(complete) < len(t3.BUDGETS):
+            print(f"(interim: {len(complete)} of {len(t3.BUDGETS)} budgets; controls not yet in: {', '.join(missing) or 'none'})")
+
+    if report["allocation"]:
+        layers = len(next(iter(report["allocation"].values())))
+        print("\nThe learned mask's active neurons by layer, mean over seeds\n")
+        print("| K | " + " | ".join(f"L{i}" for i in range(layers)) + " |\n|---|" + "---|" * layers)
+        for budget, per_layer in report["allocation"].items():
+            print(f"| {budget} | " + " | ".join(f"{x:.1f}" for x in per_layer) + " |")
+        print("\n| K | Multiplier, mean of the last 10% of steps, by seed | Per active neuron (nats) |\n|---|---|---|")
+        for budget, values in report["multiplier"].items():
+            print(f"| {budget} | {', '.join(f'{v:.4f}' for v in values)} | {statistics.fmean(values) / budget:.5f} |")
+
+
+def t4_tables(finals: list[dict], runs: Path) -> None:
+    report = t4.read(runs)
+    for k, arms in report.items():
+        print(f"k = {k}, budget {t4.N_LAYERS * k}\n")
+        print("| Arm | Seeds | Total L0 | Off by, by seed | FVU | Dead (8.2M tokens without firing) | "
+              "Never fired on the test split | Coefficient or multiplier at the end |\n|---|---|---|---|---|---|---|---|")
+        for arm in t4.READ_ARMS:
+            if arm not in arms:
+                continue
+            r = arms[arm]
+            dead = [d for d in r["dead"] if d is not None]
+            coefs = [c for c in r["multiplier"] if c is not None]
+            print(f"| {arm} | {len(r['seeds'])} | {spread(r['l0'], 1)} | {', '.join(f'{o:.1%}' for o in r['off_by'])} | "
+                  f"{spread(r['fvu'], 4)} | {percent(statistics.fmean(dead) if dead else None)} | "
+                  f"{percent(statistics.fmean(r['never_fired']))} | {f'{statistics.fmean(coefs):.1f}' if coefs else 'n/a'} |")
+        print()
+        for line in t4.outcome(arms):
+            print(f"Outcome at k = {k}: {line}")
+        print("\nMean L0 by layer\n\n| Arm | " + " | ".join(f"L{i}" for i in range(t4.N_LAYERS)) + " |\n|---|" + "---|" * t4.N_LAYERS)
+        for arm in t4.READ_ARMS:
+            if arm in arms:
+                print(f"| {arm} | " + " | ".join(f"{statistics.fmean(layer):.1f}" for layer in arms[arm]["l0_per_layer"]) + " |")
+        print("\nMean FVU by layer\n\n| Arm | " + " | ".join(f"L{i}" for i in range(t4.N_LAYERS)) + " |\n|---|" + "---|" * t4.N_LAYERS)
+        for arm in t4.READ_ARMS:
+            if arm in arms:
+                print(f"| {arm} | " + " | ".join(f"{statistics.fmean(layer):.3f}" for layer in arms[arm]["fvu_per_layer"]) + " |")
+        print()
+    _, notes = t4_derive.choose_step(runs)
+    for note in notes:
+        print(note)
+
+
+def t5_tables(finals: list[dict], runs: Path) -> None:
+    print("| Arm | Seeds | Faithful | How the seeds are classified | L0, first layer | L0, second layer | "
+          "Replacement accuracy | Accuracy with the second layer's latents ablated (model: 0.75) | "
+          "Share of the output that goes through the second layer | Seeds whose second layer fires on a quarter of inputs or more |\n"
+          "|---|---|---|---|---|---|---|---|---|---|")
+    for r in t5.summarise(finals):
+        kinds = "; ".join(f"{kind}: {n}" for kind, n in sorted(r["kinds"].items()))
+        print(f"| {r['arm']} | {r['seeds']} | {r['faithful']} | {kinds} | {r['l0'][0]:.2f} | {r['l0'][1]:.2f} | "
+              f"{r['accuracy']:.2f} | {r['ablated']:.2f} | {r['share']:.2f} | {r['floor_met']} |")
+
+
+TABLES = {"t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t4": t4_tables, "t5": t5_tables}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("test", choices=sorted(TABLES))
+    parser.add_argument("--runs", type=Path, default=Path("runs"))
+    args = parser.parse_args()
+    finals = [json.loads(p.read_text()) for p in sorted(args.runs.glob("*/final.json"))]
+    finals = [f for f in finals if f.get("test") == args.test]
+    if not finals:
+        print(f"no finished {args.test} runs in {args.runs}")
+        return
+    TABLES[args.test](finals, args.runs)
 
 
 if __name__ == "__main__":

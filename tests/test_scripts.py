@@ -201,3 +201,60 @@ def test_derive_t5_writes_the_floor_arms_once_every_per_layer_run_has_finished(t
     written = sorted(p.name for p in configs.glob("*.yaml"))
     assert len(written) == 20 and "t5-clt-floor-s0.yaml" in written and "t5-clt-budget-floors-s9.yaml" in written
     assert "floors: 1.0000, 0.2500" in out
+
+
+# ------------------------------------------------- tables for T3, T4 and T5
+
+
+def test_tables_for_t3_set_each_arm_against_uniform_top_k_and_state_the_outcome(tmp_path):
+    from test_t3 import some_runs
+
+    for run in some_runs():
+        (tmp_path / run["run"]).mkdir()
+        (tmp_path / run["run"] / "final.json").write_text(json.dumps(run))
+    out = script("tables.py", "t3", "--runs", str(tmp_path))
+    assert "| 100 | M-dual | 3 | 98.3 ± 2.9 | 1.0667 ± 0.1155 |" in out
+    assert "| 40.0% | 47.5% |" in out                        # the lowest seed, and the mean
+    assert "| 100 | topk-pooled | 3 |" in out and "| 5.0% | 5.0% |" in out
+    assert "| 100 | 42 | 100 | 1.0000 | 50.0% | 1.0318 | 48.4% | interpolated |" in out
+    assert "Fixed coefficient at K = 100: matches the multiplier (1.6 points behind on average)" in out
+    assert "Outcome: 4: moderate" in out
+    assert "| 100 | 20.0 | 78.3 | 0.0 |" in out               # the learned allocation by layer
+    assert "| 100 | 0.5000, 0.5000, 0.5000 | 0.00500 |" in out  # the multiplier, and per active neuron
+
+
+def test_tables_for_t4_give_each_budgets_arms_and_its_outcome(tmp_path):
+    from test_t4 import finished_run
+
+    for seed, l0 in ((42, 160.0), (0, 158.0), (1, 163.0)):
+        finished_run(tmp_path, "J-quad-x1", 10, seed, l0, 0.27, 0.02, multiplier=5.0)
+        finished_run(tmp_path, "J-dual", 10, seed, 121.2, 0.30, 0.03, multiplier=800.0)
+        finished_run(tmp_path, "CL-TopK", 10, seed, 120.0, 0.29 + seed / 10000, 0.01)
+    finished_run(tmp_path, "J-quad-x0.5", 10, 42, 200.0, 0.25, 0.02, multiplier=2.5)
+    finished_run(tmp_path, "J-quad-x2", 10, 42, 140.0, 0.28, 0.02, multiplier=10.0)
+    out = script("tables.py", "t4", "--runs", str(tmp_path))
+    assert "k = 10, budget 120" in out
+    assert "| J-quad-x1 | 3 | 160.3 ± 2.5 | 33.3%, 31.7%, 35.8% | 0.2700 ± 0.0000 | 2.0% | 40.0% | 5.0 |" in out
+    assert "| J-dual | 3 | 121.2 ± 0.0 | 1.0%, 1.0%, 1.0% |" in out
+    assert "Outcome at k = 10: holds: the miss is reproduced and removed." in out
+    assert "hitting the budget is not enough" in out          # 0.30 against 0.29, spread 0.0042
+    assert "| J-dual | 10.1 | 10.1 |" in out                  # mean L0 by layer
+
+
+def test_tables_for_t5_count_how_each_arms_seeds_are_classified(tmp_path):
+    from test_t5 import feature, result
+
+    def run(arm, seed, **kwargs):
+        name = f"t5-{arm}-s{seed}"
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "final.json").write_text(json.dumps(
+            {"run": name, "test": "t5", "arm": arm, "seed": seed, "objective": {}, "eval": result(**kwargs)}))
+
+    run("plt", 0, features=[feature(2), feature(2)])
+    run("plt", 1, features=[feature(4, matches_and=True)])
+    run("clt", 0, ablated=1.0, l1=0.0, share=0.0)
+    (tmp_path / "_superseded" / "t5-clt-s9").mkdir(parents=True)          # set aside: not read
+    (tmp_path / "_superseded" / "t5-clt-s9" / "final.json").write_text("{}")
+    out = script("tables.py", "t5", "--runs", str(tmp_path))
+    assert "| plt | 2 | 2 | faithful, AND split over several latents: 1; faithful, one AND latent: 1 | 1.00 | 0.25 | 1.00 | 0.75 | 1.00 | 2 |" in out
+    assert "| clt | 1 | 0 | shortcut: 1 | 1.00 | 0.00 | 1.00 | 1.00 | 0.00 | 0 |" in out

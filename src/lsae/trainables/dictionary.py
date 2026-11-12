@@ -119,6 +119,9 @@ class Dictionary(nn.Module):
             acts = torch.zeros_like(flat).scatter_(0, indices, values).view_as(r)
             self._update_inference_threshold(acts)
         else:
+            if self.inference_threshold < 0:
+                raise RuntimeError("batchtopk has no inference threshold yet: the run ended before "
+                                   "threshold_start_step, and without one every positive pre-activation passes")
             acts = r * (r > self.inference_threshold)
         hard = (acts.detach() != 0).sum(-1).to(z.dtype)
         return acts, Count(ste=hard, hard=hard)

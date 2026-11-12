@@ -191,7 +191,8 @@ def smoke_configs() -> list[dict]:
 # Short runs that give the cost of a full one. Only the length differs from the T1 config,
 # so set-up and evaluation take what they take in a real run. A and TopK go on for 20M
 # tokens: a latent first counts as dead after 10M, and the auxiliary loss costs nothing before.
-TIMING_CONTEXTS = {"A": 20000, "TopK": 20000, "C-x1": 3200, "BatchTopK": 3200, "tc-A": 3200, "tc-TopK": 3200}
+# BatchTopK goes past the step at which its inference threshold starts, or it cannot be evaluated.
+TIMING_CONTEXTS = {"A": 20000, "TopK": 20000, "C-x1": 3200, "BatchTopK": 9600, "tc-A": 3200, "tc-TopK": 3200}
 
 
 def timing_configs() -> list[dict]:

@@ -156,3 +156,8 @@ def test_every_t1_run_names_the_same_token_file_by_its_hash():
     assert {c["data"]["token_sha256"] for c in t1.static_configs()} == {t1.TOKEN_SHA256}
     assert {c["data"]["token_sha256"] for c in t1.timing_configs()} == {t1.TOKEN_SHA256}
     assert {c["data"]["token_sha256"] for c in t1.smoke_configs()} == {t1.SMOKE_TOKEN_SHA256}
+
+
+def test_the_batchtopk_timing_run_lasts_until_it_has_an_inference_threshold():
+    cfg = RunConfig.model_validate(next(c for c in t1.timing_configs() if c["run"]["arm"] == "BatchTopK"))
+    assert cfg.n_steps > cfg.trainable.activation.threshold_start_step  # or it could not be evaluated

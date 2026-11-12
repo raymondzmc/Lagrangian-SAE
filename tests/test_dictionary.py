@@ -152,6 +152,16 @@ def test_batchtopk_uses_its_running_threshold_at_inference():
     assert int((acts != 0).sum()) == int((out.acts != 0).sum()) - 1
 
 
+def test_batchtopk_refuses_inference_before_its_threshold_has_been_set():
+    m = make(activation={"kind": "batchtopk", "k": 5, "threshold_momentum": 0.9, "threshold_start_step": 10},
+             calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    m.training_step(b)  # step 0 of a run whose threshold only starts at step 10
+    with pytest.raises(RuntimeError, match="threshold_start_step"):
+        m.reconstruct(b.x_in)  # with no threshold every positive pre-activation would pass
+
+
 # ---------------------------------------------------------------------- loss
 
 

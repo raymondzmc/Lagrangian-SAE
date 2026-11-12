@@ -1,0 +1,90 @@
+"""Token files with fixed splits, and activations read from a model at a site."""
+
+import json
+
+import numpy as np
+import pytest
+import torch
+
+from lsae.config import SiteSection
+from lsae.data.activations import ActivationSource, site_widths
+from lsae.data.tokens import TokenStore, save_token_file
+
+from helpers import D_MODEL, N_CTX, tiny_model, tiny_tokens
+
+SAE_SITE = SiteSection(input="blocks.1.hook_resid_pre", target="blocks.1.hook_resid_pre")
+TRANSCODER_SITE = SiteSection(input="blocks.1.ln2.hook_normalized", target="blocks.1.hook_mlp_out")
+
+
+def test_token_file_round_trips_with_a_checksum_manifest(tmp_path):
+    tokens = tiny_tokens()
+    path = tmp_path / "toy.npy"
+    manifest = save_token_file(path, tokens, source={"dataset": "toy", "seed": 0})
+    store = TokenStore(path)
+    assert np.array_equal(store.rows((0, 88)), tokens)
+    assert json.loads((tmp_path / "toy.json").read_text())["sha256"] == manifest["sha256"] == store.sha256()
+    assert manifest["contexts"] == 88 and manifest["context_length"] == N_CTX
+
+
+def test_rows_outside_the_file_are_refused(tmp_path):
+    path = tmp_path / "toy.npy"
+    save_token_file(path, tiny_tokens(), source={})
+    with pytest.raises(IndexError):
+        TokenStore(path).rows((80, 100))
+
+
+def test_a_batch_holds_every_position_of_its_contexts_in_order():
+    model, tokens = tiny_model(), tiny_tokens()
+    source = ActivationSource(model, SAE_SITE, tokens[:8], batch_contexts=4,
+                              drop_first_position=False, device="cpu")
+    batches = list(source)
+    assert len(source) == len(batches) == 2
+    assert batches[0].x_in.shape == (4 * N_CTX, D_MODEL)
+    _, cache = model.run_with_cache(torch.from_numpy(tokens[:4]).long(), names_filter=SAE_SITE.input)
+    assert torch.allclose(batches[0].x_in, cache[SAE_SITE.input].reshape(-1, D_MODEL), atol=1e-6)
+    assert batches[0].x_tgt is batches[0].x_in or torch.equal(batches[0].x_tgt, batches[0].x_in)
+
+
+def test_dropping_the_first_position_removes_one_token_per_context():
+    model, tokens = tiny_model(), tiny_tokens()
+    source = ActivationSource(model, SAE_SITE, tokens[:4], batch_contexts=4,
+                              drop_first_position=True, device="cpu")
+    (batch,) = list(source)
+    _, cache = model.run_with_cache(torch.from_numpy(tokens[:4]).long(), names_filter=SAE_SITE.input)
+    assert torch.allclose(batch.x_in, cache[SAE_SITE.input][:, 1:].reshape(-1, D_MODEL), atol=1e-6)
+
+
+def test_a_transcoder_site_pairs_the_mlp_input_with_its_output():
+    model, tokens = tiny_model(), tiny_tokens()
+    source = ActivationSource(model, TRANSCODER_SITE, tokens[:4], batch_contexts=4,
+                              drop_first_position=True, device="cpu")
+    (batch,) = list(source)
+    _, cache = model.run_with_cache(torch.from_numpy(tokens[:4]).long())
+    assert torch.allclose(batch.x_in, cache[TRANSCODER_SITE.input][:, 1:].reshape(-1, D_MODEL), atol=1e-6)
+    assert torch.allclose(batch.x_tgt, cache[TRANSCODER_SITE.target][:, 1:].reshape(-1, D_MODEL), atol=1e-6)
+    assert not torch.allclose(batch.x_in, batch.x_tgt)
+
+
+def test_a_trailing_partial_batch_is_dropped():
+    model, tokens = tiny_model(), tiny_tokens()
+    source = ActivationSource(model, SAE_SITE, tokens[:10], batch_contexts=4,
+                              drop_first_position=True, device="cpu")
+    assert len(source) == 2 and len(list(source)) == 2
+
+
+def test_iterating_twice_gives_the_same_stream():
+    model, tokens = tiny_model(), tiny_tokens()
+    source = ActivationSource(model, SAE_SITE, tokens[:8], batch_contexts=4,
+                              drop_first_position=True, device="cpu")
+    first = [b.x_in.clone() for b in source]
+    second = [b.x_in for b in source]
+    assert all(torch.equal(a, b) for a, b in zip(first, second))
+
+
+def test_site_widths_are_read_from_the_model():
+    assert site_widths(tiny_model(), TRANSCODER_SITE) == (D_MODEL, D_MODEL)
+
+
+def test_an_unknown_hook_is_an_error():
+    with pytest.raises(KeyError, match="blocks.9"):
+        site_widths(tiny_model(), SiteSection(input="blocks.9.hook_resid_pre", target="blocks.9.hook_resid_pre"))

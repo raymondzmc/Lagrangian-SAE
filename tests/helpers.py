@@ -1,0 +1,24 @@
+"""Small stand-ins shared by tests: a random two-layer transformer and a token array."""
+
+import numpy as np
+import torch
+from transformer_lens import HookedTransformer, HookedTransformerConfig
+
+D_MODEL, N_CTX, D_VOCAB = 16, 12, 50
+
+
+def tiny_model(seed: int = 0) -> HookedTransformer:
+    cfg = HookedTransformerConfig(
+        n_layers=2, d_model=D_MODEL, n_ctx=N_CTX, d_head=4, n_heads=4, d_vocab=D_VOCAB,
+        d_mlp=32, act_fn="gelu", normalization_type="LN", seed=seed,
+    )
+    model = HookedTransformer(cfg)
+    model.eval()
+    for p in model.parameters():
+        p.requires_grad_(False)
+    return model
+
+
+def tiny_tokens(n_contexts: int = 88, seed: int = 0) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    return rng.integers(0, D_VOCAB, size=(n_contexts, N_CTX), dtype=np.int32)

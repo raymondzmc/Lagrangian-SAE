@@ -12,8 +12,11 @@ Arms:
   paper's 5; kernel width 1.0; thresholds start at exp(-3.5); pre-activation loss 3e-6.
 - ``J-dual``: the same transcoder with one multiplier on the total in place of that
   penalty: a hinge on the relative violation and the uncapped proportional-integral
-  update. Its budget starts at 10 K and comes down to K over the first quarter, as the
-  top-k arms' budgets do. The multiplier's step comes from a pilot.
+  update. Its budget starts at half of all latents, which is what this transcoder fires
+  at initialisation (thresholds near zero, pre-activations centred on zero), and falls by
+  a constant factor per step to K over the first quarter. The multiplier's step is chosen
+  among ``J-dual-eta{step}``: full-length runs of one cell (k = 10, seed 42) scored on the
+  validation split (``t4_derive``).
 - ``PL-TopK``: k latents in every layer.
 - ``CL-TopK``: one top-K per token over all layers, scored as in the paper.
   Both top-k arms use the paper's pooled auxiliary loss (coefficient 1/32) and its budget
@@ -27,6 +30,17 @@ Where this differs from the paper, for every arm alike:
   a threshold by about the learning rate per step, and thresholds that start at 0.03 have
   to travel about one unit to reach these budgets: at 8e-5 a run this short could not get
   there under any penalty.
+
+The multiplier arm was changed once, on 2026-11-12, after one pilot and before any
+full-length run. As first written its budget started at 10 K and came down linearly, and
+its step was to be chosen on runs of 5,000 steps with every schedule shortened fivefold.
+The one such run made (``t4-J-pilot-eta1-k10-s42``, kept in ``configs/t4-pilot``) showed
+that neither works: the transcoder starts at about 23,500 active latents, twenty times
+that starting budget, and its thresholds can rise only by about the learning rate per
+step, so the count stayed far above the budget for thousands of steps whatever the
+multiplier did, and the multiplier, which adds the violation up, passed 30,000. A run
+shortened fivefold cannot bring the count down in its first quarter at all. Hence the
+budget that starts where the transcoder starts, and candidates of full length.
 """
 
 import math
@@ -44,7 +58,7 @@ QUAD_ARMS = {"J-quad-x0.5": 0.5, "J-quad-x1": 1.0, "J-quad-x2": 2.0}
 WARMUP_MULTIPLE = 10  # budgets start at 10 times their final value
 DEAD_TOKENS = 8_200_000
 PILOT_STEPS = (1.0, 10.0, 100.0)  # the multiplier's step; its proportional gain is 10 times the step
-PILOT_CONTEXTS = 20000  # 5,000 steps, with every schedule shortened in proportion
+INITIAL_L0 = N_LAYERS * N_LATENTS / 2  # where the multiplier arm's budget starts
 
 
 def _base(arm: str, k: int, seed: int, train_contexts: int) -> dict:
@@ -100,13 +114,13 @@ def config(arm: str, k: int, seed: int, *, step_size: float | None = None,
     if arm in QUAD_ARMS:
         term.update({"penalty": {"kind": "quadratic_target"},
                      "controller": {"kind": "ramp", "value": QUAD_ARMS[arm] * QUAD_COEFFICIENT, "warmup_steps": quarter}})
-    elif arm == "J-dual" or arm.startswith("J-pilot"):
+    elif arm == "J-dual" or arm.startswith("J-dual-eta"):
         if step_size is None or proportional_gain is None:
             raise ValueError(f"arm {arm} needs the multiplier's step and proportional gain, chosen by a pilot")
         term.update({"penalty": {"kind": "hinge", "rho": 0.0},
                      "controller": {"kind": "pi", "step_size": float(step_size),
                                     "proportional_gain": float(proportional_gain), "initial": 0.0},
-                     "target_warmup": {"start": float(WARMUP_MULTIPLE * total), "steps": quarter}})
+                     "target_warmup": {"start": float(INITIAL_L0), "steps": quarter, "shape": "geometric"}})
     else:
         raise ValueError(f"unknown T4 arm {arm!r}")
     c["objective"]["terms"] = [term]
@@ -125,12 +139,11 @@ def static_configs() -> list[dict]:
 
 
 def pilot_configs() -> list[dict]:
-    """Shortened runs of the multiplier arm at k = 10 that choose its step."""
+    """The multiplier arm at k = 10, seed 42 with each candidate step, scored on the validation split."""
     out = []
     for step in PILOT_STEPS:
-        c = config(f"J-pilot-eta{step:g}", KS[0], SEEDS[0], step_size=step, proportional_gain=10 * step,
-                   train_contexts=PILOT_CONTEXTS)
-        c["eval"] = {"split": "val", "contexts": 48, "batch_contexts": BATCH_CONTEXTS, "spliced_loss": False}
+        c = config(f"J-dual-eta{step:g}", KS[0], SEEDS[0], step_size=step, proportional_gain=10 * step)
+        c["eval"]["split"] = "val"
         out.append(c)
     return out
 

@@ -256,3 +256,39 @@ def test_a_term_without_a_warm_up_keeps_its_target_and_does_not_log_it():
     count = Count(ste=torch.full((4,), 20.0), hard=torch.full((4,), 20.0))
     term.loss(count), term.update(count)
     assert term.current_target() == 16.0 and "target" not in term.log()
+
+
+def test_a_terms_target_can_also_come_down_by_a_constant_factor_per_step():
+    from lsae.objectives.controllers import Fixed
+    from lsae.objectives.objective import Count, Term
+
+    term = Term(count="l0", target=100.0, sense=1, penalty="hinge", controller=Fixed(1.0),
+                warmup_from=10000.0, warmup_steps=10, warmup_shape="geometric")
+    count = Count(ste=torch.full((4,), 50.0), hard=torch.full((4,), 50.0))
+    assert term.current_target() == 10000.0
+    for _ in range(5):
+        term.update(count)
+    assert term.current_target() == pytest.approx(1000.0)      # halfway in ratio: the geometric mean of 10,000 and 100
+    term.update(count)
+    assert term.current_target() == pytest.approx(1000.0 * 10 ** -0.2)
+    for _ in range(6):
+        term.update(count)
+    assert term.current_target() == 100.0
+
+
+def test_the_shape_of_a_moving_target_comes_from_the_config_and_is_linear_unless_said():
+    from lsae.build import build_objective
+    from lsae.config import ObjectiveSection
+
+    def built(warmup):
+        term = {"count": "l0", "target": 100.0, "sense": "upper", "penalty": {"kind": "hinge", "rho": 0.0},
+                "controller": {"kind": "fixed", "value": 1.0}, "target_warmup": warmup}
+        return build_objective(ObjectiveSection.model_validate({"terms": [term]})).terms[0]
+
+    count = Count(ste=torch.full((4,), 50.0), hard=torch.full((4,), 50.0))
+    linear, geometric = built({"start": 10000.0, "steps": 10}), built({"start": 10000.0, "steps": 10, "shape": "geometric"})
+    for _ in range(5):
+        linear.update(count), geometric.update(count)
+    assert linear.current_target() == pytest.approx(5050.0) and geometric.current_target() == pytest.approx(1000.0)
+    with pytest.raises(ValueError):
+        built({"start": 10000.0, "steps": 10, "shape": "exponential"})

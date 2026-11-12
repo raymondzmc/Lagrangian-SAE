@@ -253,7 +253,9 @@ ControllerSection = Annotated[
 
 class TargetWarmup(Strict):
     start: float  # the target at step 0
-    steps: int  # steps over which it moves linearly to the term's target
+    steps: int  # steps over which it moves to the term's target
+    # by a constant amount per step, or by a constant factor; added after the first T4 pilot
+    shape: Literal["linear", "geometric"] = "linear"
 
 
 class TermSection(Strict):

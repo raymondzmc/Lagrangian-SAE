@@ -30,8 +30,9 @@ class Term:
     penalty: str  # "hinge" | "linear" | "quadratic_target"
     controller: Controller
     rho: float = 0.0  # quadratic coefficient of the hinge
-    warmup_from: float | None = None  # the target starts here and moves linearly to ``target``
+    warmup_from: float | None = None  # the target starts here and moves to ``target``
     warmup_steps: int = 0
+    warmup_shape: str = "linear"  # "linear": by a constant amount per step; "geometric": by a constant factor
     _step: int = 0
     _last: dict = field(default_factory=dict, repr=False)
 
@@ -39,6 +40,12 @@ class Term:
         if self.warmup_from is None or self.warmup_steps <= 0:
             return self.target
         progress = min(1.0, self._step / self.warmup_steps)
+        if progress >= 1.0:
+            return self.target
+        if self.warmup_shape == "geometric":
+            return self.warmup_from * (self.target / self.warmup_from) ** progress
+        if self.warmup_shape != "linear":
+            raise ValueError(f"unknown shape of a moving target {self.warmup_shape!r}")
         return self.warmup_from + progress * (self.target - self.warmup_from)
 
     def loss(self, count: Count) -> torch.Tensor:

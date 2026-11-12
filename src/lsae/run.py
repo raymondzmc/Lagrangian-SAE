@@ -13,8 +13,8 @@ import yaml
 
 from lsae.build import build_trainable
 from lsae.config import RunConfig, load_config
-from lsae.data.activations import site_widths
 from lsae.data.tokens import TokenStore
+from lsae.evaluation.mask import evaluate_mask
 from lsae.evaluation.metrics import evaluate
 from lsae.training.loop import checkpoint, train
 from lsae.training.runlog import RunDir, environment
@@ -41,6 +41,9 @@ def _token_store(cfg: RunConfig) -> tuple[TokenStore, str]:
 
 def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore) -> dict:
     rows = store.rows(getattr(cfg.data, cfg.eval.split))[:cfg.eval.contexts]
+    if cfg.trainable.kind == "neuron_mask":
+        return evaluate_mask(model, trainable, rows, cfg.eval.batch_contexts, cfg.data.drop_first_position,
+                             cfg.run.device)
     return evaluate(model, trainable, rows, cfg.site, cfg.eval.batch_contexts,
                     cfg.data.drop_first_position, cfg.eval.spliced_loss, cfg.run.device)
 
@@ -75,7 +78,7 @@ def evaluate_run(run_dir: str | Path, model=None) -> dict:
     store, _ = _token_store(cfg)
     model = model if model is not None else load_model(cfg.model.name, cfg.run.device)
     state = torch.load(run_dir / "checkpoint.pt", map_location=cfg.run.device, weights_only=True)
-    trainable = build_trainable(cfg.trainable, *site_widths(model, cfg.site)).to(cfg.run.device)
+    trainable = build_trainable(cfg, model).to(cfg.run.device)
     trainable.load_state_dict(state["trainable"])
     return _evaluate(cfg, model, trainable, store)
 

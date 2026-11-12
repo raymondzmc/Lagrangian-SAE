@@ -14,7 +14,7 @@ import torch
 
 from lsae.build import build_objective, build_trainable
 from lsae.config import RunConfig
-from lsae.data.activations import ActivationSource, site_widths
+from lsae.data.activations import ActivationSource, TokenSource
 from lsae.data.tokens import context_order
 from lsae.training.runlog import RunDir
 
@@ -31,27 +31,34 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
     """Train one trainable under one objective. Returns (trainable, objective, summary)."""
     torch.manual_seed(cfg.run.seed)
     device = cfg.run.device
-    order = context_order(train_tokens.shape[0], cfg.data.order_seed)[:cfg.optim.train_contexts]
-    source = ActivationSource(model, cfg.site, train_tokens, cfg.data.batch_contexts,
-                              cfg.data.drop_first_position, device, order=order)
-    d_in, d_out = site_widths(model, cfg.site)
-    trainable = build_trainable(cfg.trainable, d_in, d_out).to(device)
+    full_order = context_order(train_tokens.shape[0], cfg.data.order_seed)
+    order = full_order[:cfg.optim.train_contexts]
+    trainable = build_trainable(cfg, model).to(device)
     objective = build_objective(cfg.objective)
+    section = cfg.trainable
 
     # Scales and thresholds are set from the first batches of the training stream,
     # which are then trained on like any others.
-    section = cfg.trainable
-    n_scale = section.normalise.batches if section.normalise.kind != "none" else 0
-    n_calibrate = section.calibration.batches if section.calibration is not None else 0
-    first = list(itertools.islice(iter(source), max(n_scale, n_calibrate)))
-    trainable.fit_scales(first[:n_scale])
-    trainable.calibrate(first[:n_calibrate])
-    del first
+    if section.kind == "dictionary":
+        source = ActivationSource(model, cfg.site, train_tokens, cfg.data.batch_contexts,
+                                  cfg.data.drop_first_position, device, order=order)
+        n_scale = section.normalise.batches if section.normalise.kind != "none" else 0
+        n_calibrate = section.calibration.batches if section.calibration is not None else 0
+        first = list(itertools.islice(iter(source), max(n_scale, n_calibrate)))
+        trainable.fit_scales(first[:n_scale])
+        trainable.calibrate(first[:n_calibrate])
+        del first
+    else:
+        # A mask is calibrated on the head of the stream even when it is not trained at all.
+        source = TokenSource(train_tokens, cfg.data.batch_contexts, device, order=order)
+        head = full_order[:section.calibration_batches * cfg.data.batch_contexts]
+        trainable.prepare(list(TokenSource(train_tokens, cfg.data.batch_contexts, device, order=head)))
 
     optim = cfg.optim
-    optimizer = torch.optim.Adam(trainable.parameters(), lr=optim.lr, betas=tuple(optim.betas), eps=optim.eps)
-    max_norm = optim.max_grad_norm if optim.max_grad_norm is not None else float("inf")
     n_steps = len(source)
+    if n_steps > 0:  # an untrained baseline has no steps and may have nothing to train
+        optimizer = torch.optim.Adam(trainable.parameters(), lr=optim.lr, betas=tuple(optim.betas), eps=optim.eps)
+    max_norm = optim.max_grad_norm if optim.max_grad_norm is not None else float("inf")
     tail_start = n_steps - max(1, n_steps // 10)
     tail = {term.count: [] for term in objective.terms}
     tokens_seen = 0
@@ -72,7 +79,7 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
         trainable.after_optimizer_step()
         objective.update(out.counts)
 
-        tokens_seen += batch.x_in.shape[0]
+        tokens_seen += out.n_tokens or batch.x_in.shape[0]
         if step >= tail_start:
             for term in objective.terms:
                 tail[term.count].append(term.controller.value)
@@ -100,7 +107,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
 
     stats = objective.summary()
     for count, values in tail.items():
-        stats[count]["mean_last_10pct"] = sum(values) / len(values)
+        if values:  # a run of zero steps has no tail
+            stats[count]["mean_last_10pct"] = sum(values) / len(values)
     summary = {
         "steps": n_steps,
         "tokens": tokens_seen,

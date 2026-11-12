@@ -125,3 +125,24 @@ class ActivationSource:
                 yield Batch(x_in=flat_in, x_tgt=flat_in)
             else:
                 yield Batch(x_in=flat_in, x_tgt=x_tgt[:, self.first:].reshape(-1, x_tgt.shape[-1]))
+
+
+class TokenSource:
+    """Batches of whole contexts as token ids, for a trainable that runs the model itself."""
+
+    reader = "fused"  # such a trainable computes everything with the fused forward pass
+
+    def __init__(self, tokens: np.ndarray, batch_contexts: int, device: str, order: np.ndarray | None = None):
+        self.tokens = tokens
+        self.order = np.arange(tokens.shape[0]) if order is None else np.asarray(order)
+        self.batch_contexts = batch_contexts
+        self.device = device
+
+    def __len__(self) -> int:
+        return len(self.order) // self.batch_contexts
+
+    def __iter__(self) -> Iterator[torch.Tensor]:
+        for index in range(len(self)):
+            picked = self.order[index * self.batch_contexts:(index + 1) * self.batch_contexts]
+            rows = np.stack([self.tokens[i] for i in picked])
+            yield torch.from_numpy(rows.astype(np.int64)).to(self.device)

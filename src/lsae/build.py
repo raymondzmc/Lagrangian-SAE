@@ -1,9 +1,11 @@
 """Turn config sections into objects. The only place that knows which kind maps to which class."""
 
-from lsae.config import DictionarySection, ObjectiveSection
+from lsae.config import ObjectiveSection, RunConfig
+from lsae.data.activations import site_widths
 from lsae.objectives.controllers import DualAscent, Fixed, PI, Ramp
 from lsae.objectives.objective import Objective, Term
 from lsae.trainables.dictionary import Dictionary
+from lsae.trainables.mask import NeuronMask
 
 SENSE = {"upper": 1, "lower": -1}
 
@@ -34,7 +36,11 @@ def build_objective(section: ObjectiveSection) -> Objective:
     return Objective(terms)
 
 
-def build_trainable(section: DictionarySection, d_in: int, d_out: int):
+def build_trainable(cfg: RunConfig, model):
+    section = cfg.trainable
     if section.kind == "dictionary":
+        d_in, d_out = site_widths(model, cfg.site)
         return Dictionary(section, d_in=d_in, d_out=d_out)
+    if section.kind == "neuron_mask":
+        return NeuronMask(section, model, first_position=1 if cfg.data.drop_first_position else 0)
     raise ValueError(f"unknown trainable {section.kind!r}")

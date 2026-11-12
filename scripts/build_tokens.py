@@ -17,6 +17,7 @@ import numpy as np
 from lsae.data.tokens import save_token_file
 
 DATASET = "apollo-research/Skylion007-openwebtext-tokenizer-gpt2"
+REVISION = "f02886b54795e8acabceb637ca119f9ae8f19d3f"  # the dataset's only revision since 2024-03-06
 
 
 def main() -> None:
@@ -28,7 +29,7 @@ def main() -> None:
     parser.add_argument("--context-length", type=int, default=1024)
     args = parser.parse_args()
 
-    stream = datasets.load_dataset(DATASET, split="train", streaming=True)
+    stream = datasets.load_dataset(DATASET, revision=REVISION, split="train", streaming=True)
     stream = stream.shuffle(seed=args.seed, buffer_size=args.buffer)
     tokens = np.empty((args.contexts, args.context_length), dtype=np.int32)
     for row, example in enumerate(stream.take(args.contexts)):
@@ -38,8 +39,8 @@ def main() -> None:
         tokens[row] = ids
         if (row + 1) % 10000 == 0:
             print(f"{row + 1} contexts", flush=True)
-    source = {"dataset": DATASET, "split": "train", "seed": args.seed, "shuffle_buffer": args.buffer,
-              "datasets_version": datasets.__version__}
+    source = {"dataset": DATASET, "revision": REVISION, "split": "train", "seed": args.seed,
+              "shuffle_buffer": args.buffer, "datasets_version": datasets.__version__}
     manifest = save_token_file(args.out, tokens, source)
     print(manifest)
     sys.stdout.flush()

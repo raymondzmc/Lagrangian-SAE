@@ -1,4 +1,4 @@
-"""Write the config files for a test: ``python scripts/make_configs.py t1`` or ``smoke``.
+"""Write the config files for a test: ``python scripts/make_configs.py t1``, ``smoke`` or ``timing``.
 
 Only runs that do not depend on another run's result are written here; see
 ``scripts/derive_configs.py`` for the rest.
@@ -12,7 +12,7 @@ import yaml
 from lsae.config import RunConfig
 from lsae.experiments import t1
 
-GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs}
+GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.timing_configs}
 
 
 def write(config: dict, directory: Path) -> Path:

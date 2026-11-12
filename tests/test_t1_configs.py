@@ -127,3 +127,22 @@ def test_smoke_configs_cover_every_kind_of_arm_at_cpu_size():
     for c in configs:
         cfg = RunConfig.model_validate(c)
         assert cfg.run.device == "cpu" and cfg.n_steps <= 16
+
+
+def test_timing_configs_are_t1_runs_cut_short_and_nothing_else():
+    configs = {c["run"]["arm"]: c for c in t1.timing_configs()}
+    # one per kind of training step: both activations with a penalty, both top-k variants, both sites
+    assert set(configs) == {"A", "C-x1", "TopK", "BatchTopK", "tc-A", "tc-TopK"}
+    for arm, c in configs.items():
+        cfg = RunConfig.model_validate(c)
+        assert (cfg.run.name, cfg.run.test, cfg.run.device) == (f"timing-{arm}", "timing", "cuda")
+        # set-up and evaluation cost what they cost in the real run: only the length differs
+        assert differing(t1.config(arm, k=16, seed=42), c) == {"run.name", "run.test", "optim.train_contexts"}, arm
+        assert 300 <= cfg.n_steps <= 37500 // 10
+
+
+def test_timing_runs_of_a_and_topk_go_past_the_point_where_latents_can_count_as_dead():
+    for arm in ("A", "TopK"):
+        cfg = RunConfig.model_validate(next(c for c in t1.timing_configs() if c["run"]["arm"] == arm))
+        tokens = cfg.n_steps * cfg.data.batch_contexts * 1023
+        assert tokens >= 2 * cfg.trainable.aux.dead_tokens, arm  # so the auxiliary loss's cost is in the timing

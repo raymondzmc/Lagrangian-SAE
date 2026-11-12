@@ -36,6 +36,13 @@ C_BANDWIDTH = 0.001
 C_COEFFICIENT = 1.0
 C_WARMUP_STEPS = 25000
 
+# The plan's follow-up when A beats C: "one run of C with A's bandwidth and no warm-up to tell
+# which part matters". That run is the first; the other two change one of the two at a time,
+# so the answer does not rest on a run that changed both.
+FOLLOWUP_ARMS = {"C-bwA-nowarm": {"bandwidth_of_a": True, "warm_up": False},
+                 "C-bwA": {"bandwidth_of_a": True, "warm_up": True},
+                 "C-nowarm": {"bandwidth_of_a": False, "warm_up": False}}
+
 PAPER_DUAL_STEP = 0.01  # per unit of raw L0 excess; arm E uses it times k on the relative violation
 
 # sha256 of the token files as scripts/build_tokens.py writes them (--contexts 303000 and
@@ -108,11 +115,14 @@ def _apply(c: dict, arm: str, k: int, coefficient, proportional_gain) -> None:
         term["penalty"] = {"kind": "hinge", "rho": 0.0}
         term["controller"] = {"kind": "fixed", "value": _need(coefficient, "coefficient", arm)}
     elif arm.startswith("C-"):
-        scale = 1.0 if arm == "C-nocal" else float(arm.removeprefix("C-x"))
-        trainable["activation"]["bandwidth"] = C_BANDWIDTH
+        scale = float(arm.removeprefix("C-x")) if arm.startswith("C-x") else 1.0
+        if arm not in FOLLOWUP_ARMS or not FOLLOWUP_ARMS[arm]["bandwidth_of_a"]:
+            trainable["activation"]["bandwidth"] = C_BANDWIDTH
         trainable["recon"] = {"space": "normalised", "reduction": "sum"}
         term["penalty"] = {"kind": "quadratic_target"}
         term["controller"] = {"kind": "ramp", "value": scale * C_COEFFICIENT, "warmup_steps": C_WARMUP_STEPS}
+        if arm in FOLLOWUP_ARMS and not FOLLOWUP_ARMS[arm]["warm_up"]:
+            term["controller"] = {"kind": "fixed", "value": C_COEFFICIENT}
         if arm == "C-nocal":
             trainable["calibration"] = None
     elif arm in ("D-lo", "D-mid", "D-hi"):  # plain L0 penalty
@@ -160,6 +170,11 @@ def static_configs() -> list[dict]:
     out = [config(arm, k, seed) for arm in STATIC_ARMS for k in KS for seed in SEEDS]
     out += [config(arm, k, PILOT_SEED) for arm in PILOT_ARMS for k in KS]
     return out
+
+
+def followup_configs() -> list[dict]:
+    """Arm C at its base coefficient with A's bandwidth, without its warm-up, or both: one seed, both k."""
+    return [config(arm, k, PILOT_SEED) for arm in FOLLOWUP_ARMS for k in KS]
 
 
 def smoke_configs() -> list[dict]:

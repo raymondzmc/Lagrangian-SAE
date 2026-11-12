@@ -173,3 +173,33 @@ def test_the_supplement_is_t1_with_the_decoder_bias_started_at_the_data_mean_and
         original = t1.config(c["run"]["arm"], k=int(cfg.objective.terms[0].target) if cfg.objective.terms else cfg.trainable.activation.k, seed=42)
         assert differing(original, c) == {"run.name", "run.test", "trainable.bias_init"}
         assert RunConfig.model_validate(original).trainable.bias_init == "zeros"   # T1 itself is unchanged
+
+
+def test_the_follow_up_to_arm_c_changes_its_bandwidth_its_warm_up_or_both_and_nothing_else():
+    a, c = t1.config("A", 16, 42), t1.config("C-x1", 16, 42)
+    a_bandwidth, c_bandwidth = a["trainable"]["activation"]["bandwidth"], c["trainable"]["activation"]["bandwidth"]
+    controller = {"objective.terms.0.controller.kind", "objective.terms.0.controller.value",
+                  "objective.terms.0.controller.warmup_steps"}
+    names = {"run.name", "run.arm"}
+
+    wide = t1.config("C-bwA", 16, 42)
+    assert differing(c, wide) == names | {"trainable.activation.bandwidth"}
+    assert wide["trainable"]["activation"]["bandwidth"] == a_bandwidth != c_bandwidth
+
+    sudden = t1.config("C-nowarm", 16, 42)
+    assert differing(c, sudden) <= names | controller and differing(c, sudden) > names
+    assert sudden["objective"]["terms"][0]["controller"] == {"kind": "fixed", "value": 1.0}   # C's final coefficient from step 0
+    assert sudden["trainable"]["activation"]["bandwidth"] == c_bandwidth
+
+    both = t1.config("C-bwA-nowarm", 16, 42)                    # the run the plan names
+    assert differing(c, both) <= names | controller | {"trainable.activation.bandwidth"}
+    assert both["trainable"]["activation"]["bandwidth"] == a_bandwidth
+    assert both["objective"]["terms"][0]["controller"] == {"kind": "fixed", "value": 1.0}
+
+
+def test_the_follow_up_is_one_seed_of_each_variant_at_both_budgets():
+    configs = t1.followup_configs()
+    assert [c["run"]["name"] for c in configs] == [
+        f"t1-{arm}-k{k}-s42" for arm in ("C-bwA-nowarm", "C-bwA", "C-nowarm") for k in (16, 64)]
+    for c in configs:
+        RunConfig.model_validate(c)

@@ -40,7 +40,7 @@ def percent(value) -> str:
     return "n/a" if value is None else f"{value:.1%}"
 
 
-def t1_tables(finals: list[dict], runs: Path) -> None:
+def _t1_summary(finals: list[dict]) -> None:
     print("| Arm | k | Seeds | Realised L0 | On target | Explained variance | Loss increase | "
           "Multiplier (final) | Max share at cap | Max share at zero |\n|---|---|---|---|---|---|---|---|---|---|")
     for r in summarise(finals):
@@ -50,6 +50,12 @@ def t1_tables(finals: list[dict], runs: Path) -> None:
               f"{r['on_target']}/{r['seeds']} | {fmt(r['ev_mean'], r['ev_sd'])} | "
               f"{fmt(r['ce_delta_mean'], r['ce_delta_sd'])} | {fmt(r['coef_final_mean'], None, 3)} | {cap} | {zero} |")
 
+
+def t1_tables(finals: list[dict], runs: Path) -> None:
+    pilots = [f for f in finals if "pilot" in f["arm"]]  # shortened runs that chose a setting: not arms
+    finals = [f for f in finals if "pilot" not in f["arm"]]
+    _t1_summary(finals)
+
     by_key = {run_key(f): f for f in finals}
     arms = sorted({arm for arm, _, _ in by_key})
     ks = sorted({k for _, k, _ in by_key})
@@ -57,18 +63,21 @@ def t1_tables(finals: list[dict], runs: Path) -> None:
     entries.update({name: members for name, members in FAMILIES.items() if any(m in arms for m in members)})
     print("\n| k | Arm X | Seeds | Explained variance | Spliced loss | Entry |\n|---|---|---|---|---|---|")
     for k in ks:
-        a = {seed: f for (arm, kk, seed), f in by_key.items() if arm == "A" and kk == k}
         for name, members in sorted(entries.items()):
-            if name == "A" or not a:
+            # the transcoder arms are read against the transcoder's arm A, the others against arm A
+            reference = "tc-A" if name.startswith("tc-") else "A"
+            a = {seed: f for (arm, kk, seed), f in by_key.items() if arm == reference and kk == k}
+            if name == reference or not a:
                 continue
             ev_a, ev_x, ce_a, ce_x, how = {}, {}, {}, {}, set()
             for seed, final_a in a.items():
-                runs = [by_key[(m, k, seed)] for m in members if (m, k, seed) in by_key]
-                if not runs:
+                members_here = [by_key[(m, k, seed)] for m in members if (m, k, seed) in by_key]
+                if not members_here:
                     continue
-                ev_x[seed], note = family_value(runs, k, "explained_variance") if len(members) > 1 else (
-                    runs[0]["eval"]["explained_variance"], "single run")
-                ce_x[seed] = family_value(runs, k, "ce_delta")[0] if len(members) > 1 else runs[0]["eval"]["ce_delta"]
+                ev_x[seed], note = family_value(members_here, k, "explained_variance") if len(members) > 1 else (
+                    members_here[0]["eval"]["explained_variance"], "single run")
+                ce_x[seed] = (family_value(members_here, k, "ce_delta")[0] if len(members) > 1
+                              else members_here[0]["eval"]["ce_delta"])
                 ev_a[seed], ce_a[seed] = final_a["eval"]["explained_variance"], final_a["eval"]["ce_delta"]
                 how.add(note)
             if not ev_x:
@@ -77,6 +86,9 @@ def t1_tables(finals: list[dict], runs: Path) -> None:
             ce = compare(ce_a, ce_x, higher_is_better=False, margin=0.0)
             print(f"| {k} | {name} | {len(ev_x)} | {ev} | {ce} | {'; '.join(sorted(how))} |")
 
+    if pilots:
+        print("\nPilots (shortened runs, scored on the validation split; not compared with the arms)\n")
+        _t1_summary(pilots)
 
 
 def t3_tables(finals: list[dict], runs: Path) -> None:

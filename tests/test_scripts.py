@@ -43,6 +43,24 @@ def test_tables_reports_each_arm_and_its_verdict_against_arm_a(tmp_path):
     assert "| 16 | C | 3 | A beats X |" in out and "interpolated" in out
 
 
+def test_tables_read_the_transcoder_arms_against_the_transcoder_reference_and_keep_pilots_apart(tmp_path):
+    write_runs(tmp_path)
+    extra = []
+    for seed in (42, 0, 1):
+        extra.append(final("tc-A", 16, seed, 16.0, 0.70, 0.030, coef=0.2))
+        extra.append(final("tc-TopK", 16, seed, 16.0, 0.75, 0.020))            # ahead of tc-A, far behind the SAE arm A
+    extra.append(final("E-pilot-kp10", 16, 42, 16.0, 0.74, 0.5, coef=1.5))     # a shortened run, not an arm
+    for run in extra:
+        (tmp_path / run["run"]).mkdir(parents=True)
+        (tmp_path / run["run"] / "final.json").write_text(json.dumps(run))
+    out = script("tables.py", "t1", "--runs", str(tmp_path))
+    assert "| 16 | tc-TopK | 3 | X beats A | X beats A | single run |" in out
+    assert "| 16 | tc-A |" not in out.split("Arm X")[1]                        # the reference is not compared with the SAE's
+    verdicts, pilots = out.split("Arm X")[1].split("Pilots")
+    assert "E-pilot" not in verdicts and "| E-pilot-kp10 | 16 |" in pilots
+    assert "| E-pilot-kp10 | 16 |" not in out.split("Arm X")[0]
+
+
 def test_derive_writes_arm_b_and_d_from_finished_arm_a_runs(tmp_path):
     write_runs(tmp_path / "runs")
     out = script("derive_configs.py", "--runs", str(tmp_path / "runs"), "--out", str(tmp_path / "configs"))

@@ -215,3 +215,44 @@ def test_linear_and_quadratic_terms_dispatch_to_their_penalties():
     counts = {"l0": _count([14.0, 18.0])}
     assert Objective([lin]).loss(counts).item() == pytest.approx(1.6)
     assert Objective([quad]).loss(counts).item() == pytest.approx(0.5)
+
+
+# ------------------------------------------------------------------ a target that moves
+
+
+def test_a_terms_target_can_start_elsewhere_and_move_linearly_to_its_final_value():
+    from lsae.objectives.controllers import PI
+    from lsae.objectives.objective import Count, Term
+
+    controller = PI(target=100.0, sense=1, step_size=0.1, proportional_gain=0.0)
+    term = Term(count="l0", target=100.0, sense=1, penalty="hinge", controller=controller,
+                warmup_from=1000.0, warmup_steps=10)
+    count = Count(ste=torch.full((4,), 500.0, requires_grad=True), hard=torch.full((4,), 500.0))
+    assert term.current_target() == 1000.0
+    assert term.loss(count).item() == 0.0                      # 500 is under the starting budget of 1,000
+    for _ in range(5):
+        term.update(count)
+    assert term.current_target() == pytest.approx(550.0)       # halfway from 1,000 to 100
+    assert controller.value == 0.0                             # under the budget at every step so far
+    for _ in range(5):
+        term.update(count)
+    assert term.current_target() == 100.0
+    # the controller chased the target as it moved: over budget once the target fell below 500
+    passed = [1000.0 + i / 10 * (100.0 - 1000.0) for i in range(5, 10)]
+    expected = sum(0.1 * (500.0 - t) / t for t in passed if t < 500.0)
+    assert controller.value == pytest.approx(expected)
+    term.update(count)                                         # now 400% over the final budget
+    assert controller.value == pytest.approx(expected + 0.1 * 4.0)
+    controller.value = 2.0
+    assert term.loss(count).item() == pytest.approx(2.0 * 4.0)
+    assert term.log()["target"] == 100.0
+
+
+def test_a_term_without_a_warm_up_keeps_its_target_and_does_not_log_it():
+    from lsae.objectives.controllers import Fixed
+    from lsae.objectives.objective import Count, Term
+
+    term = Term(count="l0", target=16.0, sense=1, penalty="hinge", controller=Fixed(1.0))
+    count = Count(ste=torch.full((4,), 20.0), hard=torch.full((4,), 20.0))
+    term.loss(count), term.update(count)
+    assert term.current_target() == 16.0 and "target" not in term.log()

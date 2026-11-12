@@ -30,16 +30,26 @@ class Term:
     penalty: str  # "hinge" | "linear" | "quadratic_target"
     controller: Controller
     rho: float = 0.0  # quadratic coefficient of the hinge
+    warmup_from: float | None = None  # the target starts here and moves linearly to ``target``
+    warmup_steps: int = 0
+    _step: int = 0
     _last: dict = field(default_factory=dict, repr=False)
+
+    def current_target(self) -> float:
+        if self.warmup_from is None or self.warmup_steps <= 0:
+            return self.target
+        progress = min(1.0, self._step / self.warmup_steps)
+        return self.warmup_from + progress * (self.target - self.warmup_from)
 
     def loss(self, count: Count) -> torch.Tensor:
         coefficient = self.controller.value
+        target = self.current_target()
         if self.penalty == "hinge":
-            value = penalties.hinge(count.ste, coefficient, self.target, self.sense, self.rho)
+            value = penalties.hinge(count.ste, coefficient, target, self.sense, self.rho)
         elif self.penalty == "linear":
             value = penalties.linear(count.ste, coefficient)
         elif self.penalty == "quadratic_target":
-            value = penalties.quadratic_target(count.ste, coefficient, self.target)
+            value = penalties.quadratic_target(count.ste, coefficient, target)
         else:
             raise ValueError(f"unknown penalty {self.penalty!r}")
         self._last = {"coef": coefficient, "penalty": float(value.detach())}
@@ -47,14 +57,20 @@ class Term:
 
     def update(self, count: Count) -> None:
         mean_count = float(count.hard.float().mean())
-        self._last["violation"] = penalties.relative_violation(mean_count, self.target, self.sense)
+        target = self.current_target()
+        if hasattr(self.controller, "target"):
+            self.controller.target = target  # the controller chases the target as it stands this step
+        self._last["violation"] = penalties.relative_violation(mean_count, target, self.sense)
         self.controller.update(mean_count)
+        self._step += 1
 
     def log(self) -> dict:
         out = {"coef": self.controller.value}
         for key in ("penalty", "violation"):
             if key in self._last:
                 out[key] = self._last[key]
+        if self.warmup_from is not None:
+            out["target"] = self.current_target()
         out.update(self.controller.extra_log())
         return out
 

@@ -33,6 +33,8 @@ def build_objective(section: ObjectiveSection) -> Objective:
             count=term.count, target=term.target, sense=sense, penalty=term.penalty.kind,
             rho=getattr(term.penalty, "rho", 0.0),
             controller=build_controller(term.controller, term.target, sense),
+            warmup_from=None if term.target_warmup is None else term.target_warmup.start,
+            warmup_steps=0 if term.target_warmup is None else term.target_warmup.steps,
         ))
     return Objective(terms)
 

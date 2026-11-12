@@ -251,12 +251,18 @@ ControllerSection = Annotated[
 ]
 
 
+class TargetWarmup(Strict):
+    start: float  # the target at step 0
+    steps: int  # steps over which it moves linearly to the term's target
+
+
 class TermSection(Strict):
     count: str
     target: float
     sense: Literal["upper", "lower"]  # the target is a budget, or a floor
     penalty: Penalty
     controller: ControllerSection
+    target_warmup: TargetWarmup | None = None  # added for T4; absent in every run before it
 
 
 class ObjectiveSection(Strict):

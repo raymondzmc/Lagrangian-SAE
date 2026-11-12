@@ -78,8 +78,9 @@ The scripts in `scripts/remote/` take one commit to a rented GPU machine and bri
 | `queue.sh <configs>` | machine | Runs configs one after the other, skipping finished runs, with a UTC time on every line. |
 | `fetch.sh <port> <host>` | laptop | Brings back `runs/` (without checkpoints unless asked) and `logs/`. |
 
-`scripts/estimate_cost.py t1 --queue-log logs/remote/queue.log --price <dollars per hour>` turns the
-timing runs into GPU-hours and dollars for the whole of T1.
+`ship.sh` and `fetch.sh` pass `$LSAE_SSH_OPTIONS` to ssh, for example `-F <a config file>` holding the
+machine's own known-hosts file. `scripts/estimate_cost.py t1 --queue-log logs/remote/queue.log --price
+<dollars per hour>` turns the timing runs into GPU-hours and dollars for the whole of T1.
 
 Every config names its token file's sha256, and a run refuses any other file. The file built on a rented
 Linux machine and the one built on a laptop are byte-identical for the 256-context case; the 303,000-context

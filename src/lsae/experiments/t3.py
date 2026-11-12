@@ -63,7 +63,7 @@ from dataclasses import dataclass
 from lsae.experiments import t1
 
 # sha256 of the Qwen token file as scripts/build_tokens.py --from-file writes it (43,000 contexts of 256 tokens)
-QWEN_TOKEN_SHA256 = None
+QWEN_TOKEN_SHA256 = "c3c191d91e59a380ec31da060886f7398999493a5ec94f70aaeaa7373c777cf5"
 
 
 @dataclass(frozen=True)

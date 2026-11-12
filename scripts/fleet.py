@@ -125,8 +125,9 @@ def cmd_rent(args) -> None:
     rented, attempts = 0, 0
     while rented < args.count and attempts < args.count + 4:
         attempts += 1
-        offers = vast("search", "offers", f"{fleet.SEARCH} dph_total<={args.max_price}", "--storage", "40",
-                      "-o", "dph_total", "--limit", "60")
+        days = max(1.0, args.minutes / 1440 * 1.5)  # the host's offer must outlast the deadline
+        offers = vast("search", "offers", f"{fleet.SEARCH} dph_total<={args.max_price} duration>={days:.2f}",
+                      "--storage", "40", "-o", "dph_total", "--limit", "60")
         if not isinstance(offers, list):
             print("search reply was not a list; stopping")
             break

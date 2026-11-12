@@ -38,6 +38,12 @@ C_WARMUP_STEPS = 25000
 
 PAPER_DUAL_STEP = 0.01  # per unit of raw L0 excess; arm E uses it times k on the relative violation
 
+# sha256 of the token files as scripts/build_tokens.py writes them (--contexts 303000 and
+# --contexts 256). A run refuses a file with any other hash, so every arm, on whichever
+# machine it runs, reads the same contexts.
+TOKEN_SHA256 = "928a3df5135eafebcc9016d3a7c0fa5f8478d2da713f2b0c1e414f03deb4a809"
+SMOKE_TOKEN_SHA256 = "0b783c021fe68b98de04b4bc437dd28c776d741f34698ded5eb53ecbde000f65"
+
 
 def _arm_a(k: int, seed: int) -> dict:
     return {
@@ -47,6 +53,7 @@ def _arm_a(k: int, seed: int) -> dict:
         "site": dict(SAE_SITE),
         "data": {
             "token_file": "data/tokens/openwebtext-gpt2-s42.npy",
+            "token_sha256": TOKEN_SHA256,
             "train": [0, 300000],
             "val": [300000, 301000],
             "test": [301000, 303000],
@@ -165,7 +172,8 @@ def smoke_configs() -> list[dict]:
     for arm, extra in arms.items():
         c = config(arm, k, seed, **extra)
         c["run"].update({"name": f"smoke-{arm}", "test": "smoke", "device": "cpu"})
-        c["data"].update({"token_file": "data/tokens/openwebtext-gpt2-s42-smoke.npy", "train": [0, 200],
+        c["data"].update({"token_file": "data/tokens/openwebtext-gpt2-s42-smoke.npy",
+                          "token_sha256": SMOKE_TOKEN_SHA256, "train": [0, 200],
                           "val": [200, 216], "test": [216, 256], "batch_contexts": 2})
         c["trainable"]["normalise"]["batches"] = 2
         c["optim"].update({"train_contexts": 16, "warmup_steps": 2})

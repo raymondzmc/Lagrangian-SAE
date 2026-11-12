@@ -174,3 +174,35 @@ def test_a_transcoder_run_trains_and_is_scored_by_splicing_the_mlp_output(tmp_pa
     final = execute(cfg, model=tiny_model())
     assert final["eval"]["ce_zero"] != pytest.approx(final["eval"]["ce_clean"], abs=1e-4)
     assert final["eval"]["explained_variance"] < 1.0
+
+
+def token_digest(tmp_path) -> str:
+    save_token_file(tmp_path / "tokens.npy", tiny_tokens(88), source={})
+    return json.loads((tmp_path / "tokens.json").read_text())["sha256"]
+
+
+def test_a_run_records_the_hash_of_the_token_file_it_read(tmp_path):
+    digest = token_digest(tmp_path)
+    final = execute(make_cfg(tmp_path), model=tiny_model())
+    assert final["data"] == {"token_file": str(tmp_path / "tokens.npy"), "token_sha256": digest}
+
+
+def test_a_run_accepts_the_token_file_whose_hash_its_config_names(tmp_path):
+    digest = token_digest(tmp_path)
+    final = execute(make_cfg(tmp_path, data__token_sha256=digest), model=tiny_model())
+    assert final["data"]["token_sha256"] == digest
+
+
+def test_a_run_refuses_any_other_token_file_before_writing_anything(tmp_path):
+    cfg = make_cfg(tmp_path, data__token_sha256="0" * 64)
+    with pytest.raises(ValueError, match="sha256"):
+        execute(cfg, model=tiny_model())
+    assert not (tmp_path / "runs" / "unit-A").exists()
+
+
+def test_scoring_a_run_again_checks_the_token_file_too(tmp_path):
+    digest = token_digest(tmp_path)
+    execute(make_cfg(tmp_path, data__token_sha256=digest), model=tiny_model())
+    save_token_file(tmp_path / "tokens.npy", tiny_tokens(88, seed=1), source={})  # other tokens, same name
+    with pytest.raises(ValueError, match="sha256"):
+        evaluate_run(tmp_path / "runs" / "unit-A", model=tiny_model())

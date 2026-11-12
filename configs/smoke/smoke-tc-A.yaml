@@ -12,6 +12,7 @@ site:
   target: blocks.8.hook_mlp_out
 data:
   token_file: data/tokens/openwebtext-gpt2-s42-smoke.npy
+  token_sha256: 0b783c021fe68b98de04b4bc437dd28c776d741f34698ded5eb53ecbde000f65
   train:
   - 0
   - 200

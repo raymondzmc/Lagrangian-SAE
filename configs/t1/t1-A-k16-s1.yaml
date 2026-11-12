@@ -12,6 +12,7 @@ site:
   target: blocks.8.hook_resid_pre
 data:
   token_file: data/tokens/openwebtext-gpt2-s42.npy
+  token_sha256: 928a3df5135eafebcc9016d3a7c0fa5f8478d2da713f2b0c1e414f03deb4a809
   train:
   - 0
   - 300000

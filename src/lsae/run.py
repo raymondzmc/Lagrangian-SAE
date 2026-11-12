@@ -30,6 +30,15 @@ def load_model(name: str, device: str):
     return model
 
 
+def _token_store(cfg: RunConfig) -> tuple[TokenStore, str]:
+    """The token file and its hash; an error if the config names another file's hash."""
+    store = TokenStore(cfg.data.token_file)
+    digest = store.sha256()
+    if cfg.data.token_sha256 is not None and digest != cfg.data.token_sha256:
+        raise ValueError(f"{cfg.data.token_file} has sha256 {digest}; the config expects {cfg.data.token_sha256}")
+    return store, digest
+
+
 def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore) -> dict:
     rows = store.rows(getattr(cfg.data, cfg.eval.split))[:cfg.eval.contexts]
     return evaluate(model, trainable, rows, cfg.site, cfg.eval.batch_contexts,
@@ -37,10 +46,10 @@ def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore) -> dict:
 
 
 def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
+    store, digest = _token_store(cfg)
     run = RunDir(cfg.run.out_dir, cfg.run.name, force=force)
     run.write_config(cfg)
     model = model if model is not None else load_model(cfg.model.name, cfg.run.device)
-    store = TokenStore(cfg.data.token_file)
 
     trainable, objective, summary = train(cfg, model, store.rows(cfg.data.train), run)
     run.save_checkpoint(checkpoint(cfg, trainable, objective))
@@ -50,6 +59,7 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
         "arm": cfg.run.arm,
         "seed": cfg.run.seed,
         **summary,
+        "data": {"token_file": cfg.data.token_file, "token_sha256": digest},
         "eval_split": cfg.eval.split,
         "eval": _evaluate(cfg, model, trainable, store),
         "environment": environment(cfg.run.device),
@@ -62,11 +72,12 @@ def evaluate_run(run_dir: str | Path, model=None) -> dict:
     """Score a finished run's checkpoint again with the evaluation settings in its config."""
     run_dir = Path(run_dir)
     cfg = RunConfig.model_validate(yaml.safe_load((run_dir / "config.yaml").read_text()))
+    store, _ = _token_store(cfg)
     model = model if model is not None else load_model(cfg.model.name, cfg.run.device)
     state = torch.load(run_dir / "checkpoint.pt", map_location=cfg.run.device, weights_only=True)
     trainable = build_trainable(cfg.trainable, *site_widths(model, cfg.site)).to(cfg.run.device)
     trainable.load_state_dict(state["trainable"])
-    return _evaluate(cfg, model, trainable, TokenStore(cfg.data.token_file))
+    return _evaluate(cfg, model, trainable, store)
 
 
 def main() -> None:

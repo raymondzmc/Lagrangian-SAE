@@ -37,6 +37,7 @@ class SiteSection(Strict):
 
 class DataSection(Strict):
     token_file: str  # .npy, int32, shape [contexts, context length]
+    token_sha256: str | None = Field(pattern=r"^[0-9a-f]{64}$")  # the run refuses any other file; None: not checked
     train: tuple[int, int]  # row ranges [start, stop)
     val: tuple[int, int]
     test: tuple[int, int]

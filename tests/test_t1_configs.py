@@ -1,5 +1,7 @@
 """T1's arms as configs: each arm differs from arm A in what its row of the plan says, nothing else."""
 
+import re
+
 import pytest
 
 from lsae.config import RunConfig
@@ -146,3 +148,11 @@ def test_timing_runs_of_a_and_topk_go_past_the_point_where_latents_can_count_as_
         cfg = RunConfig.model_validate(next(c for c in t1.timing_configs() if c["run"]["arm"] == arm))
         tokens = cfg.n_steps * cfg.data.batch_contexts * 1023
         assert tokens >= 2 * cfg.trainable.aux.dead_tokens, arm  # so the auxiliary loss's cost is in the timing
+
+
+def test_every_t1_run_names_the_same_token_file_by_its_hash():
+    assert re.fullmatch("[0-9a-f]{64}", t1.TOKEN_SHA256) and re.fullmatch("[0-9a-f]{64}", t1.SMOKE_TOKEN_SHA256)
+    assert t1.TOKEN_SHA256 != t1.SMOKE_TOKEN_SHA256
+    assert {c["data"]["token_sha256"] for c in t1.static_configs()} == {t1.TOKEN_SHA256}
+    assert {c["data"]["token_sha256"] for c in t1.timing_configs()} == {t1.TOKEN_SHA256}
+    assert {c["data"]["token_sha256"] for c in t1.smoke_configs()} == {t1.SMOKE_TOKEN_SHA256}

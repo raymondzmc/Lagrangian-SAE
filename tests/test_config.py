@@ -73,3 +73,16 @@ def test_the_data_order_seed_is_part_of_the_config(config_dict):
     del config_dict["data"]["order_seed"]
     with pytest.raises(ValidationError, match="order_seed"):
         RunConfig.model_validate(config_dict)
+
+
+def test_the_token_files_hash_is_part_of_the_config(config_dict):
+    assert RunConfig.model_validate(config_dict).data.token_sha256 is None  # an explicit null: not checked
+    digest = "0b783c021fe68b98de04b4bc437dd28c776d741f34698ded5eb53ecbde000f65"
+    config_dict["data"]["token_sha256"] = digest
+    assert RunConfig.model_validate(config_dict).data.token_sha256 == digest
+    config_dict["data"]["token_sha256"] = "0b783c02"  # not a sha256
+    with pytest.raises(ValidationError, match="token_sha256"):
+        RunConfig.model_validate(config_dict)
+    config_dict["data"].pop("token_sha256")  # and it cannot be left out
+    with pytest.raises(ValidationError, match="token_sha256"):
+        RunConfig.model_validate(config_dict)

@@ -11,6 +11,7 @@ BASE_CONFIG = {
     "site": {"input": "blocks.1.hook_resid_pre", "target": "blocks.1.hook_resid_pre"},
     "data": {
         "token_file": "data/tokens/unit.npy",
+        "token_sha256": None,
         "train": [0, 64],
         "val": [64, 72],
         "test": [72, 88],

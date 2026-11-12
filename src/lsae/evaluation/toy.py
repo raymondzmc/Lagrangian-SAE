@@ -58,6 +58,7 @@ def evaluate_toy(toy, transcoder) -> dict:
         weight = transcoder.W_enc[1, index]
         reads = weight[toy_model.INTERMEDIATES].pow(2).sum() / weight.pow(2).sum().clamp_min(1e-12)
         features.append({"index": index, "fires_on": int(fires.sum()), "matches_and": bool(torch.equal(fires, labels)),
+                         "fires_only_on_true_cases": bool((fires & ~labels).sum() == 0),
                          "reads_intermediates": float(reads)})
     matches = abs(ablated - toy.ablated_accuracy()) < 1e-9
     return {

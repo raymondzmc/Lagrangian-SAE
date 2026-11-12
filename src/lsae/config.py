@@ -1,0 +1,232 @@
+"""The schema of a run. One YAML file is one run and holds every setting.
+
+Unknown keys are errors and nothing an arm could vary has a default, so a misspelt or
+forgotten setting stops the run instead of changing it silently.
+"""
+
+from pathlib import Path
+from typing import Annotated, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class RunSection(Strict):
+    name: str  # also the run directory under out_dir
+    test: str  # t1 ... t5, smoke
+    arm: str
+    seed: int
+    out_dir: str
+    device: Literal["cpu", "cuda", "mps"]
+
+
+class ModelSection(Strict):
+    name: str  # TransformerLens name
+
+
+class SiteSection(Strict):
+    """What the encoder reads and what the decoder predicts. Equal for an SAE."""
+
+    input: str
+    target: str
+
+
+class DataSection(Strict):
+    token_file: str  # .npy, int32, shape [contexts, context length]
+    train: tuple[int, int]  # row ranges [start, stop)
+    val: tuple[int, int]
+    test: tuple[int, int]
+    batch_contexts: int
+    drop_first_position: bool
+
+    @model_validator(mode="after")
+    def _splits_are_disjoint(self):
+        spans = sorted([self.train, self.val, self.test])
+        for (_, stop), (start, _) in zip(spans, spans[1:]):
+            if start < stop:
+                raise ValueError("data splits overlap")
+        return self
+
+
+class JumpReLUActivation(Strict):
+    kind: Literal["jumprelu"]
+    bandwidth: float
+    initial_threshold: float  # used as is when there is no calibration
+
+
+class TopKActivation(Strict):
+    kind: Literal["topk"]
+    k: int
+
+
+class BatchTopKActivation(Strict):
+    kind: Literal["batchtopk"]
+    k: int
+    threshold_momentum: float
+    threshold_start_step: int
+
+
+Activation = Annotated[
+    JumpReLUActivation | TopKActivation | BatchTopKActivation, Field(discriminator="kind")
+]
+
+
+class NormaliseSection(Strict):
+    # unit_mean_sq: divide by sqrt(E||x||^2).  mean_norm_sqrt_d: scale so E||x|| = sqrt(d).
+    kind: Literal["unit_mean_sq", "mean_norm_sqrt_d", "none"]
+    batches: int
+
+
+class ReconSection(Strict):
+    space: Literal["raw", "normalised"]
+    reduction: Literal["mean", "sum"]  # over dimensions; always a mean over tokens
+
+
+class CalibrationSection(Strict):
+    target_l0: float
+    batches: int
+    min_threshold: float
+
+
+class AuxSection(Strict):
+    k: int
+    coefficient: float
+    dead_tokens: int
+
+
+class DictionarySection(Strict):
+    kind: Literal["dictionary"]
+    n_latents: int
+    activation: Activation
+    pre_bias: bool  # subtract the decoder bias from the encoder input
+    tied_init: bool  # encoder starts as the decoder's transpose
+    normalise: NormaliseSection
+    recon: ReconSection
+    calibration: CalibrationSection | None
+    aux: AuxSection | None
+
+    @model_validator(mode="after")
+    def _calibration_needs_thresholds(self):
+        if self.calibration is not None and self.activation.kind != "jumprelu":
+            raise ValueError("calibration sets thresholds; only the jumprelu activation has them")
+        return self
+
+
+class HingePenalty(Strict):
+    kind: Literal["hinge"]
+    rho: float
+
+
+class LinearPenalty(Strict):
+    kind: Literal["linear"]
+
+
+class QuadraticTargetPenalty(Strict):
+    kind: Literal["quadratic_target"]
+
+
+Penalty = Annotated[HingePenalty | LinearPenalty | QuadraticTargetPenalty, Field(discriminator="kind")]
+
+
+class FixedController(Strict):
+    kind: Literal["fixed"]
+    value: float
+
+
+class RampController(Strict):
+    kind: Literal["ramp"]
+    value: float
+    warmup_steps: int
+
+
+class DualAscentController(Strict):
+    kind: Literal["dual_ascent"]
+    step_size: float
+    cap: float | None
+    ema_momentum: float
+    initial: float
+
+
+class PIController(Strict):
+    kind: Literal["pi"]
+    step_size: float
+    proportional_gain: float
+    initial: float
+
+
+ControllerSection = Annotated[
+    FixedController | RampController | DualAscentController | PIController, Field(discriminator="kind")
+]
+
+
+class TermSection(Strict):
+    count: str
+    target: float
+    sense: Literal["upper", "lower"]  # the target is a budget, or a floor
+    penalty: Penalty
+    controller: ControllerSection
+
+
+class ObjectiveSection(Strict):
+    terms: list[TermSection]
+
+
+class OptimSection(Strict):
+    lr: float
+    betas: tuple[float, float]
+    eps: float
+    schedule: Literal["cosine"]
+    warmup_steps: int
+    min_lr_factor: float
+    max_grad_norm: float | None
+    train_contexts: int
+
+
+class LogSection(Strict):
+    every_steps: int
+    checkpoint_every_steps: int | None
+
+
+class EvalSection(Strict):
+    split: Literal["val", "test"]
+    contexts: int
+    batch_contexts: int
+    spliced_loss: bool
+
+
+class RunConfig(Strict):
+    run: RunSection
+    model: ModelSection
+    site: SiteSection
+    data: DataSection
+    trainable: DictionarySection
+    objective: ObjectiveSection
+    optim: OptimSection
+    log: LogSection
+    eval: EvalSection
+
+    @model_validator(mode="after")
+    def _budgets_fit_the_splits(self):
+        train_rows = self.data.train[1] - self.data.train[0]
+        if self.optim.train_contexts > train_rows:
+            raise ValueError(f"optim.train_contexts exceeds the train split ({train_rows} contexts)")
+        eval_span = getattr(self.data, self.eval.split)
+        if self.eval.contexts > eval_span[1] - eval_span[0]:
+            raise ValueError(f"eval.contexts exceeds the {self.eval.split} split")
+        return self
+
+    @property
+    def n_steps(self) -> int:
+        return self.optim.train_contexts // self.data.batch_contexts
+
+    def to_dict(self) -> dict:
+        return self.model_dump(mode="json")
+
+
+def load_config(path: str | Path) -> RunConfig:
+    with open(path) as handle:
+        return RunConfig.model_validate(yaml.safe_load(handle))

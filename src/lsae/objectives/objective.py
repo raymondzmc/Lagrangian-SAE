@@ -1,0 +1,90 @@
+"""The sparsity objective: a list of terms, each a penalty on a named count with its controller.
+
+The thing being trained reports counts by name ("l0" for one dictionary; later
+"l0/total" or "l0/layer1" for models with several sites). The objective knows nothing
+else about it. One step is: ``loss(counts)`` before the optimiser step, using each
+coefficient as it stands, then ``update(counts)`` after it.
+"""
+
+from dataclasses import dataclass, field
+
+import torch
+
+from lsae.objectives import penalties
+from lsae.objectives.controllers import Controller
+
+
+@dataclass
+class Count:
+    """A per-token count of active units, shape [tokens]."""
+
+    ste: torch.Tensor  # carries the step estimator's gradient to the thresholds
+    hard: torch.Tensor  # the same numbers without a graph
+
+
+@dataclass
+class Term:
+    count: str
+    target: float
+    sense: int  # +1: the target is a budget; -1: it is a floor
+    penalty: str  # "hinge" | "linear" | "quadratic_target"
+    controller: Controller
+    rho: float = 0.0  # quadratic coefficient of the hinge
+    _last: dict = field(default_factory=dict, repr=False)
+
+    def loss(self, count: Count) -> torch.Tensor:
+        coefficient = self.controller.value
+        if self.penalty == "hinge":
+            value = penalties.hinge(count.ste, coefficient, self.target, self.sense, self.rho)
+        elif self.penalty == "linear":
+            value = penalties.linear(count.ste, coefficient)
+        elif self.penalty == "quadratic_target":
+            value = penalties.quadratic_target(count.ste, coefficient, self.target)
+        else:
+            raise ValueError(f"unknown penalty {self.penalty!r}")
+        self._last = {"coef": coefficient, "penalty": float(value.detach())}
+        return value
+
+    def update(self, count: Count) -> None:
+        mean_count = float(count.hard.float().mean())
+        self._last["violation"] = penalties.relative_violation(mean_count, self.target, self.sense)
+        self.controller.update(mean_count)
+
+    def log(self) -> dict:
+        out = {"coef": self.controller.value}
+        for key in ("penalty", "violation"):
+            if key in self._last:
+                out[key] = self._last[key]
+        out.update(self.controller.extra_log())
+        return out
+
+
+class Objective:
+    def __init__(self, terms: list[Term]):
+        self.terms = list(terms)
+
+    def _count(self, term: Term, counts: dict[str, Count]) -> Count:
+        if term.count not in counts:
+            raise KeyError(f"objective term needs count {term.count!r}; available: {sorted(counts)}")
+        return counts[term.count]
+
+    def loss(self, counts: dict[str, Count]) -> torch.Tensor:
+        values = [term.loss(self._count(term, counts)) for term in self.terms]
+        return torch.stack(values).sum() if values else torch.zeros(())
+
+    def update(self, counts: dict[str, Count]) -> None:
+        for term in self.terms:
+            term.update(self._count(term, counts))
+
+    def log(self) -> dict:
+        return {f"{term.count}/{key}": value for term in self.terms for key, value in term.log().items()}
+
+    def summary(self) -> dict:
+        return {term.count: {"target": term.target, **term.controller.stats()} for term in self.terms}
+
+    def state(self) -> list[dict]:
+        return [term.controller.state() for term in self.terms]
+
+    def load_state(self, states: list[dict]) -> None:
+        for term, state in zip(self.terms, states, strict=True):
+            term.controller.load_state(state)

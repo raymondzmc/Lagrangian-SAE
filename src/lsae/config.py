@@ -138,6 +138,51 @@ class QuadraticTargetPenalty(Strict):
 Penalty = Annotated[HingePenalty | LinearPenalty | QuadraticTargetPenalty, Field(discriminator="kind")]
 
 
+class LayerTopKActivation(Strict):
+    kind: Literal["layer_topk"]
+    k: int  # latents kept per token in every layer
+    warmup_from: int | None  # the budget starts here and falls linearly to k; None for no warm-up
+    warmup_steps: int
+
+
+class CrossLayerTopKActivation(Strict):
+    kind: Literal["cross_layer_topk"]
+    k: int  # latents kept per token over all layers
+    warmup_from: int | None
+    warmup_steps: int
+
+
+class PooledAuxK(Strict):
+    """Dead latents, chosen by one top-k over all layers, reconstruct the error left by the live ones."""
+
+    kind: Literal["auxk"]
+    k: int
+    coefficient: float
+    dead_tokens: int
+
+
+class PreActivationAux(Strict):
+    """Pre-activations below their threshold are pulled up, weighted by the latent's decoder norm."""
+
+    kind: Literal["preact"]
+    coefficient: float
+
+
+class CLTSection(Strict):
+    """One encoder per layer on the MLP's input; each latent writes to the MLP outputs of its own and later layers."""
+
+    kind: Literal["clt"]
+    n_latents: int  # per layer
+    cross_layer: bool  # False: a latent writes to its own layer only (per-layer transcoders, trained jointly)
+    bias: bool
+    activation: Annotated[JumpReLUActivation | LayerTopKActivation | CrossLayerTopKActivation,
+                          Field(discriminator="kind")]
+    normalise: NormaliseSection  # one scale per layer for inputs and one for targets
+    aux: Annotated[PooledAuxK | PreActivationAux, Field(discriminator="kind")] | None
+    tanh_scale: float | None  # when set, also report the tanh measures of activation times decoder norm
+    dead_tokens: int  # a latent is reported dead after this many tokens without firing
+
+
 class ThresholdMask(Strict):
     kind: Literal["threshold"]
     bandwidth: float  # width of the rectangle kernel, in units of each neuron's mean absolute activation
@@ -236,7 +281,7 @@ class RunConfig(Strict):
     model: ModelSection
     site: SiteSection | None  # where a dictionary reads and writes; null for a trainable that wraps the whole model
     data: DataSection
-    trainable: Annotated[DictionarySection | NeuronMaskSection, Field(discriminator="kind")]
+    trainable: Annotated[DictionarySection | NeuronMaskSection | CLTSection, Field(discriminator="kind")]
     objective: ObjectiveSection
     optim: OptimSection
     log: LogSection
@@ -245,7 +290,7 @@ class RunConfig(Strict):
     @model_validator(mode="after")
     def _a_dictionary_needs_a_site(self):
         if (self.trainable.kind == "dictionary") != (self.site is not None):
-            raise ValueError("site is required for a dictionary and must be null for a neuron mask")
+            raise ValueError("site is required for a dictionary and must be null for any other trainable")
         return self
 
     @model_validator(mode="after")

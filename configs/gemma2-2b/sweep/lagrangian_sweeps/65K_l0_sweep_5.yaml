@@ -1,4 +1,0 @@
-wandb_project: "gemma2-2b-65K"
-target_l0: [256]
-alpha_max: [5]
-n_dict_components: 65536

@@ -1,1 +1,0 @@
-# Meta-structure evaluation package

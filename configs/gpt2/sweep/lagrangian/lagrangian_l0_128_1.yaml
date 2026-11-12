@@ -1,5 +1,0 @@
-target_l0: [128]
-alpha_max: [10]
-# bandwidth: [0.5]
-# equality_constraint: [False]
-# rho_quadratic: [0.1, 0.001, 0]

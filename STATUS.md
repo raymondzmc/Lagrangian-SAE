@@ -6,8 +6,8 @@ One line per test. Outcomes go in `reports/`.
 |---|---|---|
 | T1 controlled grid | running | 108 planned runs plus a supplement (8) and a follow-up to arm C (6), on rented RTX 4090s since 2026-11-12. Done so far: arm A at both budgets and three seeds, and the pilots that chose arm E's gain. No outcome yet. |
 | T2 offline allocation | running | Its per-layer curves are being trained (TopK, layers 2 to 10, five budgets); the calculation follows. |
-| T3 neuron-basis pilot | running | Learned mask and untrained baselines done; the fixed-coefficient sweep and the re-allocated top-k are running. Interim, before those two: a clear gain at all three budgets (rule 3). |
-| T4 reproduce a published miss | running | 22 runs of the baseline and the two top-k arms, and three full-length candidates for the multiplier's step. The multiplier arm's six runs follow the choice. |
+| T3 neuron-basis pilot | running | GPT-2: learned mask, untrained baselines and the two added controls done; the fixed-coefficient sweep and the re-allocated top-k are running. Interim: a clear gain at all three budgets (rule 3), 74% to 86% lower KL than uniform top-k. The repeat on Qwen2.5-0.5B has started with its pilots. |
+| T4 reproduce a published miss | running | 22 runs of the baseline and the two top-k arms; three full-length candidates for each of two multiplier arms. The first arm's candidates are heading under their budget. The chosen arm's six runs follow. |
 | T5 toy faithfulness | done | Negative: a floor on second-layer L0 recovers the two-step circuit in 2 of 10 seeds. `reports/2026-11-12-t5.md`. |
 
 ## Changes to the plan
@@ -55,6 +55,24 @@ Recorded here because the plan's files are not tracked in this repository.
   - T4's reading rule left open what "off by" binds when an arm has several seeds, what
     "the spread across seeds" is, and which dead-latent count is meant; the choices are in
     `t4.py`, fixed before any full-length T4 run finished.
+  - T3, two controls added to the plan's after the learned mask's results were seen: the two
+    top-k baselines with neurons ranked by magnitude times the norm of their output weights
+    (`configs/t3-extra/`). Every control in the plan ranks neurons without regard to how
+    much their output matters. The plan's rules are applied to the plan's controls; the
+    outcome with the two added is printed beside it.
+  - T3 on a second model, which the plan asks for if GPT-2 is promising. The plan names
+    Gemma; its weights need a Hugging Face login and no login is put on a rented machine,
+    so the model is Qwen2.5-0.5B (gated MLPs, 24 layers of 4,864 neurons). Runs are named
+    `t3q-...`. Contexts of 256 tokens, 8 per step, 5,000 steps: its vocabulary of 151,936
+    makes a longer batch's next-token distributions too large for a 24 GB GPU. Its token
+    file is the GPT-2 file's first 43,000 rows tokenised again.
+  - T4, a second multiplier arm (`J-dual-eq`), added while the first arm's three candidates
+    were a third of the way through: all three were under their budget and falling, and
+    with the multiplier at zero total L0 went from 100 to 82 in 1,200 steps while the
+    reconstruction loss fell. The new arm's multiplier may turn negative and its penalty
+    has no hinge, so the budget is held from below as well. Its candidate steps are 10,
+    100 and 1,000. The multiplier has therefore had two designs and six candidate runs
+    against the baseline's one published recipe at three coefficients; the T4 report says so.
   - T5: the post gives no hyperparameters and its tanh penalty did not give a sparse
     transcoder here; the first two arms use a ramped penalty on the L0 count, chosen on
     two seeds to reproduce what the post reports. The floors are the per-layer

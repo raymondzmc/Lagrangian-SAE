@@ -78,6 +78,7 @@ def test_every_t1_arm_is_costed_with_the_timing_run_of_its_kind():
                      "C-x0.5": "C-x1", "C-nocal": "C-x1", "TopK": "TopK", "BatchTopK": "BatchTopK",
                      "tc-A": "tc-A", "tc-C-x1": "tc-A", "tc-TopK": "tc-TopK"}
     assert {cost.kind_of(c["run"]["arm"]) for c in t1.timing_configs()} == {c["run"]["arm"] for c in t1.timing_configs()}
+    assert cost.kind_of("TopK-l2") == "TopK" and cost.kind_of("A-l10") == "A"   # T2: the same arm at another layer
 
 
 def test_the_t1_plan_lists_every_run_with_its_length():

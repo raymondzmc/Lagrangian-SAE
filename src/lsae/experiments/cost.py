@@ -12,6 +12,7 @@ borrows the extra cost per step from the runs that did get there.
 """
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -80,7 +81,7 @@ def run_seconds(timing: Timing, steps: int, aux_extra: float) -> float:
 def kind_of(arm: str) -> str:
     """The timing run whose training step costs what this arm's does."""
     site = "tc-" if arm.startswith("tc-") else ""
-    inner = arm.removeprefix("tc-")
+    inner = re.sub(r"-l\d+$", "", arm.removeprefix("tc-"))  # T2 runs an arm at other layers
     if inner in ("TopK", "BatchTopK"):
         return site + inner
     if inner.startswith("C-") and not site:

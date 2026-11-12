@@ -149,8 +149,10 @@ def t4_tables(finals: list[dict], runs: Path) -> None:
                   f"{spread(r['fvu'], 4)} | {percent(statistics.fmean(dead) if dead else None)} | "
                   f"{percent(statistics.fmean(r['never_fired']))} | {f'{statistics.fmean(coefs):.1f}' if coefs else 'n/a'} |")
         print()
-        for line in t4.outcome(arms):
-            print(f"Outcome at k = {k}: {line}")
+        for multiplier in t4.MULTIPLIER_ARMS:
+            if multiplier in arms or multiplier == "J-dual":
+                for line in t4.outcome(arms, multiplier):
+                    print(f"Outcome at k = {k}{'' if multiplier == 'J-dual' else ', read with ' + multiplier}: {line}")
         print("\nMean L0 by layer\n\n| Arm | " + " | ".join(f"L{i}" for i in range(t4.N_LAYERS)) + " |\n|---|" + "---|" * t4.N_LAYERS)
         for arm in t4.READ_ARMS:
             if arm in arms:
@@ -160,9 +162,10 @@ def t4_tables(finals: list[dict], runs: Path) -> None:
             if arm in arms:
                 print(f"| {arm} | " + " | ".join(f"{statistics.fmean(layer):.3f}" for layer in arms[arm]["fvu_per_layer"]) + " |")
         print()
-    _, notes = t4_derive.choose_step(runs)
-    for note in notes:
-        print(note)
+    for multiplier in t4.MULTIPLIER_ARMS:
+        _, notes = t4_derive.choose_step(runs, multiplier)
+        for note in notes:
+            print(note)
 
 
 def t5_tables(finals: list[dict], runs: Path) -> None:

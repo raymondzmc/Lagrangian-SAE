@@ -268,3 +268,51 @@ def test_reading_takes_each_arms_runs_in_seed_order_with_the_dead_share_from_the
     assert dual["dead"] == [0.03] * 3 and dual["never_fired"] == [0.4] * 3      # 8.2M tokens without firing; and the test split
     assert dual["multiplier"] == [800.0] * 3 and report[10]["CL-TopK"]["multiplier"] == [None]
     assert dual["l0_per_layer"][0] == pytest.approx([11.0, 119 / 12, 121 / 12])
+
+
+# ------------------------------------------------------------------ the multiplier that holds the budget from both sides
+
+
+def test_the_two_sided_arm_is_the_multiplier_arm_with_a_signed_multiplier_on_the_distance_itself():
+    one_sided = dual()
+    two_sided = t4.config("J-dual-eq", 10, 42, step_size=10.0, proportional_gain=100.0)
+    assert differing(one_sided, two_sided) == {"run.name", "run.arm", "objective.terms.0.penalty.kind",
+                                               "objective.terms.0.penalty.rho", "objective.terms.0.controller.signed"}
+    (term,) = RunConfig.model_validate(two_sided).objective.terms
+    assert term.penalty.kind == "relative" and term.controller.signed and term.target_warmup.shape == "geometric"
+
+
+def test_its_step_is_chosen_among_its_own_full_length_candidates_one_decade_up(tmp_path):
+    from lsae.experiments import t4_derive
+
+    pilots = [RunConfig.model_validate(c) for c in t4.pilot_configs("J-dual-eq")]
+    assert [p.run.name for p in pilots] == [f"t4-J-dual-eq-eta{eta}-k10-s42" for eta in (10, 100, 1000)]
+    assert all(p.n_steps == 25000 and p.eval.split == "val" and p.objective.terms[0].controller.signed for p in pilots)
+    assert [RunConfig.model_validate(c).run.name for c in t4.pilot_configs()] == [
+        f"t4-J-dual-eta{eta}-k10-s42" for eta in (1, 10, 100)]                       # the first arm's are unchanged
+
+    def candidate(arm, eta, tail, fvu):
+        name = f"t4-{arm}-eta{eta:g}-k10-s42"
+        (tmp_path / name).mkdir(parents=True)
+        rows = [{"step": 12500 + 20 * i, "l0": value} for i, value in enumerate(tail)]
+        (tmp_path / name / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        (tmp_path / name / "final.json").write_text(json.dumps({"run": name, "steps": 25000, "eval": {"fvu": fvu}}))
+
+    for eta in (1, 10, 100):
+        candidate("J-dual", eta, [100.0] * 10, 0.3)                                  # the one-sided arm: all 17% under
+    for eta, level in ((10, 110.0), (100, 120.5), (1000, 119.0)):
+        candidate("J-dual-eq", eta, [level] * 10, 0.3 + eta / 1e5)
+    assert t4_derive.choose_step(tmp_path)[0] is None
+    chosen, notes = t4_derive.choose_step(tmp_path, "J-dual-eq")
+    assert chosen == {"step_size": 100.0, "proportional_gain": 1000.0} and "J-dual-eq" in notes[0]
+    assert t4_derive.dual_configs(tmp_path) == []
+    names = [c["run"]["name"] for c in t4_derive.dual_configs(tmp_path, "J-dual-eq")]
+    assert names == [f"t4-J-dual-eq-k{k}-s{seed}" for k in (10, 20) for seed in (42, 0, 1)]
+
+
+def test_the_outcome_can_be_read_for_either_multiplier_arm():
+    both = arms(MISSES, dual=[0.20, 0.25, 0.18])
+    both["J-dual-eq"] = {"off_by": [0.004, 0.006, 0.011], "fvu": [0.30, 0.31, 0.29], "dead": [0.01] * 3}
+    assert t4.outcome(both)[0].startswith("the controller needs work:")
+    lines = t4.outcome(both, multiplier="J-dual-eq")
+    assert lines[0].startswith("holds:") and "J-dual-eq is at most 1.1% off" in lines[0]

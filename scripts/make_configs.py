@@ -16,7 +16,7 @@ GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.t
               "t2": t2.configs, "t1s": t1.supplement_configs, "t1-followup": t1.followup_configs, "t3": t3.static_configs,
               "t3-pilot": t3.pilot_configs, "t3-extra": t3.extra_configs,
               "t3q": lambda: t3.static_configs(t3.QWEN) + t3.extra_configs(t3.QWEN),
-              "t3q-pilot": lambda: t3.pilot_configs(t3.QWEN), "t4": t4.static_configs, "t4-pilot": t4.pilot_configs,
+              "t3q-pilot": lambda: t3.pilot_configs(t3.QWEN), "t4": t4.static_configs, "t4-pilot": lambda: t4.pilot_configs("J-dual") + t4.pilot_configs("J-dual-eq"),
               "t4-timing": t4.timing_configs, "t5": t5.static_configs}
 
 

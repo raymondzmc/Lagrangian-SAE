@@ -17,6 +17,14 @@ Arms:
   a constant factor per step to K over the first quarter. The multiplier's step is chosen
   among ``J-dual-eta{step}``: full-length runs of one cell (k = 10, seed 42) scored on the
   validation split (``t4_derive``).
+- ``J-dual-eq``: not in the plan. ``J-dual`` with the budget held from both sides: the
+  penalty is the multiplier times the relative distance from the budget, with no hinge, and
+  the multiplier may turn negative. Added on 2026-11-12 while the three ``J-dual`` candidates
+  were a third of the way through, when all three were under their budget and still
+  falling: with the multiplier at zero and the penalty off, total L0 went from 100 to 82 in
+  1,200 steps while the reconstruction loss fell. A one-sided budget has nothing to say to a
+  count below it. Candidates one decade up (10, 100, 1,000): at a step of 1 the first arm ran
+  30% over its moving budget.
 - ``PL-TopK``: k latents in every layer.
 - ``CL-TopK``: one top-K per token over all layers, scored as in the paper.
   Both top-k arms use the paper's pooled auxiliary loss (coefficient 1/32) and its budget
@@ -62,6 +70,7 @@ QUAD_ARMS = {"J-quad-x0.5": 0.5, "J-quad-x1": 1.0, "J-quad-x2": 2.0}
 WARMUP_MULTIPLE = 10  # budgets start at 10 times their final value
 DEAD_TOKENS = 8_200_000
 PILOT_STEPS = (1.0, 10.0, 100.0)  # the multiplier's step; its proportional gain is 10 times the step
+MULTIPLIER_ARMS = {"J-dual": PILOT_STEPS, "J-dual-eq": (10.0, 100.0, 1000.0)}  # each arm's candidate steps
 INITIAL_L0 = N_LAYERS * N_LATENTS / 2  # where the multiplier arm's budget starts
 
 
@@ -118,13 +127,16 @@ def config(arm: str, k: int, seed: int, *, step_size: float | None = None,
     if arm in QUAD_ARMS:
         term.update({"penalty": {"kind": "quadratic_target"},
                      "controller": {"kind": "ramp", "value": QUAD_ARMS[arm] * QUAD_COEFFICIENT, "warmup_steps": quarter}})
-    elif arm == "J-dual" or arm.startswith("J-dual-eta"):
+    elif arm.split("-eta")[0] in MULTIPLIER_ARMS:
         if step_size is None or proportional_gain is None:
             raise ValueError(f"arm {arm} needs the multiplier's step and proportional gain, chosen by a pilot")
-        term.update({"penalty": {"kind": "hinge", "rho": 0.0},
+        two_sided = arm.split("-eta")[0] == "J-dual-eq"
+        term.update({"penalty": {"kind": "relative"} if two_sided else {"kind": "hinge", "rho": 0.0},
                      "controller": {"kind": "pi", "step_size": float(step_size),
                                     "proportional_gain": float(proportional_gain), "initial": 0.0},
                      "target_warmup": {"start": float(INITIAL_L0), "steps": quarter, "shape": "geometric"}})
+        if two_sided:
+            term["controller"]["signed"] = True
     else:
         raise ValueError(f"unknown T4 arm {arm!r}")
     c["objective"]["terms"] = [term]
@@ -142,11 +154,11 @@ def static_configs() -> list[dict]:
     return out
 
 
-def pilot_configs() -> list[dict]:
-    """The multiplier arm at k = 10, seed 42 with each candidate step, scored on the validation split."""
+def pilot_configs(arm: str = "J-dual") -> list[dict]:
+    """A multiplier arm at k = 10, seed 42 with each of its candidate steps, scored on the validation split."""
     out = []
-    for step in PILOT_STEPS:
-        c = config(f"J-dual-eta{step:g}", KS[0], SEEDS[0], step_size=step, proportional_gain=10 * step)
+    for step in MULTIPLIER_ARMS[arm]:
+        c = config(f"{arm}-eta{step:g}", KS[0], SEEDS[0], step_size=step, proportional_gain=10 * step)
         c["eval"]["split"] = "val"
         out.append(c)
     return out
@@ -175,7 +187,7 @@ def timing_configs() -> list[dict]:
 # - "more than 10% of latents dead": the mean over seeds of the share that had not fired for
 #   8.2M tokens when training ended.
 
-READ_ARMS = (*QUAD_ARMS, "J-dual", "PL-TopK", "CL-TopK")
+READ_ARMS = (*QUAD_ARMS, *MULTIPLIER_ARMS, "PL-TopK", "CL-TopK")
 RUN_NAME = re.compile(r"t4-(?P<arm>.+)-k(?P<k>\d+)-s(?P<seed>\d+)")
 OFF_MISS, OFF_HIT, OFF_DUAL, DEAD_LIMIT = 0.10, 0.03, 0.02, 0.10
 
@@ -219,8 +231,11 @@ def read(runs_dir: str | Path) -> dict[int, dict[str, dict]]:
     return out
 
 
-def outcome(arms: dict[str, dict]) -> list[str]:
-    """The reading rules that apply to one budget's arms, the main one first."""
+def outcome(arms: dict[str, dict], multiplier: str = "J-dual") -> list[str]:
+    """The reading rules that apply to one budget's arms, the main one first.
+
+    ``multiplier`` is the arm read as the plan's J-dual: the one-sided budget, or the two-sided one.
+    """
     quad = {name: arms[name]["off_by"] for name in QUAD_ARMS if name in arms}
     if not quad:
         return ["no J-quad run has finished"]
@@ -236,14 +251,14 @@ def outcome(arms: dict[str, dict]) -> list[str]:
                     f"what survives is one run instead of a sweep")
     else:
         baseline = f"J-quad is {span} off"
-    dual = arms.get("J-dual")
+    dual = arms.get(multiplier)
     if dual is None:
-        return [f"{baseline}; J-dual has not finished, so nothing is concluded yet"]
+        return [f"{baseline}; {multiplier} has not finished, so nothing is concluded yet"]
     worst = max(dual["off_by"])
     if worst >= OFF_DUAL:
-        return [f"the controller needs work: J-dual is {worst:.1%} off its budget in its worst seed, so nothing else is "
+        return [f"the controller needs work: {multiplier} is {worst:.1%} off its budget in its worst seed, so nothing else is "
                 f"concluded ({baseline})"]
-    reached = f"J-dual is at most {worst:.1%} off"
+    reached = f"{multiplier} is at most {worst:.1%} off"
     if every_miss:
         lines = [f"holds: the miss is reproduced and removed. {baseline}; {reached}"]
     elif len(hits) == len(quad):

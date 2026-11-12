@@ -63,7 +63,7 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
             group["lr"] = lr
 
         out = trainable.training_step(batch)
-        penalty = objective.loss(out.counts)
+        penalty = objective.loss(out.counts).to(out.task_loss.device)
         loss = out.task_loss + penalty + out.aux_loss
         optimizer.zero_grad(set_to_none=True)
         loss.backward()

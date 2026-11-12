@@ -37,6 +37,9 @@ uv pip install --python .venv/bin/python -e ".[dev]"      # versions are pinned;
 .venv/bin/python -m pytest                                 # unit tests, about ten seconds on a laptop
 ```
 
+The vast.ai command-line client is an optional extra: `uv pip install --python .venv/bin/python -e ".[ops]"`,
+then `.venv/bin/vastai set api-key` once.
+
 The token file every run reads (303,000 contexts of 1,024 GPT-2 tokens, 1.2 GB):
 
 ```bash

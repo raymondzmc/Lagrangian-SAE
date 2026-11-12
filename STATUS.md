@@ -4,11 +4,15 @@ One line per test. Outcomes go in `reports/`.
 
 | Test | State | Note |
 |---|---|---|
-| T1 controlled grid | running | 108 planned runs plus a supplement (8) and a follow-up to arm C (6), on rented RTX 4090s since 2026-11-12. Done so far: arm A at both budgets and three seeds, and the pilots that chose arm E's gain. No outcome yet. |
-| T2 offline allocation | running | Its per-layer curves are being trained (TopK, layers 2 to 10, five budgets); the calculation follows. |
-| T3 neuron-basis pilot | running | GPT-2: learned mask, untrained baselines and the two added controls done; the fixed-coefficient sweep and the re-allocated top-k are running. Interim: a clear gain at all three budgets (rule 3), 74% to 86% lower KL than uniform top-k. The repeat on Qwen2.5-0.5B has started with its pilots. |
-| T4 reproduce a published miss | running | 22 runs of the baseline and the two top-k arms; three full-length candidates for each of two multiplier arms. The first arm's candidates are heading under their budget. The chosen arm's six runs follow. |
-| T5 toy faithfulness | done | Negative: a floor on second-layer L0 recovers the two-step circuit in 2 of 10 seeds. `reports/2026-11-12-t5.md`. |
+| T1 controlled grid | done | The reconstruction gain does not hold: a fixed hinge, a linear penalty and the uncapped update match the paper's method, BatchTopK beats it, and its own calibration step hurts it. Formally mixed by the plan's rules. `reports/2026-11-12-t1.md` |
+| T2 offline allocation | done | Predicted gain of a global budget 4.9% to 5.7% of summed error (7.8% to 10.4% weighted by model loss): a supporting section. `reports/2026-11-12-t2.md` |
+| T3 neuron-basis pilot | done | A clear gain (rule 3) on GPT-2 small and on Qwen2.5-0.5B: learned thresholds lower KL against uniform top-k by 74% to 86% and by 41% to 61%. A fixed coefficient matches the multiplier at equal sparsity. `reports/2026-11-12-t3.md` |
+| T4 reproduce a published miss | done | Mixed: the JumpReLU baseline ends 3% to 27% over its target depending on coefficient and budget, the multiplier within 0.8%; cross-layer TopK is on target at equal or lower error. `reports/2026-11-12-t4.md` |
+| T5 toy faithfulness | done | Negative: a floor on second-layer L0 recovers the two-step circuit in 2 of 10 seeds. `reports/2026-11-12-t5.md` |
+
+Week-1 decision: `reports/2026-11-12-week1-decision.md`. The outcomes select the
+neuron-basis branch; the report recommends one test at 2B to 4B scale before choosing a
+venue. The lead author decides. Spent on vast.ai: $184.77 of $467.41; no machine is running.
 
 ## Changes to the plan
 
@@ -88,6 +92,10 @@ Recorded here because the plan's files are not tracked in this repository.
     has no hinge, so the budget is held from below as well. Its candidate steps are 10,
     100 and 1,000. The multiplier has therefore had two designs and six candidate runs
     against the baseline's one published recipe at three coefficients; the T4 report says so.
+  - 2026-11-12, 18:30 UTC, after the lead author said to stop experiments that were
+    obviously unfruitful: ten machines were destroyed mid-queue (T1's transcoder arm C,
+    three transcoder TopK runs just started, one arm-C coefficient far off target). The
+    planned other two seeds of the tuned arm C were not launched.
   - T5: the post gives no hyperparameters and its tanh penalty did not give a sparse
     transcoder here; the first two arms use a ramped penalty on the L0 count, chosen on
     two seeds to reproduce what the post reports. The floors are the per-layer

@@ -14,6 +14,7 @@ import torch
 
 from lsae.build import build_objective, build_trainable
 from lsae.config import RunConfig
+from lsae.data import fused
 from lsae.data.activations import ActivationSource, MultiSiteSource, TokenSource
 from lsae.data.tokens import context_order
 from lsae.toy import ToySource
@@ -61,6 +62,7 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
     else:
         # A mask is calibrated on the head of the stream even when it is not trained at all.
         source = TokenSource(train_tokens, cfg.data.batch_contexts, device, order=order)
+        source.reader = "fused" if fused.covers(model) else "hooks"  # which pass the mask will run the model with
         head = full_order[:section.calibration_batches * cfg.data.batch_contexts]
         trainable.prepare(list(TokenSource(train_tokens, cfg.data.batch_contexts, device, order=head)))
 

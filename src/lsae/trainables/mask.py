@@ -30,7 +30,7 @@ import torch
 from torch import nn
 
 from lsae.config import NeuronMaskSection
-from lsae.data.fused import fused_forward
+from lsae.data.fused import forward
 from lsae.objectives.estimators import jumprelu, step
 from lsae.objectives.objective import Count
 from lsae.trainables.base import StepOutput
@@ -64,7 +64,7 @@ class NeuronMask(nn.Module):
     def _clean_activations(self, tokens: torch.Tensor) -> torch.Tensor:
         """Neuron activations of the unmodified model, [contexts, positions, layers, neurons]."""
         points = {(layer, "mlp_post") for layer in range(self.n_layers)}
-        captured = fused_forward(self.model, tokens, capture=points, logits=False).captured
+        captured = forward(self.model, tokens, capture=points, logits=False).captured
         return torch.stack([captured[layer, "mlp_post"] for layer in range(self.n_layers)], dim=2)
 
     @torch.no_grad()
@@ -102,7 +102,7 @@ class NeuronMask(nn.Module):
 
             top = None
             for tokens in batches:
-                acts = fused_forward(self.model, tokens, capture={(layer, "mlp_post")}, mlp_post=earlier_masked,
+                acts = forward(self.model, tokens, capture={(layer, "mlp_post")}, mlp_post=earlier_masked,
                                      logits=False).captured[layer, "mlp_post"]
                 magnitude = (acts[:, self.first:] - self.baseline[layer]).abs().flatten(0, 1) / self.scale[layer]
                 candidates = magnitude if top is None else torch.cat([top, magnitude], dim=0)
@@ -165,7 +165,7 @@ class NeuronMask(nn.Module):
             kept.append(keep)
             return out
 
-        logits = fused_forward(self.model, tokens, mlp_post=mask).logits
+        logits = forward(self.model, tokens, mlp_post=mask).logits
         return logits, counts, kept
 
     @torch.no_grad()
@@ -182,7 +182,7 @@ class NeuronMask(nn.Module):
 
     def training_step(self, tokens: torch.Tensor) -> StepOutput:
         with torch.no_grad():
-            clean = fused_forward(self.model, tokens).logits.log_softmax(-1)
+            clean = forward(self.model, tokens).logits.log_softmax(-1)
         logits, counts, _ = self._run(tokens, training=True)
         masked = logits.log_softmax(-1)
         kl = (clean.exp() * (clean - masked)).sum(-1)[:, self.first:]

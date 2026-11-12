@@ -104,3 +104,41 @@ def fused_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
     if logits:
         out.logits = layer_norm(model.ln_final, x, eps) @ model.W_U + model.b_U
     return out
+
+
+def hooked_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
+                   mlp_post: Callable[[int, torch.Tensor], torch.Tensor] | None = None,
+                   logits: bool = True) -> Forward:
+    """The same call through the model's own forward pass and its hooks.
+
+    For models the fused pass does not cover (gated MLPs, RMS normalisation, rotary
+    positions). Slower, and only ``mlp_post`` can be captured: on a gated MLP that is the
+    gate's activation times the linear branch, the value the output projection multiplies.
+    """
+    unknown = {point for _, point in capture} - {"mlp_post"}
+    if unknown:
+        raise ValueError(f"the hooked pass can capture mlp_post only, not {sorted(unknown)}")
+    out = Forward(logits=None)
+
+    def at(layer: int):
+        def hook(acts, hook):
+            if mlp_post is not None:
+                acts = mlp_post(layer, acts)
+            if (layer, "mlp_post") in capture:
+                out.captured[layer, "mlp_post"] = acts
+            return acts
+        return hook
+
+    stop = None if logits else max(layer for layer, _ in capture) + 1
+    blocks = model.cfg.n_layers if stop is None else stop
+    hooks = [(f"blocks.{layer}.mlp.hook_post", at(layer)) for layer in range(blocks)]
+    result = model.run_with_hooks(tokens, fwd_hooks=hooks, stop_at_layer=stop)
+    out.blocks_run = blocks
+    if logits:
+        out.logits = result
+    return out
+
+
+def forward(model, tokens: torch.Tensor, **kwargs) -> Forward:
+    """The fused pass where it covers the model, the model's own pass with hooks otherwise."""
+    return fused_forward(model, tokens, **kwargs) if covers(model) else hooked_forward(model, tokens, **kwargs)

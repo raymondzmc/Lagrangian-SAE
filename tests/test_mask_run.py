@@ -128,3 +128,12 @@ def test_a_neuron_mask_config_has_no_site_and_a_dictionary_config_must_have_one(
     dictionary["site"] = None
     with pytest.raises(ValueError, match="site"):
         RunConfig.model_validate(dictionary)
+
+
+def test_a_mask_run_on_a_gated_model_records_that_it_went_through_the_models_own_hooks(tmp_path):
+    from helpers import tiny_gated_model
+
+    plain = execute(mask_cfg(tmp_path, name="plain", train_contexts=16), model=unsettled(tiny_model()))
+    gated = execute(mask_cfg(tmp_path, name="gated", train_contexts=16), model=unsettled(tiny_gated_model()))
+    assert plain["activation_reader"] == "fused" and gated["activation_reader"] == "hooks"
+    assert gated["steps"] == 2 and gated["eval"]["kl"] > 0

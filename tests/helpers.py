@@ -31,3 +31,17 @@ def unsettled(model):
         for parameter in model.parameters():
             parameter.add_(0.1 * torch.randn(parameter.shape, generator=generator))
     return model
+
+
+def tiny_gated_model(seed: int = 0) -> HookedTransformer:
+    """Two layers of the kind recent models use: gated MLPs, RMS normalisation, rotary positions."""
+    cfg = HookedTransformerConfig(
+        n_layers=2, d_model=D_MODEL, n_ctx=N_CTX, d_head=4, n_heads=4, d_vocab=D_VOCAB,
+        d_mlp=32, act_fn="silu", gated_mlp=True, normalization_type="RMS",
+        positional_embedding_type="rotary", seed=seed, device="cpu",
+    )
+    model = HookedTransformer(cfg)
+    model.eval()
+    for p in model.parameters():
+        p.requires_grad_(False)
+    return model

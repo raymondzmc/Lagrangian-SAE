@@ -269,3 +269,29 @@ def test_the_ranking_is_by_magnitude_unless_said_and_the_output_norms_are_not_sa
     assert set(m.state_dict()) == {"scale", "baseline", "prepared", "steps"}
     with pytest.raises(ValueError):
         make(model, kind="topk_layer", k=[3, 5], score="importance")
+
+
+# ------------------------------------------------------------------ a model with gated MLPs
+
+
+def test_the_mask_works_on_a_gated_model_through_its_own_hooks():
+    from helpers import tiny_gated_model
+    from lsae.evaluation.mask import evaluate_mask
+
+    model = unsettled(tiny_gated_model())
+    m = mean_off(model, kind="threshold", bandwidth=0.2, initial_active=16.0)
+    calibration = torch.cat([tokens(seed=0), tokens(seed=1)])
+    rate = m.kept(calibration)[:, 1:].float().mean((0, 1))
+    assert torch.allclose(rate, torch.full_like(rate, 16 / 64), atol=1e-6)     # every neuron starts kept equally often
+    out = m.training_step(tokens())
+    assert out.task_loss.item() > 0
+    (out.task_loss + 0.01 * out.counts["active"].ste.mean()).backward()
+    assert m.threshold.grad.abs().sum() > 0 and all(p.grad is None for p in model.parameters())
+
+    with torch.no_grad():
+        m.threshold.fill_(0.0)
+    everything = evaluate_mask(model, m, tiny_tokens(8, seed=5), batch_contexts=4, drop_first_position=True, device="cpu")
+    assert everything["kl"] == pytest.approx(0.0, abs=1e-6) and everything["top1_agreement"] == 1.0
+
+    top = mean_off(model, kind="topk_layer", k=[3, 5], score="contribution")
+    assert (top.kept(tokens())[:, :, 1].sum(-1) == 5).all()

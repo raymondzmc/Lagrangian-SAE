@@ -13,7 +13,7 @@ include it.
 import numpy as np
 import torch
 
-from lsae.data.fused import fused_forward
+from lsae.data.fused import forward
 
 
 @torch.no_grad()
@@ -29,7 +29,7 @@ def evaluate_mask(model, mask, tokens: np.ndarray, batch_contexts: int, drop_fir
     for index in range(tokens.shape[0] // batch_contexts):
         rows = tokens[index * batch_contexts:(index + 1) * batch_contexts]
         batch = torch.from_numpy(np.array(rows, dtype=np.int64)).to(device)
-        clean = fused_forward(model, batch).logits.log_softmax(-1)
+        clean = forward(model, batch).logits.log_softmax(-1)
         logits, counts = mask.masked_logits(batch)
         masked = logits.log_softmax(-1)
 

@@ -130,7 +130,7 @@ class ActivationSource:
 class TokenSource:
     """Batches of whole contexts as token ids, for a trainable that runs the model itself."""
 
-    reader = "fused"  # such a trainable computes everything with the fused forward pass
+    reader = "fused"  # what the trainable runs the model with; the loop sets it for a model the fused pass does not cover
 
     def __init__(self, tokens: np.ndarray, batch_contexts: int, device: str, order: np.ndarray | None = None):
         self.tokens = tokens

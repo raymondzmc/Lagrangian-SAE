@@ -175,9 +175,15 @@ def static_configs() -> list[dict]:
 # Not in the plan; added on 2026-11-12 when the plan's three coefficients for arm C were in.
 # Explained variance rose as the coefficient fell (0.680, 0.697, 0.710 at k = 16 for 2, 1 and
 # 0.5 times the base) with realised L0 still within 1% of the target, so the sweep had not
-# reached the recipe's best coefficient. Three lower ones, one seed. The plan's arm C stays
-# its three coefficients; these are reported beside it.
-C_EXTENSION = ("C-x0.25", "C-x0.125", "C-x0.0625")
+# reached the recipe's best coefficient. The reason is the base itself: SAELens's default of
+# 1 is paired there with a squared error summed over dimensions on activations that are not
+# scaled to unit mean squared norm, a reconstruction term hundreds to thousands of times
+# larger than this arm's, and the Gemma Scope 2 paper states no coefficient of its own. So
+# the base over-weights the penalty here. The extension goes down by factors of 2 to 1/16 and
+# then of 4 to 1/2,048, one seed. The plan's arm C stays its three coefficients; these are
+# reported beside it, and the best of them that is on target is the tuned baseline.
+C_EXTENSION = ("C-x0.25", "C-x0.125", "C-x0.0625", "C-x0.03125", "C-x0.0078125", "C-x0.001953125",
+               "C-x0.00048828125")
 
 
 def c_extension_configs() -> list[dict]:

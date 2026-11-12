@@ -205,11 +205,14 @@ def test_the_follow_up_is_one_seed_of_each_variant_at_both_budgets():
         RunConfig.model_validate(c)
 
 
-def test_arm_c_is_also_run_at_three_lower_coefficients_on_one_seed():
+def test_arm_c_is_also_run_at_lower_coefficients_down_to_a_two_thousandth_on_one_seed():
     configs = t1.c_extension_configs()
-    assert [c["run"]["name"] for c in configs] == [
-        f"t1-C-x{scale}-k{k}-s42" for scale in ("0.25", "0.125", "0.0625") for k in (16, 64)]
+    scales = ("0.25", "0.125", "0.0625", "0.03125", "0.0078125", "0.001953125", "0.00048828125")
+    assert [c["run"]["name"] for c in configs] == [f"t1-C-x{scale}-k{k}-s42" for scale in scales for k in (16, 64)]
     base = t1.config("C-x1", 16, 42)
     for c in configs[::2]:
         assert differing(base, c) == {"run.name", "run.arm", "objective.terms.0.controller.value"}
-    assert configs[0]["objective"]["terms"][0]["controller"]["value"] == 0.25
+    values = [c["objective"]["terms"][0]["controller"]["value"] for c in configs[::2]]
+    assert values == [1 / 4, 1 / 8, 1 / 16, 1 / 32, 1 / 128, 1 / 512, 1 / 2048]
+    for c in configs:
+        RunConfig.model_validate(c)

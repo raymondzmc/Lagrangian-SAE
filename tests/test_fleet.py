@@ -131,3 +131,13 @@ def test_the_ledger_remembers_machines_and_bad_hosts_across_invocations(tmp_path
     assert [m["id"] for m in again.live()] == [7]
     again.update(7, state="destroyed")
     assert fleet.Ledger(tmp_path / "ledger.json").live() == []
+
+
+def test_a_runs_last_logged_step_is_shown_with_whatever_it_counts_and_its_pace():
+    dictionary = {"step": 2000, "seconds": 250.0, "l0": 16.04, "fvu": 0.2004, "l0/coef": 1.184, "dead_frac": 0.2}
+    assert fleet.progress(dictionary) == "step 2000 l0 16.0 fvu 0.200 coef 1.18 dead 0.200 125ms/step"
+    mask = {"step": 100, "seconds": 34.5, "active": 1850.2, "kl": 0.3412, "active/coef": 0.37}
+    assert fleet.progress(mask) == "step 100 active 1850 kl 0.341 coef 0.37 345ms/step"
+    moving = {"step": 400, "seconds": 138.4, "l0": 14537.0, "fvu": 0.59, "l0/coef": 7963.9, "l0/target": 853.5, "dead_frac": 0.0}
+    assert fleet.progress(moving) == "step 400 l0 14537.0 fvu 0.590 target 854 coef 7963.90 dead 0.000 346ms/step"
+    assert fleet.progress({"step": 0, "seconds": 0.5, "l0": 16.0, "fvu": 1.0}) == "step 0 l0 16.0 fvu 1.000 500ms/step"

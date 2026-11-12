@@ -259,7 +259,8 @@ def cmd_launch(args) -> None:
 
 REPORT = (f"cd {WORKDIR} 2> /dev/null || exit 3; grep -E ' (stage|start|done|FAILED|queue finished|preflight finished)' "
           "logs/preflight.log | tail -80; r=$(ls -t runs 2> /dev/null | head -1); "
-          "[ -n \"$r\" ] && echo \"LAST $r $(tail -1 runs/$r/metrics.jsonl 2> /dev/null | cut -c1-600)\"; true")
+          "[ -n \"$r\" ] && echo \"LAST $r $(tail -1 runs/$r/metrics.jsonl 2> /dev/null | "
+          "sed -E 's/.[a-z0-9]+_l[0-9]+.: [-0-9.e+]+, //g' | cut -c1-600)\"; true")  # without the per-layer entries
 
 
 def cmd_status(args) -> None:
@@ -278,10 +279,7 @@ def cmd_status(args) -> None:
         last = [line for line in result.stdout.splitlines() if line.startswith("LAST ")]
         if last and state["running"] and last[0].split()[1] == state["running"]:
             try:
-                row = json.loads(last[0].split(" ", 2)[2])
-                progress = (f" step {row['step']} l0 {row.get('l0', float('nan')):.1f} fvu {row.get('fvu', float('nan')):.3f}"
-                            f" coef {row.get('l0/coef', float('nan')):.2f} dead {row.get('dead_frac', 0):.3f}"
-                            f" {1000 * row['seconds'] / max(1, row['step']):.0f}ms/step")
+                progress = " " + fleet.progress(json.loads(last[0].split(" ", 2)[2]))
             except (json.JSONDecodeError, KeyError, IndexError):
                 progress = " (no metrics yet)"
         if state["finished"] and m["state"] != "finished":

@@ -74,6 +74,26 @@ def job_state(log: str) -> dict:
     return state
 
 
+def progress(row: dict) -> str:
+    """A run's last logged step in a few words: what it counts, its error, its coefficient, its pace."""
+    parts = [f"step {row['step']}"]
+    for key, digits in (("l0", 1), ("active", 0), ("fvu", 3), ("kl", 3)):
+        if key in row:
+            parts.append(f"{key} {row[key]:.{digits}f}")
+    for key, value in row.items():
+        if key.endswith("/target"):
+            parts.append(f"target {value:.0f}")
+            break
+    for key, value in row.items():
+        if key.endswith("/coef"):
+            parts.append(f"coef {value:.2f}")
+            break
+    if "dead_frac" in row:
+        parts.append(f"dead {row['dead_frac']:.3f}")
+    parts.append(f"{1000 * row['seconds'] / max(1, row['step']):.0f}ms/step")
+    return " ".join(parts)
+
+
 def unverified(runs_dir: str | Path, names: list[str], commit: str, token_sha256: str = T1_TOKEN_SHA256) -> dict[str, str]:
     """Runs a machine was given that cannot yet be accepted, each with the reason."""
     problems = {}

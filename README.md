@@ -32,8 +32,8 @@ the plan or from a published recipe, and holds its reading rules as functions:
 |---|---|---|
 | T1 controlled grid | `t1.py` (every arm is written as a change to arm A, the paper's method; `tests/test_t1_configs.py` fails if an arm differs from A anywhere its row in the plan does not name) | B, D and E: `scripts/derive_configs.py` |
 | T2 allocation | `t2.py`, `allocation.py` | none |
-| T3 neuron mask | `t3.py` | the learned mask, the fixed-coefficient sweep, the re-allocated top-k: `scripts/derive_t3.py` |
-| T4 cross-layer transcoder | `t4.py` | the multiplier arm: `scripts/derive_t4.py` |
+| T3 neuron mask | `t3.py` (two models: `GPT2` and `QWEN` settings) | the learned mask, the fixed-coefficient sweep, the re-allocated top-k: `scripts/derive_t3.py` |
+| T4 cross-layer transcoder | `t4.py` | the multiplier arms, each from its own full-length candidates: `scripts/derive_t4.py` |
 | T5 toy faithfulness | `t5.py` | the floor arms: `scripts/derive_t5.py` |
 
 ## Setup
@@ -67,11 +67,16 @@ five minutes on a laptop):
 ```bash
 .venv/bin/python scripts/make_configs.py t4                    # write a test's configs that depend on nothing
 .venv/bin/python -m lsae.run configs/t1/t1-A-k16-s42.yaml     # one run; everything it needs is in the file
-.venv/bin/python scripts/derive_configs.py                     # T1's arms B, D, E from finished runs
+.venv/bin/python scripts/derive_configs.py --out configs/t1-derived   # T1's arms B, D, E from finished runs
 .venv/bin/python scripts/derive_t3.py                          # likewise for T3, derive_t4.py for T4, derive_t5.py for T5
 .venv/bin/python scripts/tables.py t1                          # tables and outcomes from runs/ (t1, t1s, t3, t4, t5)
-.venv/bin/python scripts/t2_allocation.py --runs runs          # T2, from the finished per-layer runs
+.venv/bin/python scripts/t2_allocation.py --runs runs          # T2, from the finished per-layer runs (--error ce_delta: weighted by model loss)
+.venv/bin/python scripts/trajectories.py 't1-A-k16-s*' l0 l0/coef --mean   # a logged quantity over training
+.venv/bin/python scripts/check_mask_run.py runs/t3-M-dual-K1848-s42        # re-score a learned mask with TransformerLens hooks
 ```
+
+T3 also runs on Qwen2.5-0.5B (`make_configs.py t3q`, `derive_t3.py --setting t3q`, `tables.py t3q`). Its token
+file is the GPT-2 file's text tokenised again: `scripts/build_tokens.py --from-file ... --tokenizer qwen2.5`.
 
 T5 needs no GPU and no token file: `ls configs/t5/*.yaml | xargs -P 6 -n 1 .venv/bin/python -m lsae.run`
 takes a few minutes on a laptop.

@@ -1,6 +1,6 @@
 """GPU-hours and cost of a test, projected from the timing runs.
 
-    python scripts/estimate_cost.py t1 --runs runs --queue-log logs/remote/queue.log --price 0.33
+    python scripts/estimate_cost.py t1 --runs runs --queue-log logs/remote/<host>-<port>/queue.log --price 0.33
 
 ``--runs`` holds the finished ``timing-*`` runs, ``--queue-log`` the output of
 ``scripts/remote/queue.sh`` on the machine that ran them (for wall-clock times), and

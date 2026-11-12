@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Run on the laptop by fetch.sh: move run directories from a staging folder into runs/.
+#
+#   scripts/remote/merge_runs.sh <staging runs folder> <destination runs folder>
+#
+# An unfinished run is refreshed. A finished run already on the laptop is never replaced
+# by a different one of the same name: that would pass old results off as new ones (or
+# the reverse). Such a run is left untouched, named on stderr, and the exit status is 1.
+set -uo pipefail
+staging="$1"
+dest="$2"
+mkdir -p "$dest"
+new=""
+count=0
+conflicts=0
+for dir in "$staging"/*/; do
+  [ -d "$dir" ] || continue
+  name="$(basename "$dir")"
+  if [ -f "$dest/$name/final.json" ]; then
+    if [ -f "$dir/final.json" ] && cmp -s "$dir/final.json" "$dest/$name/final.json"; then
+      continue   # the same finished run, fetched before
+    fi
+    echo "kept $dest/$name: the run of that name on the machine differs from the finished one here; move it aside first" >&2
+    conflicts=$((conflicts + 1))
+    continue
+  fi
+  rm -rf "${dest:?}/$name"
+  cp -R "$dir" "$dest/$name"
+  if [ -f "$dest/$name/final.json" ]; then
+    new="$new $name"
+    count=$((count + 1))
+  fi
+done
+echo "new finished runs: $count (${new# })"
+[ "$conflicts" -eq 0 ]

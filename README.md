@@ -74,13 +74,13 @@ The scripts in `scripts/remote/` take one commit to a rented GPU machine and bri
 | `onstart.sh` | machine, at start-up | Arms a deadline after which the machine destroys itself (`LSAE_MAX_MINUTES`, default 90). |
 | `ship.sh <port> <host>` | laptop | Copies the current commit, and only that, to `/workspace/lsae`. Refuses while tracked files are modified. |
 | `bootstrap.sh` | machine | Measures the download speed and stops under 100 Mb/s; builds the environment from `requirements.lock`; checks the GPU. |
-| `preflight.sh` | machine | Set-up, unit tests, every kind of arm for a few steps on the GPU, the token file, then the timing runs. |
+| `preflight.sh` | machine | Set-up, unit tests, every kind of arm for a few steps on the GPU, the token file, then the timing runs. Stops at the first failed stage. |
 | `queue.sh <configs>` | machine | Runs configs one after the other, skipping finished runs, with a UTC time on every line. |
-| `fetch.sh <port> <host>` | laptop | Brings back `runs/` (without checkpoints unless asked) and `logs/`. |
+| `fetch.sh <port> <host>` | laptop | Brings back `runs/` (without checkpoints unless asked) and the machine's logs, to `logs/remote/<host>-<port>/`. A finished run already here is never replaced by a different one of the same name. |
 
 `ship.sh` and `fetch.sh` pass `$LSAE_SSH_OPTIONS` to ssh, for example `-F <a config file>` holding the
-machine's own known-hosts file. `scripts/estimate_cost.py t1 --queue-log logs/remote/queue.log --price
-<dollars per hour>` turns the timing runs into GPU-hours and dollars for the whole of T1.
+machine's own known-hosts file. `scripts/estimate_cost.py t1 --queue-log logs/remote/<host>-<port>/queue.log
+--price <dollars per hour>` turns the timing runs into GPU-hours and dollars for the whole of T1.
 
 Every config names its token file's sha256, and a run refuses any other file. The file built on a rented
 Linux machine and the one built on a laptop are byte-identical for the 256-context case; the 303,000-context

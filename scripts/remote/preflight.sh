@@ -26,8 +26,13 @@ echo "$(stamp) stage tokens (background)"
   echo "$(stamp) tokens exit $? sha256 $(grep -o '"sha256": "[0-9a-f]*"' "$tokens.json" 2> /dev/null | cut -d'"' -f4)" ) &
 tokens_job=$!
 
+# A failed test here means this machine does not behave like the laptop: nothing after it
+# would be worth its rent, so the job stops.
 echo "$(stamp) stage unit-tests"
-$python -m pytest -q > logs/unit-tests.log 2>&1 || echo "$(stamp) FAILED unit-tests"
+if ! $python -m pytest -q > logs/unit-tests.log 2>&1; then
+  echo "$(stamp) FAILED unit-tests: $(tail -1 logs/unit-tests.log)"
+  exit 1
+fi
 echo "$(stamp) $(tail -1 logs/unit-tests.log)"
 
 echo "$(stamp) stage smoke-tokens"
@@ -35,7 +40,11 @@ $python scripts/build_tokens.py --contexts 256 --out "$tokens-smoke.npy" > logs/
 echo "$(stamp) smoke-tokens sha256 $(grep -o '"sha256": "[0-9a-f]*"' "$tokens-smoke.json" 2> /dev/null | cut -d'"' -f4)"
 
 echo "$(stamp) stage cuda-smoke"
-HF_HUB_OFFLINE=0 LSAE_SMOKE_DEVICE=cuda $python -m pytest -m gpt2 -q > logs/cuda-smoke.log 2>&1 || echo "$(stamp) FAILED cuda-smoke"
+if ! HF_HUB_OFFLINE=0 LSAE_SMOKE_DEVICE=cuda $python -m pytest -m gpt2 -q > logs/cuda-smoke.log 2>&1 \
+    || grep -q skipped logs/cuda-smoke.log; then
+  echo "$(stamp) FAILED cuda-smoke: $(tail -1 logs/cuda-smoke.log)"   # a skipped arm counts as a failure
+  exit 1
+fi
 echo "$(stamp) $(tail -1 logs/cuda-smoke.log)"
 
 wait "$tokens_job"

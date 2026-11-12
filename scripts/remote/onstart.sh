@@ -5,6 +5,10 @@
 # 2. Arms a deadline: after LSAE_MAX_MINUTES the machine destroys itself, whatever else
 #    has happened, so a lost connection or a dead laptop cannot leave it billing. It uses
 #    the key vast.ai gives every instance, which can only act on that instance.
+#
+# /root/lsae-deadline.log says whether the deadline is armed. Read it on first contact:
+# a machine without one is destroyed from the laptop, not used.
+log=/root/lsae-deadline.log
 env | grep -E '^(CONTAINER_|VAST_|GPU_COUNT=|PUBLIC_IPADDR=|LSAE_)' >> /etc/environment
 
 minutes="${LSAE_MAX_MINUTES:-90}"
@@ -20,6 +24,13 @@ request = urllib.request.Request(
 )
 print(urllib.request.urlopen(request, timeout=60).read().decode())
 PY
+
 python_bin="$(command -v python3 || command -v python)"
-nohup sh -c "sleep $((minutes * 60)); '$python_bin' /root/lsae-destroy.py" > /root/lsae-deadline.log 2>&1 &
-echo "deadline armed: this machine destroys itself in $minutes minutes" >> /root/lsae-deadline.log
+if [ -z "$python_bin" ]; then
+  echo "DEADLINE NOT ARMED: no python on this image" > "$log"
+elif [ -z "${CONTAINER_ID:-}" ] || [ -z "${CONTAINER_API_KEY:-}" ]; then
+  echo "DEADLINE NOT ARMED: CONTAINER_ID or CONTAINER_API_KEY is not set" > "$log"
+else
+  echo "deadline armed at $(date -u +%Y-%m-%dT%H:%M:%SZ): this machine destroys itself in $minutes minutes" > "$log"
+  nohup sh -c "sleep $((minutes * 60)); '$python_bin' /root/lsae-destroy.py" >> "$log" 2>&1 &
+fi

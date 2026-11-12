@@ -1,0 +1,66 @@
+run:
+  name: t4-time-CL-TopK-k10-s42
+  test: t4-timing
+  arm: CL-TopK
+  seed: 42
+  out_dir: runs
+  device: cuda
+model:
+  name: gpt2
+site: null
+data:
+  token_file: data/tokens/openwebtext-gpt2-s42.npy
+  token_sha256: 928a3df5135eafebcc9016d3a7c0fa5f8478d2da713f2b0c1e414f03deb4a809
+  train:
+  - 0
+  - 300000
+  val:
+  - 300000
+  - 301000
+  test:
+  - 301000
+  - 303000
+  batch_contexts: 4
+  drop_first_position: true
+  order_seed: 42
+trainable:
+  kind: clt
+  n_latents: 4096
+  cross_layer: true
+  bias: false
+  activation:
+    kind: cross_layer_topk
+    k: 120
+    warmup_from: 1200
+    warmup_steps: 75
+  normalise:
+    kind: mean_norm_sqrt_d
+    batches: 8
+  aux:
+    kind: auxk
+    k: 120
+    coefficient: 0.03125
+    dead_tokens: 8200000
+  tanh_scale: null
+  dead_tokens: 8200000
+objective:
+  terms: []
+optim:
+  lr: 0.0005
+  betas:
+  - 0.9
+  - 0.999
+  eps: 1.0e-08
+  schedule: cosine
+  warmup_steps: 500
+  min_lr_factor: 0.1
+  max_grad_norm: null
+  train_contexts: 1200
+log:
+  every_steps: 20
+  checkpoint_every_steps: null
+eval:
+  split: test
+  contexts: 200
+  batch_contexts: 4
+  spliced_loss: false

@@ -51,12 +51,13 @@ def main() -> None:
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--tokens", type=Path, default=Path("data/tokens/openwebtext-gpt2-s42-smoke.npy"))
     parser.add_argument("--contexts", type=int, default=8)
+    parser.add_argument("--first-row", type=int, default=0, help="where in the token file to start, e.g. the test split's first row")
     parser.add_argument("--batch-contexts", type=int, default=4)
     args = parser.parse_args()
     cfg = RunConfig.model_validate(yaml.safe_load((args.run_dir / "config.yaml").read_text()))
     if cfg.trainable.kind != "neuron_mask" or cfg.trainable.mask.kind != "threshold":
         raise SystemExit("this check is for runs with learned thresholds")
-    rows = np.load(args.tokens)[: args.contexts]
+    rows = np.array(np.load(args.tokens, mmap_mode="r")[args.first_row: args.first_row + args.contexts])
     model = load_model(cfg.model.name, "cpu")
     state = torch.load(args.run_dir / "checkpoint.pt", map_location="cpu", weights_only=True)["trainable"]
     first = 1 if cfg.data.drop_first_position else 0

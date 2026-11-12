@@ -84,18 +84,19 @@ class Setting:
     pilot_contexts: int
     eval_contexts: int
     pilot_eval_contexts: int
+    calibration_batches: int  # batches of 8 contexts that off values, scales and starting thresholds are measured on
 
 
 GPT2 = Setting(test="t3", model="gpt2", n_layers=12, n_neurons=3072, budgets=(732, 1848, 3684),
                token_file="data/tokens/openwebtext-gpt2-s42.npy", token_sha256=t1.TOKEN_SHA256,
                train=(0, 300000), val=(300000, 301000), test_rows=(301000, 303000),
                train_contexts=20000,  # 2,500 steps of 8 contexts, 20.5M tokens
-               pilot_contexts=4800, eval_contexts=200, pilot_eval_contexts=48)
+               pilot_contexts=4800, eval_contexts=200, pilot_eval_contexts=48, calibration_batches=4)
 QWEN = Setting(test="t3q", model="Qwen/Qwen2.5-0.5B", n_layers=24, n_neurons=4864, budgets=(2328, 5832, 11664),
                token_file="data/tokens/openwebtext-qwen2.5-c256-s42.npy", token_sha256=QWEN_TOKEN_SHA256,
                train=(0, 40000), val=(40000, 41000), test_rows=(41000, 43000),
                train_contexts=40000,  # 5,000 steps of 8 contexts of 256 tokens, 10.2M tokens
-               pilot_contexts=9600, eval_contexts=800, pilot_eval_contexts=192)
+               pilot_contexts=9600, eval_contexts=800, pilot_eval_contexts=192, calibration_batches=16)
 SETTINGS = {setting.test: setting for setting in (GPT2, QWEN)}
 
 N_LAYERS, N_NEURONS = GPT2.n_layers, GPT2.n_neurons
@@ -129,7 +130,7 @@ def _base(arm: str, budget: int, seed: int, setting: Setting) -> dict:
             "drop_first_position": True,
             "order_seed": seed,
         },
-        "trainable": {"kind": "neuron_mask", "calibration_batches": 4, "off_value": "mean",
+        "trainable": {"kind": "neuron_mask", "calibration_batches": setting.calibration_batches, "off_value": "mean",
                       "mask": {"kind": "threshold", "bandwidth": BANDWIDTH, "initial_active": float(budget)}},
         "objective": {"terms": []},
         "optim": {"lr": 0.01, "betas": [0.9, 0.999], "eps": 1e-8, "schedule": "cosine", "warmup_steps": 100,

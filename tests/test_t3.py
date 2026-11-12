@@ -234,7 +234,7 @@ def test_the_second_model_has_the_same_arms_at_the_same_shares_of_its_neurons():
     gpt, qwen = t3.config("M-pct", 1848, 42), t3.config("M-pct", 5832, 42, setting=q)
     assert differing(gpt, qwen) == {"run.name", "run.test", "model.name", "data.token_file", "data.token_sha256",
                                     "data.train.1", "data.val.0", "data.val.1", "data.test.0", "data.test.1",
-                                    "trainable.mask.initial_active", "eval.contexts"}
+                                    "trainable.mask.initial_active", "trainable.calibration_batches", "eval.contexts"}
     assert differing(t3.config("M-pct", 1848, 42), t3.config("M-pct", 1848, 42, setting=t3.GPT2)) == set()
     names = [c["run"]["name"] for c in t3.static_configs(q)]
     assert len(names) == len(set(names)) == 48 and all(n.startswith("t3q-") for n in names)
@@ -249,6 +249,8 @@ def test_the_second_model_trains_on_as_many_tokens_per_step_as_its_vocabulary_al
     assert dual.data.batch_contexts == 8 and dual.n_steps == 5000        # 8 contexts of 256 tokens: 10.2M tokens in all
     assert dual.data.train == (0, 40000) and dual.data.val == (40000, 41000) and dual.data.test == (41000, 43000)
     assert dual.eval.contexts == 800                                     # as many scored tokens as on GPT-2
+    assert dual.trainable.calibration_batches == 16                      # likewise for the tokens thresholds start from
+    assert RunConfig.model_validate(t3.config("M-pct", 1848, 42)).trainable.calibration_batches == 4
     pilot = RunConfig.model_validate(t3.pilot_configs(q)[0])
     assert pilot.n_steps == 1200 and pilot.eval.split == "val" and pilot.run.name.startswith("t3q-M-pilot-")
 

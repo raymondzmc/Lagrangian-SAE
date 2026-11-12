@@ -146,3 +146,58 @@ class TokenSource:
             picked = self.order[index * self.batch_contexts:(index + 1) * self.batch_contexts]
             rows = np.stack([self.tokens[i] for i in picked])
             yield torch.from_numpy(rows.astype(np.int64)).to(self.device)
+
+
+class MultiSiteSource:
+    """Every layer's MLP input and output for whole contexts, positions flattened: [tokens, layers, width].
+
+    For a cross-layer transcoder. Read with the fused forward pass when it agrees with
+    TransformerLens on the first batch, else with TransformerLens.
+    """
+
+    def __init__(self, model, tokens: np.ndarray, batch_contexts: int, drop_first_position: bool, device: str,
+                 order: np.ndarray | None = None):
+        self.model, self.tokens = model, tokens
+        self.order = np.arange(tokens.shape[0]) if order is None else np.asarray(order)
+        self.batch_contexts = batch_contexts
+        self.first = 1 if drop_first_position else 0
+        self.device = device
+        self.n_layers = model.cfg.n_layers
+        self.reader = self._choose() if len(self) > 0 else "transformer_lens"
+
+    def __len__(self) -> int:
+        return len(self.order) // self.batch_contexts
+
+    def token_batch(self, index: int) -> torch.Tensor:
+        picked = self.order[index * self.batch_contexts:(index + 1) * self.batch_contexts]
+        rows = np.stack([self.tokens[i] for i in picked])
+        return torch.from_numpy(rows.astype(np.int64)).to(self.device)
+
+    @torch.no_grad()
+    def _read(self, tokens: torch.Tensor, reader: str) -> tuple[torch.Tensor, torch.Tensor]:
+        """[contexts, positions, layers, width] for the inputs and for the outputs."""
+        if reader == "fused":
+            points = {(layer, point) for layer in range(self.n_layers) for point in ("ln2_normalized", "mlp_out")}
+            got = fused.fused_forward(self.model, tokens, capture=points, logits=False).captured
+            return (torch.stack([got[layer, "ln2_normalized"] for layer in range(self.n_layers)], dim=2),
+                    torch.stack([got[layer, "mlp_out"] for layer in range(self.n_layers)], dim=2))
+        names = [f"blocks.{layer}.{hook}" for layer in range(self.n_layers) for hook in ("ln2.hook_normalized", "hook_mlp_out")]
+        _, cache = self.model.run_with_cache(tokens, names_filter=names, return_type=None)
+        return (torch.stack([cache[f"blocks.{layer}.ln2.hook_normalized"] for layer in range(self.n_layers)], dim=2),
+                torch.stack([cache[f"blocks.{layer}.hook_mlp_out"] for layer in range(self.n_layers)], dim=2))
+
+    def _choose(self) -> str:
+        if not fused.covers(self.model):
+            return "transformer_lens"
+        tokens = self.token_batch(0)
+        worst = max(_relative_difference(fast, slow)
+                    for fast, slow in zip(self._read(tokens, "fused"), self._read(tokens, "transformer_lens")))
+        return "fused" if worst < FUSED_TOLERANCE else "transformer_lens"
+
+    def batch(self, tokens: torch.Tensor) -> Batch:
+        x_in, x_tgt = self._read(tokens, self.reader)
+        return Batch(x_in=x_in[:, self.first:].flatten(0, 1), x_tgt=x_tgt[:, self.first:].flatten(0, 1))
+
+    def __iter__(self) -> Iterator[Batch]:
+        for index in range(len(self)):
+            yield self.batch(self.token_batch(index))

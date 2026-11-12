@@ -14,6 +14,7 @@ import yaml
 from lsae.build import build_trainable
 from lsae.config import TOY_MODEL, RunConfig, load_config
 from lsae.data.tokens import TokenStore
+from lsae.evaluation.clt import evaluate_clt
 from lsae.evaluation.mask import evaluate_mask
 from lsae.evaluation.metrics import evaluate
 from lsae.evaluation.toy import evaluate_toy
@@ -50,6 +51,9 @@ def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore | None) -> dic
     if cfg.trainable.kind == "neuron_mask":
         return evaluate_mask(model, trainable, rows, cfg.eval.batch_contexts, cfg.data.drop_first_position,
                              cfg.run.device)
+    if cfg.trainable.kind == "clt":
+        return evaluate_clt(model, trainable, rows, cfg.eval.batch_contexts, cfg.data.drop_first_position,
+                            cfg.run.device)
     return evaluate(model, trainable, rows, cfg.site, cfg.eval.batch_contexts,
                     cfg.data.drop_first_position, cfg.eval.spliced_loss, cfg.run.device)
 

@@ -14,7 +14,7 @@ import torch
 
 from lsae.build import build_objective, build_trainable
 from lsae.config import RunConfig
-from lsae.data.activations import ActivationSource, TokenSource
+from lsae.data.activations import ActivationSource, MultiSiteSource, TokenSource
 from lsae.data.tokens import context_order
 from lsae.toy import ToySource
 from lsae.training.runlog import RunDir
@@ -53,6 +53,11 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
         trainable.fit_scales(first[:n_scale])
         trainable.calibrate(first[:n_calibrate])
         del first
+    elif section.kind == "clt":
+        source = MultiSiteSource(model, train_tokens, cfg.data.batch_contexts, cfg.data.drop_first_position,
+                                 device, order=order)
+        n_scale = section.normalise.batches if section.normalise.kind != "none" else 0
+        trainable.fit_scales(list(itertools.islice(iter(source), n_scale)))
     else:
         # A mask is calibrated on the head of the stream even when it is not trained at all.
         source = TokenSource(train_tokens, cfg.data.batch_contexts, device, order=order)

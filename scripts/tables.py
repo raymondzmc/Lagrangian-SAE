@@ -161,6 +161,23 @@ def t5_tables(finals: list[dict], runs: Path) -> None:
               f"{r['accuracy']:.2f} | {r['ablated']:.2f} | {r['share']:.2f} | {r['floor_met']} |")
 
 
+    constrained = sorted((f for f in finals if f["arm"] in t5.DERIVED_ARMS), key=lambda f: (t5.DERIVED_ARMS.index(f["arm"]), f["seed"]))
+    if constrained:
+        print("\nThe arms with a multiplier, seed by seed\n")
+        print("| Arm | Seed | L0 by layer | Replacement accuracy | With the second layer ablated | Share through the second layer | "
+              "Inputs each second-layer latent fires on | Latents firing only where the answer is true | "
+              "Multipliers, mean of the last 10% of steps | Read as |\n|---|---|---|---|---|---|---|---|---|---|")
+        for f in constrained:
+            e = f["eval"]
+            latents = e["layer1_features"]
+            multipliers = "; ".join(f"{name}: {m['mean_last_10pct']:.2f} ({m['frac_at_zero']:.0%} of steps at zero)"
+                                    for name, m in f["objective"].items() if name != "l0" or f["arm"] != "clt-floor")
+            print(f"| {f['arm']} | {f['seed']} | {', '.join(f'{x:.3f}' for x in e['l0_per_layer'])} | {e['replacement_accuracy']:.4f} | "
+                  f"{e['ablated_accuracy']:.4f} | {e['layer1_share_of_output']:.2f} | "
+                  f"{', '.join(str(x['fires_on']) for x in latents) or 'none'} | "
+                  f"{sum(x['fires_only_on_true_cases'] for x in latents)} of {len(latents)} | {multipliers} | {t5.classify(e)} |")
+
+
 TABLES = {"t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 

@@ -244,17 +244,21 @@ def test_tables_for_t4_give_each_budgets_arms_and_its_outcome(tmp_path):
 def test_tables_for_t5_count_how_each_arms_seeds_are_classified(tmp_path):
     from test_t5 import feature, result
 
-    def run(arm, seed, **kwargs):
+    def run(arm, seed, objective=None, **kwargs):
         name = f"t5-{arm}-s{seed}"
         (tmp_path / name).mkdir()
         (tmp_path / name / "final.json").write_text(json.dumps(
-            {"run": name, "test": "t5", "arm": arm, "seed": seed, "objective": {}, "eval": result(**kwargs)}))
+            {"run": name, "test": "t5", "arm": arm, "seed": seed, "objective": objective or {}, "eval": result(**kwargs)}))
 
     run("plt", 0, features=[feature(2), feature(2)])
     run("plt", 1, features=[feature(4, matches_and=True)])
     run("clt", 0, ablated=1.0, l1=0.0, share=0.0)
+    run("clt-floor", 3, ablated=0.875, share=0.5, features=[feature(1), feature(2, only_true=False)],
+        objective={"l0": {"mean_last_10pct": 0.03, "frac_at_zero": 0.0}, "l0_l1": {"mean_last_10pct": 0.709, "frac_at_zero": 0.18}})
     (tmp_path / "_superseded" / "t5-clt-s9").mkdir(parents=True)          # set aside: not read
     (tmp_path / "_superseded" / "t5-clt-s9" / "final.json").write_text("{}")
     out = script("tables.py", "t5", "--runs", str(tmp_path))
     assert "| plt | 2 | 2 | faithful, AND split over several latents: 1; faithful, one AND latent: 1 | 1.00 | 0.25 | 1.00 | 0.75 | 1.00 | 2 |" in out
     assert "| clt | 1 | 0 | shortcut: 1 | 1.00 | 0.00 | 1.00 | 1.00 | 0.00 | 0 |" in out
+    # the arms with a multiplier, seed by seed: second-layer latents by how many inputs each fires on, the multipliers
+    assert "| clt-floor | 3 | 1.000, 0.250 | 1.0000 | 0.8750 | 0.50 | 1, 2 | 1 of 2 | l0_l1: 0.71 (18% of steps at zero) | partly shortcut |" in out

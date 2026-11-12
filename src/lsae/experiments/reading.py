@@ -14,6 +14,11 @@ import statistics
 
 ON_TARGET_TOLERANCE = 0.03
 MARGIN = 0.005
+# The plan gives a margin for explained variance only. For the spliced loss, "matches" is a mean
+# absolute paired difference under this share of arm A's own mean loss increase at that budget
+# (about what 0.005 of explained variance is worth in nats at both budgets). Fixed on 2026-11-12,
+# before arms B, D and E and most of C had finished.
+LOSS_MARGIN_SHARE = 0.05
 
 
 def on_target(l0: float, k: float, tolerance: float = ON_TARGET_TOLERANCE) -> bool:
@@ -63,6 +68,11 @@ def _mean_sd(values: list[float]) -> tuple[float, float | None]:
     return statistics.fmean(values), (statistics.stdev(values) if len(values) > 1 else None)
 
 
+def _mean_or_none(values: list) -> float | None:
+    values = [v for v in values if v is not None]
+    return statistics.fmean(values) if values else None
+
+
 def summarise(finals: list[dict]) -> list[dict]:
     """One row per arm and budget: mean and spread across seeds, at realised L0."""
     groups: dict = {}
@@ -80,6 +90,8 @@ def summarise(finals: list[dict]) -> list[dict]:
             "l0_mean": statistics.fmean(l0), "l0_sd": _mean_sd(l0)[1],
             "on_target": sum(on_target(v, k) for v in l0),
             "ev_mean": ev_mean, "ev_sd": ev_sd, "ce_delta_mean": ce_mean, "ce_delta_sd": ce_sd,
+            "dead_mean": _mean_or_none([m["eval"].get("dead_frac") for m in members]),
+            "dense_mean": _mean_or_none([m["eval"].get("dense_frac") for m in members]),
             "coef_final_mean": statistics.fmean(m["final"] for m in multipliers) if multipliers else None,
             "frac_at_cap_max": max((m["frac_at_cap"] for m in multipliers), default=None),
             "frac_at_zero_max": max((m["frac_at_zero"] for m in multipliers), default=None),
@@ -101,3 +113,54 @@ def at_fractions(rows: list[dict], key: str, fractions: list[float]) -> list[flo
     """A logged quantity at shares of the way through training: the logged step nearest each share."""
     last = rows[-1]["step"]
     return [min(rows, key=lambda row: abs(row["step"] - fraction * last)).get(key) for fraction in fractions]
+
+
+# ------------------------------------------------------------------ from verdicts to the plan's outcome
+
+
+def decisive(ev: str, loss: str) -> tuple[str, bool]:
+    """The verdict that counts and whether the two measures disagreed: the spliced loss decides."""
+    return (ev, False) if ev == loss else (loss, True)
+
+
+def _short(verdict: str) -> str:
+    return {"A beats X": "is beaten by A", "X matches A": "matches A", "X beats A": "beats A"}.get(verdict, "is not established")
+
+
+def t1_outcome(verdicts: dict[str, tuple[str, bool]], cap_share: float | None = None) -> list[str]:
+    """The plan's "Then:" rules for one budget (experiments.md, T1), the main one first.
+
+    ``verdicts`` maps an arm (B, C, D, and whichever of A-rho0, A-nocal, C-nocal ran) to its
+    decisive verdict against arm A and whether the two measures disagreed. ``cap_share`` is the
+    largest share of steps any arm-A run's multiplier spent at its cap.
+    """
+    core = {arm: verdicts[arm][0] for arm in ("B", "C", "D") if arm in verdicts}
+    described = "; ".join(f"{arm} {_short(v)}" for arm, v in core.items())
+    behind = {"A beats X"}
+    level = {"X matches A", "X beats A"}
+    unsettled = [arm for arm, v in core.items() if v.startswith("not established")]
+    if len(core) < 3:
+        lines = [f"incomplete: {', '.join(arm for arm in ('B', 'C', 'D') if arm not in core)} not finished ({described})"]
+    elif unsettled:
+        lines = [f"not established: {', '.join(unsettled)} split the seeds; run two more seeds of A and of each ({described})"]
+    elif all(v in level for v in core.values()):
+        lines = [f"fails: the gain came from calibration or tuning; contribution 2 is dropped and the multiplier is a "
+                 f"convenience ({described})"]
+    elif all(v in behind for v in core.values()):
+        lines = [f"holds: the training path matters; a finding to explain ({described})"]
+    elif core["B"] in level and core["C"] in behind and core["D"] in behind:
+        lines = [f"weaker: a hinge at the right coefficient is what wins, and the multiplier is the way to find that "
+                 f"coefficient in one run; no path effect ({described})"]
+    else:
+        lines = [f"mixed: no rule of the plan covers this pattern ({described})"]
+    if cap_share is not None and cap_share > 0.5:
+        lines.append(f"A's multiplier is at its cap for {cap_share:.0%} of steps: the method as published is a hinge "
+                     f"penalty at the cap; treat E as the method")
+    if verdicts.get("A-rho0", ("", False))[0] == "X matches A":
+        lines.append('A and A-rho0 match: "augmented" comes out of the name')
+    if core.get("C") in level and verdicts.get("C-nocal", ("", False))[0] == "A beats X":
+        lines.append("calibrated C matches A and uncalibrated C does not: the gain is initialisation")
+    disagreed = [arm for arm, (_, differed) in verdicts.items() if differed]
+    if disagreed:
+        lines.append(f"explained variance and the spliced loss disagreed for {', '.join(disagreed)}; the loss decided")
+    return lines

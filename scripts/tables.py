@@ -2,8 +2,8 @@
 
 - ``t1`` (and ``t1s``, the supplement): one row per arm and budget (mean and spread across
   seeds, at realised L0, with the multiplier's behaviour), then each arm's verdict against arm
-  A by the reading rules. The plan states a margin for explained variance only; for the
-  spliced loss the verdict uses agreement of sign across seeds.
+  A by the reading rules, and the plan's outcome for each budget. The plan states a margin for
+  explained variance only; the one used for the spliced loss is in ``lsae.experiments.reading``.
 - ``t3``: every arm against the uniform top-k baseline of its seed at its own sparsity, the
   fixed-coefficient sweep at the multiplier's sparsity, the learned allocation, the outcome.
 - ``t4``: per budget, each arm's final total L0 against the budget, its error and dead
@@ -18,7 +18,8 @@ import statistics
 from pathlib import Path
 
 from lsae.experiments import t3, t4, t4_derive, t5
-from lsae.experiments.reading import compare, family_value, run_key, summarise
+from lsae.experiments.reading import (LOSS_MARGIN_SHARE, compare, decisive, family_value, run_key, summarise,
+                                      t1_outcome)
 
 FAMILIES = {"C": ("C-x0.5", "C-x1", "C-x2"), "D": ("D-lo", "D-mid", "D-hi")}
 
@@ -42,13 +43,15 @@ def percent(value) -> str:
 
 def _t1_summary(finals: list[dict]) -> None:
     print("| Arm | k | Seeds | Realised L0 | On target | Explained variance | Loss increase | "
-          "Multiplier (final) | Max share at cap | Max share at zero |\n|---|---|---|---|---|---|---|---|---|---|")
+          "Multiplier (final) | Max share at cap | Max share at zero | Dead latents | Dense latents |\n"
+          "|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in summarise(finals):
         cap = "n/a" if r["frac_at_cap_max"] is None else f"{r['frac_at_cap_max']:.0%}"
         zero = "n/a" if r["frac_at_zero_max"] is None else f"{r['frac_at_zero_max']:.0%}"
         print(f"| {r['arm']} | {r['k']} | {r['seeds']} | {fmt(r['l0_mean'], r['l0_sd'], 2)} | "
               f"{r['on_target']}/{r['seeds']} | {fmt(r['ev_mean'], r['ev_sd'])} | "
-              f"{fmt(r['ce_delta_mean'], r['ce_delta_sd'])} | {fmt(r['coef_final_mean'], None, 3)} | {cap} | {zero} |")
+              f"{fmt(r['ce_delta_mean'], r['ce_delta_sd'])} | {fmt(r['coef_final_mean'], None, 3)} | {cap} | {zero} | "
+              f"{percent(r['dead_mean'])} | {percent(r['dense_mean'])} |")
 
 
 def t1_tables(finals: list[dict], runs: Path) -> None:
@@ -62,7 +65,9 @@ def t1_tables(finals: list[dict], runs: Path) -> None:
     entries = {arm: (arm,) for arm in arms if not any(arm in members for members in FAMILIES.values())}
     entries.update({name: members for name, members in FAMILIES.items() if any(m in arms for m in members)})
     print("\n| k | Arm X | Seeds | Explained variance | Spliced loss | Entry |\n|---|---|---|---|---|---|")
+    outcomes = {}
     for k in ks:
+        decided = {}
         for name, members in sorted(entries.items()):
             # the transcoder arms are read against the transcoder's arm A, the others against arm A
             reference = "tc-A" if name.startswith("tc-") else "A"
@@ -83,8 +88,18 @@ def t1_tables(finals: list[dict], runs: Path) -> None:
             if not ev_x:
                 continue
             ev = compare(ev_a, ev_x)
-            ce = compare(ce_a, ce_x, higher_is_better=False, margin=0.0)
+            ce = compare(ce_a, ce_x, higher_is_better=False,
+                         margin=LOSS_MARGIN_SHARE * statistics.fmean(f["eval"]["ce_delta"] for f in a.values()))
             print(f"| {k} | {name} | {len(ev_x)} | {ev} | {ce} | {'; '.join(sorted(how))} |")
+            if reference == "A":
+                decided[name] = decisive(ev, ce)
+        caps = [f["objective"]["l0"]["frac_at_cap"] for (arm, kk, _), f in by_key.items()
+                if arm == "A" and kk == k and "l0" in f["objective"]]
+        outcomes[k] = t1_outcome(decided, cap_share=max(caps, default=None))
+    print()
+    for k, lines in outcomes.items():
+        for line in lines:
+            print(f"Outcome at k = {k}: {line}")
 
     if pilots:
         print("\nPilots (shortened runs, scored on the validation split; not compared with the arms)\n")

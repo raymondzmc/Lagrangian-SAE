@@ -137,3 +137,60 @@ def test_a_logged_quantity_is_read_at_shares_of_the_way_through_training():
     rows = [{"step": step, "l0": 100.0 - step, "coef": step / 10} for step in range(0, 100, 20)] + [{"step": 99, "l0": 1.0}]
     assert at_fractions(rows, "l0", [0.0, 0.5, 1.0]) == [100.0, 60.0, 1.0]      # the logged step nearest each share
     assert at_fractions(rows, "coef", [0.2, 1.0]) == [2.0, None]                # None where the nearest row lacks it
+
+
+# ------------------------------------------------------------------ from verdicts to the plan's outcome
+
+
+def test_where_the_two_measures_disagree_the_spliced_loss_decides_and_the_disagreement_is_kept():
+    from lsae.experiments.reading import decisive
+
+    assert decisive("A beats X", "A beats X") == ("A beats X", False)
+    assert decisive("X matches A", "A beats X") == ("A beats X", True)
+    assert decisive("A beats X", "X matches A") == ("X matches A", True)
+
+
+def outcome(verdicts, **kwargs):
+    from lsae.experiments.reading import t1_outcome
+
+    return t1_outcome({arm: (v, False) for arm, v in verdicts.items()}, **kwargs)
+
+
+def test_the_gain_fails_when_the_fixed_hinge_and_both_penalties_match_or_beat_the_method():
+    lines = outcome({"B": "X matches A", "C": "X matches A", "D": "X beats A"})
+    assert lines[0].startswith("fails:") and "contribution 2 is dropped" in lines[0]
+
+
+def test_the_gain_holds_when_the_method_beats_all_three():
+    assert outcome({"B": "A beats X", "C": "A beats X", "D": "A beats X"})[0].startswith("holds:")
+
+
+def test_a_hinge_at_the_right_coefficient_is_what_wins_when_only_the_fixed_hinge_matches():
+    lines = outcome({"B": "X matches A", "C": "A beats X", "D": "A beats X"})
+    assert lines[0].startswith("weaker:") and "no path effect" in lines[0]
+
+
+def test_a_split_among_seeds_asks_for_two_more_seeds_of_the_arms_concerned():
+    lines = outcome({"B": "not established: A is ahead in 2 of 3 seeds; run two more seeds of both", "C": "A beats X", "D": "A beats X"})
+    asked = lines[0].split("(")[0]                                     # before the summary of every arm
+    assert asked.startswith("not established: B split the seeds") and "C" not in asked and "D" not in asked
+
+
+def test_any_other_pattern_is_mixed_and_says_what_each_arm_did():
+    lines = outcome({"B": "A beats X", "C": "X matches A", "D": "A beats X"})
+    assert lines[0].startswith("mixed:") and "C matches" in lines[0]
+    assert outcome({"B": "A beats X", "C": "A beats X"})[0].startswith("incomplete:")       # no D runs yet
+
+
+def test_the_side_rules_are_added_whatever_the_main_one_says():
+    main = {"B": "A beats X", "C": "A beats X", "D": "A beats X"}
+    lines = outcome({**main, "A-rho0": "X matches A", "C-nocal": "A beats X"}, cap_share=0.7)
+    text = " | ".join(lines)
+    assert "at its cap for 70% of steps" in text and "treat E as the method" in text
+    assert "\"augmented\" comes out of the name" in text
+    assert "initialisation" not in text                                 # that needs calibrated C to match A
+    lines = outcome({"B": "X matches A", "C": "X matches A", "D": "X matches A", "C-nocal": "A beats X"}, cap_share=0.02)
+    assert any("the gain is initialisation" in line for line in lines) and not any("cap" in line for line in lines)
+    disagreed = {"B": ("A beats X", True), "C": ("A beats X", False), "D": ("A beats X", False)}
+    from lsae.experiments.reading import t1_outcome
+    assert any("disagreed" in line and "B" in line for line in t1_outcome(disagreed))

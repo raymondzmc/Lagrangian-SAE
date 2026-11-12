@@ -61,6 +61,26 @@ def test_tables_read_the_transcoder_arms_against_the_transcoder_reference_and_ke
     assert "| E-pilot-kp10 | 16 |" not in out.split("Arm X")[0]
 
 
+def test_tables_state_the_plans_outcome_for_each_budget(tmp_path):
+    write_runs(tmp_path)
+    out = script("tables.py", "t1", "--runs", str(tmp_path))
+    assert "Outcome at k = 16: incomplete: B, D not finished (C is beaten by A)" in out
+    extra = []
+    for seed, shift in ((42, 0.0), (0, 0.002), (1, -0.002)):
+        extra.append(final("B", 16, seed, 16.0, 0.901 + shift, 0.102, coef=0.7))        # within 0.005 and within 5% of A's loss
+        extra.append(final("D-mid", 16, seed, 16.0, 0.80 + shift, 0.30, coef=0.04))
+        extra.append(final("A-rho0", 16, seed, 16.1, 0.900 + shift, 0.100, coef=0.7))
+    for run in extra:
+        (tmp_path / run["run"]).mkdir(parents=True)
+        run["eval"].update({"dead_frac": 0.25, "dense_frac": 0.001})
+        (tmp_path / run["run"] / "final.json").write_text(json.dumps(run))
+    out = script("tables.py", "t1", "--runs", str(tmp_path))
+    assert "Outcome at k = 16: weaker: a hinge at the right coefficient is what wins" in out
+    assert 'Outcome at k = 16: A and A-rho0 match: "augmented" comes out of the name' in out
+    assert "| B | 16 | 3 | 16.00 ± 0.00 | 3/3 | 0.9010 ± 0.0020 | 0.1020 ± 0.0000 | 0.700 | 0% | 0% | 25.0% | 0.1% |" in out
+    assert "| 16 | B | 3 | X matches A | X matches A |" in out
+
+
 def test_derive_writes_arm_b_and_d_from_finished_arm_a_runs(tmp_path):
     write_runs(tmp_path / "runs")
     out = script("derive_configs.py", "--runs", str(tmp_path / "runs"), "--out", str(tmp_path / "configs"))

@@ -55,6 +55,15 @@ Recorded here because the plan's files are not tracked in this repository.
   - T4's reading rule left open what "off by" binds when an arm has several seeds, what
     "the spread across seeds" is, and which dead-latent count is meant; the choices are in
     `t4.py`, fixed before any full-length T4 run finished.
+  - T1, arm D: the three coefficients derived from arm A's multiplier (half, once and twice
+    its late value over k) all ended under the target, and the plan asks for values that
+    bracket it. A fourth, `D-xlo`, is read off the line through the two finished runs
+    nearest the target and aimed 10% past it (`derive.bracketing`), three seeds.
+  - T1, arm C at three lower coefficients (0.25, 0.125 and 0.0625 of the base), one seed:
+    its explained variance was still rising as the coefficient fell, with L0 on target at
+    all three of the plan's coefficients. The plan's arm C stays its three coefficients.
+  - T1 runs made after the frozen commit: five kinds of arm were run for 8 steps at the
+    frozen commit and at the current one, and every logged number is identical.
   - T3, two controls added to the plan's after the learned mask's results were seen: the two
     top-k baselines with neurons ranked by magnitude times the norm of their output weights
     (`configs/t3-extra/`). Every control in the plan ranks neurons without regard to how

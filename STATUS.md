@@ -4,11 +4,11 @@ One line per test. Outcomes go in `reports/`.
 
 | Test | State | Note |
 |---|---|---|
-| T1 controlled grid | timed, not launched | Every kind of arm ran for a few steps on a rented RTX 4090 (13 of 13 pass) and six cut-short runs were timed there on 2026-11-12. Projection: 108 runs, 144 GPU-hours, \$47 to \$72 at \$0.33 to \$0.50 an hour (`scripts/estimate_cost.py`). Waiting for a go-ahead on that cost. |
-| T2 offline allocation | blocked | Script and tests ready. It needs per-layer results, and the paper's are no longer used; new per-layer runs are not planned yet. |
-| T3 neuron-basis pilot | not started | The mask is not implemented. |
-| T4 reproduce a published miss | not started | The cross-layer transcoder is not implemented. |
-| T5 toy faithfulness | not started | The toy model is not implemented. |
+| T1 controlled grid | running | 108 planned runs plus a supplement (8) and a follow-up to arm C (6), on rented RTX 4090s since 2026-11-12. Done so far: arm A at both budgets and three seeds, and the pilots that chose arm E's gain. No outcome yet. |
+| T2 offline allocation | running | Its per-layer curves are being trained (TopK, layers 2 to 10, five budgets); the calculation follows. |
+| T3 neuron-basis pilot | running | Learned mask and untrained baselines done; the fixed-coefficient sweep and the re-allocated top-k are running. Interim, before those two: a clear gain at all three budgets (rule 3). |
+| T4 reproduce a published miss | running | 22 runs of the baseline and the two top-k arms, and three full-length candidates for the multiplier's step. The multiplier arm's six runs follow the choice. |
+| T5 toy faithfulness | done | Negative: a floor on second-layer L0 recovers the two-step circuit in 2 of 10 seeds. `reports/2026-11-12-t5.md`. |
 
 ## Changes to the plan
 
@@ -37,7 +37,29 @@ Recorded here because the plan's files are not tracked in this repository.
     measured from that mean (`src/lsae/experiments/t3.py` gives the measurement behind it).
     The zeroing variant is kept as one untrained arm.
   - T3's reading rule left three things open (what "in all three seeds" binds, when a
-    control is "within 5 points", at how many budgets); the choices are in `t3.py`.
+    control is "within 5 points", at how many budgets); the choices are in `t3.py`. So is
+    the rule for "the fixed-coefficient sweep matches the multiplier" (within 5 points of
+    improvement at the multiplier's sparsity), fixed before any fixed-coefficient run was read.
+  - T1 follow-up to arm C: the plan names one run (A's bandwidth and no warm-up). Two more
+    change one of the two at a time (`configs/t1-followup/`), one seed, both budgets.
+    Launched once arm A was 0.13 of explained variance ahead of C on the first seed.
+  - T4 differs from Cross-Layer TopK in scale and optimiser, for every arm alike (102M
+    tokens, Adam at 5e-4; the reasons are in `t4.py`).
+  - T4's multiplier arm was changed once, after one short pilot and before any full-length
+    run: its budget now starts where the transcoder starts (half of all latents active)
+    and falls by a constant factor per step over the first quarter, and its step is chosen
+    among three full-length runs of one cell scored on the validation split
+    (`t4_derive.py`). As first written (budget from 10 K, pilots of 5,000 steps) the
+    multiplier passed 30,000 while L0 was still several times its target, because the
+    thresholds can rise only by about the learning rate per step.
+  - T4's reading rule left open what "off by" binds when an arm has several seeds, what
+    "the spread across seeds" is, and which dead-latent count is meant; the choices are in
+    `t4.py`, fixed before any full-length T4 run finished.
+  - T5: the post gives no hyperparameters and its tanh penalty did not give a sparse
+    transcoder here; the first two arms use a ramped penalty on the L0 count, chosen on
+    two seeds to reproduce what the post reports. The floors are the per-layer
+    transcoders' median L0 over seeds, after a first version with means turned out to be
+    unmeetable on sixteen inputs.
 
 ## Timing of 2026-11-12
 

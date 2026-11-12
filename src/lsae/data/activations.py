@@ -51,19 +51,21 @@ def site_widths(model, site: SiteSection) -> tuple[int, int]:
 
 class ActivationSource:
     def __init__(self, model, site: SiteSection, tokens: np.ndarray, batch_contexts: int,
-                 drop_first_position: bool, device: str):
+                 drop_first_position: bool, device: str, order: np.ndarray | None = None):
         _check_hooks(model, site)
         self.model, self.site, self.tokens = model, site, tokens
+        self.order = np.arange(tokens.shape[0]) if order is None else np.asarray(order)
         self.batch_contexts = batch_contexts
         self.first = 1 if drop_first_position else 0
         self.device = device
 
     def __len__(self) -> int:
-        return self.tokens.shape[0] // self.batch_contexts
+        return len(self.order) // self.batch_contexts
 
     def token_batch(self, index: int) -> torch.Tensor:
-        rows = self.tokens[index * self.batch_contexts:(index + 1) * self.batch_contexts]
-        return torch.from_numpy(np.array(rows, dtype=np.int64)).to(self.device)
+        picked = self.order[index * self.batch_contexts:(index + 1) * self.batch_contexts]
+        rows = np.stack([self.tokens[i] for i in picked])
+        return torch.from_numpy(rows.astype(np.int64)).to(self.device)
 
     def __iter__(self) -> Iterator[Batch]:
         for index in range(len(self)):

@@ -93,6 +93,12 @@ def test_the_seed_changes_the_initialisation(tmp_path):
     assert rows(tmp_path, "s0")[0]["loss"] != rows(tmp_path, "s1")[0]["loss"]
 
 
+def test_the_order_seed_changes_which_contexts_come_first(tmp_path):
+    execute(make_cfg(tmp_path, name="file-order"), model=tiny_model())
+    execute(make_cfg(tmp_path, name="shuffled", data__order_seed=1), model=tiny_model())
+    assert rows(tmp_path, "file-order")[0]["fvu"] != rows(tmp_path, "shuffled")[0]["fvu"]
+
+
 def test_a_finished_run_is_not_overwritten_unless_forced(tmp_path):
     cfg = make_cfg(tmp_path)
     execute(cfg, model=tiny_model())

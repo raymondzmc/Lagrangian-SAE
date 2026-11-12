@@ -15,6 +15,7 @@ import torch
 from lsae.build import build_objective, build_trainable
 from lsae.config import RunConfig
 from lsae.data.activations import ActivationSource, site_widths
+from lsae.data.tokens import context_order
 from lsae.training.runlog import RunDir
 
 
@@ -30,8 +31,9 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
     """Train one trainable under one objective. Returns (trainable, objective, summary)."""
     torch.manual_seed(cfg.run.seed)
     device = cfg.run.device
-    source = ActivationSource(model, cfg.site, train_tokens[:cfg.optim.train_contexts],
-                              cfg.data.batch_contexts, cfg.data.drop_first_position, device)
+    order = context_order(train_tokens.shape[0], cfg.data.order_seed)[:cfg.optim.train_contexts]
+    source = ActivationSource(model, cfg.site, train_tokens, cfg.data.batch_contexts,
+                              cfg.data.drop_first_position, device, order=order)
     d_in, d_out = site_widths(model, cfg.site)
     trainable = build_trainable(cfg.trainable, d_in, d_out).to(device)
     objective = build_objective(cfg.objective)

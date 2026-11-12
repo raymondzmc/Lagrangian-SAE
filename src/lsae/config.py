@@ -42,6 +42,7 @@ class DataSection(Strict):
     test: tuple[int, int]
     batch_contexts: int
     drop_first_position: bool
+    order_seed: int | None  # permutes the training contexts; None keeps file order
 
     @model_validator(mode="after")
     def _splits_are_disjoint(self):

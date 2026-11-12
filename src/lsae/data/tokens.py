@@ -34,6 +34,13 @@ def save_token_file(path: str | Path, tokens: np.ndarray, source: dict) -> dict:
     return manifest
 
 
+def context_order(n_contexts: int, seed: int | None) -> np.ndarray:
+    """Order in which a split's contexts are read: file order, or a seeded permutation of it."""
+    if seed is None:
+        return np.arange(n_contexts)
+    return np.random.default_rng(seed).permutation(n_contexts)
+
+
 class TokenStore:
     def __init__(self, path: str | Path):
         self.path = Path(path)

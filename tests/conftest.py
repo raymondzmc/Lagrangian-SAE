@@ -16,6 +16,7 @@ BASE_CONFIG = {
         "test": [72, 88],
         "batch_contexts": 4,
         "drop_first_position": True,
+        "order_seed": None,
     },
     "trainable": {
         "kind": "dictionary",

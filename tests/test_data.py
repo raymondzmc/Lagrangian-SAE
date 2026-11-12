@@ -8,7 +8,7 @@ import torch
 
 from lsae.config import SiteSection
 from lsae.data.activations import ActivationSource, site_widths
-from lsae.data.tokens import TokenStore, save_token_file
+from lsae.data.tokens import TokenStore, context_order, save_token_file
 
 from helpers import D_MODEL, N_CTX, tiny_model, tiny_tokens
 
@@ -88,3 +88,20 @@ def test_site_widths_are_read_from_the_model():
 def test_an_unknown_hook_is_an_error():
     with pytest.raises(KeyError, match="blocks.9"):
         site_widths(tiny_model(), SiteSection(input="blocks.9.hook_resid_pre", target="blocks.9.hook_resid_pre"))
+
+
+def test_an_order_seed_permutes_the_contexts_reproducibly():
+    order = context_order(10, seed=3)
+    assert sorted(order.tolist()) == list(range(10))
+    assert np.array_equal(context_order(10, seed=3), order)
+    assert not np.array_equal(context_order(10, seed=4), order)
+    assert context_order(10, seed=None).tolist() == list(range(10))
+
+
+def test_the_source_reads_contexts_in_the_given_order():
+    model, tokens = tiny_model(), tiny_tokens()
+    order = np.array([5, 2, 7, 0])
+    source = ActivationSource(model, SAE_SITE, tokens, batch_contexts=4, drop_first_position=False,
+                              device="cpu", order=order)
+    assert len(source) == 1
+    assert source.token_batch(0).tolist() == tokens[order].tolist()

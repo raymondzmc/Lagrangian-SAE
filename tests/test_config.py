@@ -64,3 +64,12 @@ def test_load_and_dump_round_trip(tmp_path, config_dict):
     path.write_text(yaml.safe_dump(config_dict))
     cfg = load_config(path)
     assert RunConfig.model_validate(cfg.to_dict()) == cfg
+
+
+def test_the_data_order_seed_is_part_of_the_config(config_dict):
+    assert RunConfig.model_validate(config_dict).data.order_seed is None
+    config_dict["data"]["order_seed"] = 7
+    assert RunConfig.model_validate(config_dict).data.order_seed == 7
+    del config_dict["data"]["order_seed"]
+    with pytest.raises(ValidationError, match="order_seed"):
+        RunConfig.model_validate(config_dict)

@@ -156,3 +156,29 @@ def test_a_fused_reader_that_disagrees_with_transformer_lens_is_not_used(monkeyp
     (batch,) = list(source)
     _, cache = model.run_with_cache(torch.from_numpy(tokens[:4]).long(), names_filter=SAE_SITE.input)
     assert torch.allclose(batch.x_in, cache[SAE_SITE.input].reshape(-1, D_MODEL), atol=1e-6)
+
+
+# ------------------------------------------------------------------ the same text in another tokenizer
+
+
+def test_contexts_are_retokenised_from_their_text_and_cut_to_the_first_tokens():
+    from lsae.data.tokens import retokenize
+
+    def decode(ids):                       # a stand-in "old" tokenizer: one letter per id
+        return "".join(chr(ord("a") + i) for i in ids)
+
+    def encode(text):                      # and a "new" one: pairs of letters
+        return [ord(text[i]) * 100 + ord(text[i + 1]) for i in range(0, len(text) - 1, 2)]
+
+    rows = np.array([[0, 1, 2, 3, 4, 5], [5, 4, 3, 2, 1, 0]], dtype=np.int32)
+    out, skipped = retokenize(rows, decode, encode, length=2)
+    assert out.dtype == np.int32 and out.tolist() == [[9798, 10000], [10301, 10099]] and skipped == 0   # 'ab', 'cd' and 'fe', 'dc'
+
+
+def test_a_row_too_short_in_the_new_tokenizer_is_left_out_and_counted():
+    from lsae.data.tokens import retokenize
+
+    rows = np.array([[1, 2, 3, 4], [9, 9, 9, 9], [5, 6, 7, 8]], dtype=np.int32)
+    encode = lambda text: [] if text == "9 9 9 9" else [int(t) for t in text.split()]
+    out, skipped = retokenize(rows, lambda ids: " ".join(map(str, ids)), encode, length=3)
+    assert out.tolist() == [[1, 2, 3], [5, 6, 7]] and skipped == 1

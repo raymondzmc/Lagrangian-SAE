@@ -34,6 +34,23 @@ def save_token_file(path: str | Path, tokens: np.ndarray, source: dict) -> dict:
     return manifest
 
 
+def retokenize(rows: np.ndarray, decode, encode, length: int) -> tuple[np.ndarray, int]:
+    """Each row's text in another tokenizer, cut to its first ``length`` tokens.
+
+    ``decode`` turns a row's ids into text and ``encode`` turns text into the new ids. A row
+    whose text has fewer than ``length`` new tokens is left out. Returns the contexts
+    ([kept rows, length], int32) and the number of rows left out.
+    """
+    kept, skipped = [], 0
+    for row in rows:
+        ids = encode(decode([int(i) for i in row]))
+        if len(ids) < length:
+            skipped += 1
+            continue
+        kept.append(ids[:length])
+    return np.array(kept, dtype=np.int32).reshape(len(kept), length), skipped
+
+
 def context_order(n_contexts: int, seed: int | None) -> np.ndarray:
     """Order in which a split's contexts are read: file order, or a seeded permutation of it."""
     if seed is None:

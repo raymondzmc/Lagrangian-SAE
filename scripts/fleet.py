@@ -133,7 +133,7 @@ def cmd_rent(args) -> None:
             print("search reply was not a list; stopping")
             break
         taken = book.bad_machines() | {m["machine_id"] for m in book.live()}
-        picked = fleet.pick_offers(offers, 1, args.max_price, taken)
+        picked = fleet.pick_offers(offers, 1, args.max_price, taken, book.bad_hosts())
         if not picked:
             print(f"no offer at or under ${args.max_price}/h on a machine not already used ({len(offers)} offers seen)")
             break
@@ -142,7 +142,8 @@ def cmd_rent(args) -> None:
                      "--onstart", "scripts/remote/onstart.sh", "--env", f"-e LSAE_MAX_MINUTES={args.minutes}",
                      "--label", args.label, "--cancel-unavail")
         if isinstance(reply, dict) and reply.get("success") and reply.get("new_contract"):
-            book.add({"id": int(reply["new_contract"]), "machine_id": o["machine_id"], "label": args.label,
+            book.add({"id": int(reply["new_contract"]), "machine_id": o["machine_id"], "host_id": o.get("host_id"),
+                      "label": args.label,
                       "dph": o["dph_total"], "geo": o.get("geolocation"), "created": time.time(),
                       "minutes": args.minutes, "state": "created", "configs": [], "commit": None,
                       "host": None, "port": None})
@@ -339,9 +340,13 @@ def cmd_drop(args) -> None:
 
 
 def cmd_bad(args) -> None:
-    """Record a host's machine id as one never to rent, without touching any instance."""
-    ledger().mark_bad(args.machine_id, args.reason)
-    print(f"machine {args.machine_id}: never rented again ({args.reason})")
+    """Record a machine id, or with --host a whole host, as never to be rented, without touching any instance."""
+    if args.host:
+        ledger().mark_bad_host(args.machine_id, args.reason)
+        print(f"host {args.machine_id}: none of its machines is rented again ({args.reason})")
+    else:
+        ledger().mark_bad(args.machine_id, args.reason)
+        print(f"machine {args.machine_id}: never rented again ({args.reason})")
 
 
 def cmd_requeue(args) -> None:
@@ -419,6 +424,7 @@ def main() -> None:
     p = sub.add_parser("bad")
     p.add_argument("machine_id", type=int)
     p.add_argument("reason")
+    p.add_argument("--host", action="store_true", help="the id is a host id: every machine of that host is excluded")
     p.set_defaults(run=cmd_bad)
     p = sub.add_parser("requeue")
     p.add_argument("id", type=int)

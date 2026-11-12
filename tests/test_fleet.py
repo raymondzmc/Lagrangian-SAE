@@ -141,3 +141,18 @@ def test_a_runs_last_logged_step_is_shown_with_whatever_it_counts_and_its_pace()
     moving = {"step": 400, "seconds": 138.4, "l0": 14537.0, "fvu": 0.59, "l0/coef": 7963.9, "l0/target": 853.5, "dead_frac": 0.0}
     assert fleet.progress(moving) == "step 400 l0 14537.0 fvu 0.590 target 854 coef 7963.90 dead 0.000 346ms/step"
     assert fleet.progress({"step": 0, "seconds": 0.5, "l0": 16.0, "fvu": 1.0}) == "step 0 l0 16.0 fvu 1.000 500ms/step"
+
+
+def test_offers_from_a_bad_host_are_not_taken_whatever_their_machine_id():
+    offers = [{**offer(1, 10, 0.30), "host_id": 7}, {**offer(2, 11, 0.40), "host_id": 8}, offer(3, 12, 0.45)]
+    picked = fleet.pick_offers(offers, count=3, max_price=0.55, exclude_machines=set(), exclude_hosts={7})
+    assert [o["id"] for o in picked] == [2, 3]
+
+
+def test_the_ledger_remembers_bad_hosts_and_reads_a_ledger_written_before_it_did(tmp_path):
+    path = tmp_path / "ledger.json"
+    path.write_text('{"machines": [], "bad": {"12": "slow"}}')
+    book = fleet.Ledger(path)
+    assert book.bad_hosts() == set() and book.bad_machines() == {12}
+    book.mark_bad_host(115630, "four machines under 100 Mb/s")
+    assert fleet.Ledger(path).bad_hosts() == {115630}

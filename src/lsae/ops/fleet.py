@@ -17,13 +17,18 @@ SEARCH = ("gpu_name=RTX_4090 num_gpus=1 reliability>0.99 verified=true rentable=
 GONE = ("destroyed", "bad", "lost")  # states of a machine that no longer exists
 
 
-def pick_offers(offers: list[dict], count: int, max_price: float, exclude_machines: set) -> list[dict]:
-    """The cheapest offers at or under the ceiling, one per machine, none from an excluded machine."""
+def pick_offers(offers: list[dict], count: int, max_price: float, exclude_machines: set,
+                exclude_hosts: frozenset | set = frozenset()) -> list[dict]:
+    """The cheapest offers at or under the ceiling, one per machine, none from an excluded machine or host.
+
+    A host (``host_id``) is whoever runs the machines; one host can list many machine ids
+    behind the same uplink.
+    """
     picked, seen = [], set(exclude_machines)
     for o in sorted(offers, key=lambda o: o["dph_total"]):
         if len(picked) == count:
             break
-        if o["dph_total"] > max_price or o["machine_id"] in seen:
+        if o["dph_total"] > max_price or o["machine_id"] in seen or o.get("host_id") in exclude_hosts:
             continue
         seen.add(o["machine_id"])
         picked.append(o)
@@ -144,3 +149,10 @@ class Ledger:
 
     def bad_machines(self) -> set[int]:
         return {int(key) for key in self.data["bad"]}
+
+    def mark_bad_host(self, host_id: int, reason: str) -> None:
+        self.data.setdefault("bad_hosts", {})[str(host_id)] = reason
+        self._save()
+
+    def bad_hosts(self) -> set[int]:
+        return {int(key) for key in self.data.get("bad_hosts", {})}

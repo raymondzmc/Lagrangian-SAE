@@ -254,7 +254,7 @@ def cmd_launch(args) -> None:
 
 REPORT = (f"cd {WORKDIR} 2> /dev/null || exit 3; grep -E ' (stage|start|done|FAILED|queue finished|preflight finished)' "
           "logs/preflight.log | tail -80; r=$(ls -t runs 2> /dev/null | head -1); "
-          "[ -n \"$r\" ] && echo \"LAST $r $(tail -1 runs/$r/metrics.jsonl 2> /dev/null | cut -c1-600)\"")
+          "[ -n \"$r\" ] && echo \"LAST $r $(tail -1 runs/$r/metrics.jsonl 2> /dev/null | cut -c1-600)\"; true")
 
 
 def cmd_status(args) -> None:

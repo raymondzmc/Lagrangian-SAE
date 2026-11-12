@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Run on a rented machine before any real run there: set-up, the unit tests, every kind of
+# arm for a few steps on the GPU, the token file, then the timing runs. One line per stage
+# with a UTC time; each stage's own output is under logs/.
+#
+#   nohup bash scripts/remote/preflight.sh > /workspace/preflight.log 2>&1 &
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+mkdir -p logs
+python=.venv/bin/python
+tokens=data/tokens/openwebtext-gpt2-s42
+
+echo "$(stamp) stage bootstrap"
+if ! bash scripts/remote/bootstrap.sh > logs/bootstrap.log 2>&1; then
+  echo "$(stamp) FAILED bootstrap: $(tail -1 logs/bootstrap.log)"
+  exit 1
+fi
+echo "$(stamp) $(tail -1 logs/bootstrap.log)"
+
+# The full token file builds in the background while the tests run; the timing runs wait for it.
+echo "$(stamp) stage tokens (background)"
+( $python scripts/build_tokens.py --contexts 303000 --out "$tokens.npy" > logs/tokens.log 2>&1
+  echo "$(stamp) tokens exit $? sha256 $(grep -o '"sha256": "[0-9a-f]*"' "$tokens.json" 2> /dev/null | cut -d'"' -f4)" ) &
+tokens_job=$!
+
+echo "$(stamp) stage unit-tests"
+$python -m pytest -q > logs/unit-tests.log 2>&1 || echo "$(stamp) FAILED unit-tests"
+echo "$(stamp) $(tail -1 logs/unit-tests.log)"
+
+echo "$(stamp) stage smoke-tokens"
+$python scripts/build_tokens.py --contexts 256 --out "$tokens-smoke.npy" > logs/tokens-smoke.log 2>&1 || echo "$(stamp) FAILED smoke-tokens"
+echo "$(stamp) smoke-tokens sha256 $(grep -o '"sha256": "[0-9a-f]*"' "$tokens-smoke.json" 2> /dev/null | cut -d'"' -f4)"
+
+echo "$(stamp) stage cuda-smoke"
+HF_HUB_OFFLINE=0 LSAE_SMOKE_DEVICE=cuda $python -m pytest -m gpt2 -q > logs/cuda-smoke.log 2>&1 || echo "$(stamp) FAILED cuda-smoke"
+echo "$(stamp) $(tail -1 logs/cuda-smoke.log)"
+
+wait "$tokens_job"
+if [ ! -f "$tokens.npy" ]; then
+  echo "$(stamp) FAILED tokens: $(tail -1 logs/tokens.log)"
+  exit 1
+fi
+
+echo "$(stamp) stage timing"
+nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader,nounits -l 5 > logs/gpu.csv 2> /dev/null &
+sampler=$!
+bash scripts/remote/queue.sh configs/timing/*.yaml | tee logs/queue.log
+kill "$sampler" 2> /dev/null
+echo "$(stamp) preflight finished"

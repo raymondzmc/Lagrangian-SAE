@@ -5,6 +5,17 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 export PATH="$HOME/.local/bin:$PATH"
 
+# A rented machine does not always deliver the bandwidth it advertises. Measure it on a
+# file of the dataset before downloading several GB, and stop if it is not worth the rent.
+probe="https://huggingface.co/datasets/apollo-research/Skylion007-openwebtext-tokenizer-gpt2/resolve/f02886b54795e8acabceb637ca119f9ae8f19d3f/data/train-00000-of-00073.parquet"
+speed="$( (command -v curl > /dev/null && curl -sL -o /dev/null --max-time 10 -w '%{speed_download}' "$probe") || true)"
+mbps="$(awk -v s="${speed:-0}" 'BEGIN { printf "%d", s * 8 / 1e6 }')"
+echo "download speed: ${mbps} Mb/s"
+if [ "$mbps" -lt "${LSAE_MIN_MBPS:-100}" ]; then
+  echo "below ${LSAE_MIN_MBPS:-100} Mb/s: rent another machine" >&2
+  exit 3
+fi
+
 missing=""
 for tool in git curl; do command -v "$tool" > /dev/null || missing="$missing $tool"; done
 if [ -n "$missing" ]; then

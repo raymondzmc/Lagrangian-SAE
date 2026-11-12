@@ -112,3 +112,4 @@ def test_the_reading_rule_is_applied_to_the_range_of_gains():
     assert t2_outcome([0.01, 0.03, 0.049]).startswith("supporting section")
     assert t2_outcome([0.05, 0.08]).startswith("worth one trained confirmation")
     assert t2_outcome([0.02, 0.09]).startswith("mixed")
+    assert t2_outcome([0.01, 0.06]).startswith("mixed")  # one value over 5% is enough, whatever the mean

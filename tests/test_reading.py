@@ -1,0 +1,131 @@
+"""The rules T1 is read by (experiments.md), and the configs derived from finished runs."""
+
+import json
+
+import pytest
+
+from lsae.config import RunConfig
+from lsae.experiments import derive
+from lsae.experiments.reading import compare, interpolate_at_target, on_target, summarise
+
+
+# ------------------------------------------------------------------ reading rules
+
+
+def test_on_target_means_within_three_percent_of_k():
+    assert on_target(16.4, 16) and on_target(15.6, 16)
+    assert not on_target(16.6, 16) and not on_target(15.4, 16)
+
+
+def test_a_beats_x_needs_every_seed_and_a_mean_margin_of_half_a_point():
+    a = {42: 0.900, 0: 0.898, 1: 0.902}
+    assert compare(a, {42: 0.890, 0: 0.891, 1: 0.893}) == "A beats X"
+    assert compare(a, {42: 0.898, 0: 0.896, 1: 0.899}) == "X matches A"       # all positive, mean 0.0023
+    assert compare(a, {42: 0.910, 0: 0.908, 1: 0.912}) == "X beats A"
+
+
+def test_two_seeds_of_three_is_not_established():
+    a = {42: 0.900, 0: 0.900, 1: 0.900}
+    verdict = compare(a, {42: 0.880, 0: 0.885, 1: 0.910})  # A ahead in two seeds, behind in one
+    assert verdict.startswith("not established")
+    assert compare(a, {42: 0.899, 0: 0.901, 1: 0.899}) == "X matches A"       # mixed signs, tiny differences
+
+
+def test_for_a_loss_lower_is_better():
+    a = {42: 0.10, 0: 0.11, 1: 0.10}
+    assert compare(a, {42: 0.12, 0: 0.13, 1: 0.12}, higher_is_better=False, margin=0.005) == "A beats X"
+
+
+def test_comparison_needs_the_same_seeds_on_both_sides():
+    with pytest.raises(ValueError, match="seeds"):
+        compare({42: 0.9, 0: 0.9}, {42: 0.9, 1: 0.9})
+
+
+def test_swept_arms_are_interpolated_in_log_l0_between_the_runs_either_side():
+    points = [(8.0, 0.80), (32.0, 0.90), (64.0, 0.93)]
+    assert interpolate_at_target(points, 16.0) == pytest.approx(0.85)   # halfway in log2 between 8 and 32
+    assert interpolate_at_target(points, 32.0) == pytest.approx(0.90)
+    assert interpolate_at_target(points, 128.0) is None                 # not bracketed
+
+
+def _final(arm, k, seed, l0, ev, ce_delta, coef=None, cap=0.0, zero=0.0):
+    objective = {} if coef is None else {"l0": {"target": float(k), "final": coef, "mean_last_10pct": coef,
+                                                "frac_at_cap": cap, "frac_at_zero": zero, "steps": 100}}
+    return {"run": f"t1-{arm}-k{k}-s{seed}", "test": "t1", "arm": arm, "seed": seed, "objective": objective,
+            "eval": {"l0": l0, "explained_variance": ev, "ce_delta": ce_delta, "ce_recovered": 0.9,
+                     "dead_frac": 0.01, "dense_frac": 0.0}}
+
+
+def test_summary_rows_are_per_arm_and_budget_with_mean_and_spread():
+    finals = [_final("A", 16, s, l0, ev, 0.1, coef=0.7) for s, l0, ev in ((42, 16.1, 0.90), (0, 16.2, 0.91), (1, 15.9, 0.89))]
+    finals += [_final("TopK", 16, 42, 16.0, 0.86, 0.2)]
+    rows = {(r["arm"], r["k"]): r for r in summarise(finals)}
+    a = rows[("A", 16)]
+    assert a["seeds"] == 3 and a["on_target"] == 3
+    assert a["ev_mean"] == pytest.approx(0.90) and a["ev_sd"] == pytest.approx(0.01)
+    assert a["coef_final_mean"] == pytest.approx(0.7)
+    assert rows[("TopK", 16)]["seeds"] == 1 and rows[("TopK", 16)]["coef_final_mean"] is None
+
+
+# ------------------------------------------------------- configs from finished runs
+
+
+def _write_run(root, final, rows=()):
+    run_dir = root / final["run"]
+    run_dir.mkdir(parents=True)
+    (run_dir / "final.json").write_text(json.dumps(final))
+    (run_dir / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def test_arm_b_holds_the_hinge_at_arm_as_late_multiplier(tmp_path):
+    _write_run(tmp_path, _final("A", 16, 42, 16.1, 0.9, 0.1, coef=0.73))
+    configs, notes = derive.from_runs(tmp_path)
+    b = RunConfig.model_validate(next(c for c in configs if c["run"]["name"] == "t1-B-k16-s42"))
+    assert b.objective.terms[0].controller.value == pytest.approx(0.73)
+    assert not any("B" in n and "cap" in n for n in notes)
+
+
+def test_arm_d_starts_from_bs_coefficient_over_k_with_one_value_either_side(tmp_path):
+    _write_run(tmp_path, _final("A", 16, 42, 16.1, 0.9, 0.1, coef=0.8))
+    configs, _ = derive.from_runs(tmp_path)
+    values = {c["run"]["arm"]: c["objective"]["terms"][0]["controller"]["value"]
+              for c in configs if c["run"]["arm"].startswith("D-")}
+    assert values == pytest.approx({"D-lo": 0.025, "D-mid": 0.05, "D-hi": 0.1})
+
+
+def test_a_multiplier_at_its_cap_or_at_zero_is_reported_as_a_finding(tmp_path):
+    _write_run(tmp_path, _final("A", 16, 42, 16.1, 0.9, 0.1, coef=5.0, cap=0.8))
+    _write_run(tmp_path, _final("A", 64, 42, 60.0, 0.9, 0.1, coef=0.0, zero=0.9))
+    _, notes = derive.from_runs(tmp_path)
+    assert any("k16-s42" in n and "cap" in n for n in notes)
+    assert any("k64-s42" in n and "zero" in n for n in notes)
+
+
+def test_nothing_is_derived_for_an_arm_a_run_that_has_not_finished(tmp_path):
+    configs, notes = derive.from_runs(tmp_path)
+    assert configs == [] and notes == []
+
+
+def test_the_pi_gain_is_the_pilot_that_meets_the_budget_with_least_oscillation(tmp_path):
+    def pilot(arm, l0_values):
+        rows = [{"step": i, "l0": v} for i, v in enumerate(l0_values)]
+        _write_run(tmp_path, _final(arm, 16, 42, l0_values[-1], 0.9, 0.1, coef=0.5), rows)
+
+    pilot("E-pilot-kp1", [16, 20, 12, 20, 12, 20, 12, 20, 12])     # on budget on average, oscillating
+    pilot("E-pilot-kp10", [16, 16.1, 15.9, 16.1, 15.9, 16.1, 15.9, 16.1, 15.9])
+    pilot("E-pilot-kp100", [16, 18, 18, 18, 18, 18, 18, 18, 18])   # steady but 12% over
+    configs, notes = derive.from_runs(tmp_path)
+    e = [c for c in configs if c["run"]["arm"] == "E" and "k16" in c["run"]["name"]]
+    assert {c["run"]["seed"] for c in e} == {42, 0, 1}
+    assert all(c["objective"]["terms"][0]["controller"]["proportional_gain"] == pytest.approx(10 * 0.16) for c in e)
+    assert any("E" in n and "kp10" in n for n in notes)
+
+
+def test_a_swept_family_enters_comparisons_by_interpolation_at_k():
+    from lsae.experiments.reading import family_value
+
+    members = [_final("C-x0.5", 16, 42, 8.0, 0.80, 0.3), _final("C-x1", 16, 42, 32.0, 0.90, 0.1)]
+    value, how = family_value(members, 16, "explained_variance")
+    assert value == pytest.approx(0.85) and how == "interpolated"
+    value, how = family_value(members[:1], 16, "explained_variance")
+    assert value == 0.80 and how.startswith("closest run")

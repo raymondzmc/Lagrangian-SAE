@@ -180,3 +180,24 @@ def test_fetch_with_checkpoints_does_not_ask_again_for_a_checkpoint_already_here
     assert (laptop / "runs" / "t1-A-k16-s42" / "checkpoint.pt").read_text() == "already here"
     asked = (tmp_path / "asked").read_text()
     assert "--exclude=runs/t1-A-k16-s42/checkpoint.pt" in asked and "t1-A-k64-s42/checkpoint.pt" not in asked
+
+
+# ------------------------------------------------- T5's floor arms
+
+
+def test_derive_t5_writes_the_floor_arms_once_every_per_layer_run_has_finished(tmp_path):
+    runs, configs = tmp_path / "runs", tmp_path / "configs"
+
+    def plt(seed):
+        (runs / f"t5-plt-s{seed}").mkdir(parents=True)
+        (runs / f"t5-plt-s{seed}" / "final.json").write_text(json.dumps({"eval": {"l0_per_layer": [1.0, 0.25]}}))
+
+    for seed in range(9):
+        plt(seed)
+    out = script("derive_t5.py", "--runs", str(runs), "--out", str(configs))
+    assert "nothing written" in out and not list(configs.glob("*.yaml"))
+    plt(9)
+    out = script("derive_t5.py", "--runs", str(runs), "--out", str(configs))
+    written = sorted(p.name for p in configs.glob("*.yaml"))
+    assert len(written) == 20 and "t5-clt-floor-s0.yaml" in written and "t5-clt-budget-floors-s9.yaml" in written
+    assert "floors: 1.0000, 0.2500" in out

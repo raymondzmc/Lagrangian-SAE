@@ -59,9 +59,15 @@ Recorded here because the plan's files are not tracked in this repository.
     its late value over k) all ended under the target, and the plan asks for values that
     bracket it. A fourth, `D-xlo`, is read off the line through the two finished runs
     nearest the target and aimed 10% past it (`derive.bracketing`), three seeds.
-  - T1, arm C at three lower coefficients (0.25, 0.125 and 0.0625 of the base), one seed:
-    its explained variance was still rising as the coefficient fell, with L0 on target at
-    all three of the plan's coefficients. The plan's arm C stays its three coefficients.
+  - T1, arm C at seven lower coefficients (from 1/4 down to 1/2,048 of the base), one seed.
+    Its explained variance was still rising as the coefficient fell, with L0 on target at
+    all three of the plan's coefficients, and the reason is the base value: SAELens's
+    default of 1 belongs with a reconstruction term hundreds to thousands of times larger
+    than this arm's (summed squared error on activations not scaled to unit mean squared
+    norm), and the Gemma Scope 2 paper states no coefficient. So arm C as first run
+    over-weights its penalty, and "A beats C" on those runs says nothing about the recipe.
+    The plan's arm C stays in the tables; the tuned baseline is the best extension run
+    that is on target, and it gets the other two seeds once it is known.
   - T1 runs made after the frozen commit: five kinds of arm were run for 8 steps at the
     frozen commit and at the current one, and every logged number is identical.
   - T3, two controls added to the plan's after the learned mask's results were seen: the two

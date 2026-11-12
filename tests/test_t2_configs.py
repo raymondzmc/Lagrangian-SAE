@@ -48,5 +48,6 @@ def test_points_come_from_the_t2_runs_and_t1s_layer_8_runs_of_the_same_seed(tmp_
     write(tmp_path, "t1-A-k16-s42", 15.8, 0.72)
     write(tmp_path, "t1-C-x1-k16-s42", 16.3, 0.69)      # not a method T2 runs
     points = t2.points(tmp_path)
+    assert all("ce_delta" in p for p in points)             # the spliced-loss increase rides along when a run has it
     assert sorted((p["method"], p["layer"], p["l0"], p["explained_variance"]) for p in points) == [
         ("A", 8, 15.8, 0.72), ("TopK", 2, 16.0, 0.95), ("TopK", 8, 16.0, 0.70), ("TopK", 8, 32.0, 0.80)]

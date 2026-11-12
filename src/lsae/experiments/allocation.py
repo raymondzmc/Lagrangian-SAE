@@ -75,20 +75,28 @@ def allocate(c, beta, K: float) -> Allocation:
     return Allocation(k=k, price=price, optimal=optimal, equal=equal, gain=1.0 - optimal / equal)
 
 
-def t2_report(points: list[dict], per_layer_budgets: list[float]) -> dict:
+def t2_report(points: list[dict], per_layer_budgets: list[float], error: str = "fvu") -> dict:
     """Fits and allocations for every method in ``points``.
 
     Each point is ``{"method", "layer", "l0", "explained_variance"}`` with the realised
     L0. The total budget for a per-layer budget b is b times the number of layers.
     A row is marked extrapolated when some layer is given a k outside the range of L0
     that layer was measured at.
+
+    ``error`` is what is summed over layers: ``"fvu"``, the unexplained variance, or
+    ``"ce_delta"``, the increase in the model's loss with that layer's reconstruction
+    spliced in (each point then also has ``"ce_delta"``), which weighs a layer by what
+    its error costs the model.
     """
+    if error not in ("fvu", "ce_delta"):
+        raise ValueError(f"unknown error measure {error!r}")
     fits, rows = [], []
     for method in sorted({p["method"] for p in points}):
         by_layer: dict = {}
         for p in points:
             if p["method"] == method:
-                by_layer.setdefault(p["layer"], []).append((p["l0"], 1.0 - p["explained_variance"]))
+                value = 1.0 - p["explained_variance"] if error == "fvu" else p["ce_delta"]
+                by_layer.setdefault(p["layer"], []).append((p["l0"], value))
         layers = sorted(by_layer)
         layer_fits = {}
         for layer in layers:

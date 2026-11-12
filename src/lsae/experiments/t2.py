@@ -44,5 +44,6 @@ def points(runs_dir: str | Path) -> list[dict]:
         final = json.loads(path.read_text())
         match = own or shared
         rows.append({"method": match["method"], "layer": int(match["layer"]) if own else T1_LAYER,
-                     "l0": final["eval"]["l0"], "explained_variance": final["eval"]["explained_variance"]})
+                     "l0": final["eval"]["l0"], "explained_variance": final["eval"]["explained_variance"],
+                     "ce_delta": final["eval"].get("ce_delta")})
     return rows

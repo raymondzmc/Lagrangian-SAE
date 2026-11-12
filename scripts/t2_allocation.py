@@ -23,6 +23,8 @@ def main() -> None:
     parser.add_argument("points", type=Path, nargs="?")
     parser.add_argument("--runs", type=Path)
     parser.add_argument("--per-layer-budgets", type=float, nargs="+", default=[16, 64, 256])
+    parser.add_argument("--error", choices=["fvu", "ce_delta"], default="fvu",
+                        help="what is summed over layers: unexplained variance, or the spliced-loss increase (needs --runs)")
     args = parser.parse_args()
     if (args.points is None) == (args.runs is None):
         parser.error("give either a points file or --runs")
@@ -42,7 +44,7 @@ def main() -> None:
     points = [p for p in points if p["method"] in complete]
     if not points:
         raise SystemExit("no method has a curve at every layer yet")
-    report = t2_report(points, args.per_layer_budgets)
+    report = t2_report(points, args.per_layer_budgets, error=args.error)
 
     print("| Method | Layer | Points | c | beta | R2 |\n|---|---|---|---|---|---|")
     for f in report["fits"]:

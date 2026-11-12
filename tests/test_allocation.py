@@ -113,3 +113,20 @@ def test_the_reading_rule_is_applied_to_the_range_of_gains():
     assert t2_outcome([0.05, 0.08]).startswith("worth one trained confirmation")
     assert t2_outcome([0.02, 0.09]).startswith("mixed")
     assert t2_outcome([0.01, 0.06]).startswith("mixed")  # one value over 5% is enough, whatever the mean
+
+
+def test_the_report_can_weigh_layers_by_what_their_error_costs_the_model():
+    """With ``error="ce_delta"`` each layer's curve is its spliced-loss increase, not its unexplained variance."""
+    from lsae.experiments.allocation import t2_report
+
+    points = []
+    for layer, (c_fvu, c_loss) in enumerate([(1.0, 0.1), (1.0, 0.9)]):       # equal reconstruction error, unequal cost
+        for k in (8.0, 16.0, 32.0, 64.0):
+            points.append({"method": "TopK", "layer": layer, "l0": k, "explained_variance": 1 - c_fvu * k ** -0.5,
+                           "ce_delta": c_loss * k ** -0.5})
+    by_error = t2_report(points, per_layer_budgets=[16])["rows"][0]
+    by_loss = t2_report(points, per_layer_budgets=[16], error="ce_delta")["rows"][0]
+    assert by_error["gain"] == pytest.approx(0.0, abs=1e-9) and by_error["k"][0] == pytest.approx(16.0)
+    k_ref, gain_ref = reference_allocate([0.1, 0.9], 32.0, 0.5)
+    assert by_loss["gain"] == pytest.approx(gain_ref, rel=1e-6) and gain_ref > 0.05
+    assert [by_loss["k"][0], by_loss["k"][1]] == pytest.approx(k_ref, rel=1e-6) and by_loss["k"][1] > by_loss["k"][0]

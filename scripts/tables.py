@@ -116,8 +116,9 @@ def t3_tables(finals: list[dict], runs: Path) -> None:
     if complete:
         print(f"\nOutcome: {t3.outcome(complete)}")
         missing = [name for name in t3.CONTROLS if any(name not in arms for arms in complete.values())]
-        if missing or len(complete) < len(t3.BUDGETS):
-            print(f"(interim: {len(complete)} of {len(t3.BUDGETS)} budgets; controls not yet in: {', '.join(missing) or 'none'})")
+        budgets = t3.SETTINGS[finals[0]["test"]].budgets
+        if missing or len(complete) < len(budgets):
+            print(f"(interim: {len(complete)} of {len(budgets)} budgets; controls not yet in: {', '.join(missing) or 'none'})")
         if any(name in arms for arms in complete.values() for name in t3.EXTRA_CONTROLS):
             print(f"With the two controls added to the plan's: {t3.outcome(complete, controls=t3.CONTROLS + t3.EXTRA_CONTROLS)}")
 
@@ -192,7 +193,7 @@ def t5_tables(finals: list[dict], runs: Path) -> None:
                   f"{sum(x['fires_only_on_true_cases'] for x in latents)} of {len(latents)} | {multipliers} | {t5.classify(e)} |")
 
 
-TABLES = {"t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t4": t4_tables, "t5": t5_tables}
+TABLES = {"t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
 def main() -> None:

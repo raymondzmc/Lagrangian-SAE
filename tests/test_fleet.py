@@ -156,3 +156,20 @@ def test_the_ledger_remembers_bad_hosts_and_reads_a_ledger_written_before_it_did
     assert book.bad_hosts() == set() and book.bad_machines() == {12}
     book.mark_bad_host(115630, "four machines under 100 Mb/s")
     assert fleet.Ledger(path).bad_hosts() == {115630}
+
+
+def test_each_token_file_is_checked_against_its_own_pinned_hash(tmp_path):
+    def write(name, token_file, sha):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "final.json").write_text(json.dumps({
+            "run": name, "data": {"token_file": token_file, "token_sha256": sha},
+            "environment": {"git_commit": "abc1234" + "0" * 33, "git_dirty": False}}))
+
+    pinned = {"a.npy": "a" * 64, "b.npy": "b" * 64}
+    write("first", "data/tokens/a.npy", "a" * 64)
+    write("second", "data/tokens/b.npy", "b" * 64)
+    write("swapped", "data/tokens/b.npy", "a" * 64)
+    write("unknown", "data/tokens/c.npy", "c" * 64)
+    problems = fleet.unverified(tmp_path, ["first", "second", "swapped", "unknown"], commit="abc1234" + "0" * 33, pinned=pinned)
+    assert set(problems) == {"swapped", "unknown"}
+    assert "another token file" in problems["swapped"] and "not pinned" in problems["unknown"]

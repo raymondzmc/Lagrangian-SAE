@@ -62,6 +62,18 @@ fi
 
 configs=("$@")
 if [ "${#configs[@]}" -eq 0 ]; then configs=(configs/timing/*.yaml); fi
+
+# A model with its own tokenizer reads the same text, tokenised again from the file above.
+qwen=data/tokens/openwebtext-qwen2.5-c256-s42
+if grep -qs "$(basename "$qwen").npy" "${configs[@]}" && [ ! -f "$qwen.npy" ]; then
+  echo "$(stamp) stage qwen-tokens"
+  if ! $python scripts/build_tokens.py --from-file "$tokens.npy" --tokenizer qwen2.5 --context-length 256 \
+      --contexts 43000 --out "$qwen.npy" > logs/tokens-qwen.log 2>&1; then
+    echo "$(stamp) FAILED qwen-tokens: $(tail -1 logs/tokens-qwen.log)"
+    exit 1
+  fi
+  echo "$(stamp) qwen-tokens sha256 $(grep -o '"sha256": "[0-9a-f]*"' "$qwen.json" | cut -d'"' -f4)"
+fi
 echo "$(stamp) stage runs (${#configs[@]})"
 nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader,nounits -l 30 > logs/gpu.csv 2> /dev/null &
 sampler=$!

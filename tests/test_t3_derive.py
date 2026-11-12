@@ -81,3 +81,34 @@ def test_the_uniform_baseline_is_added_at_the_learned_masks_sparsity_when_its_ne
     extra = [RunConfig.model_validate(c) for c in configs if c["run"]["arm"] == "topk-uniform"]
     assert [sum(c.trainable.mask.k) for c in extra] == [2052]                       # the next multiple of 12 above
     assert any("2046" in n and "bracket" in n for n in notes)
+
+
+# ------------------------------------------------------------------ the second model
+
+
+def test_the_second_models_configs_are_derived_from_its_own_runs(tmp_path):
+    q = t3.QWEN
+    budget = q.budgets[1]
+    for eta, lr in t3.PILOTS:
+        name = f"t3q-M-pilot-eta{eta:g}-lr{lr:g}-K{budget}-s42"
+        (tmp_path / name).mkdir()
+        level = budget if (eta, lr) == (0.1, 0.03) else budget * 1.5
+        (tmp_path / name / "metrics.jsonl").write_text("".join(json.dumps({"active": level}) + "\n" for _ in range(10)))
+        (tmp_path / name / "final.json").write_text(json.dumps({"eval": {"kl": 0.2}}))
+    assert t3_derive.choose_pilot(tmp_path) == (None, [])                      # GPT-2's pilots are not there
+    chosen, notes = t3_derive.choose_pilot(tmp_path, q)
+    assert chosen == {"step_size": 0.1, "proportional_gain": 1.0, "lr": 0.03} and "eta0.1-lr0.03" in notes[0]
+    duals = t3_derive.dual_configs(tmp_path, q)
+    assert [c["run"]["name"] for c in duals][:2] == ["t3q-M-dual-K2328-s42", "t3q-M-dual-K2328-s0"] and len(duals) == 9
+    assert RunConfig.model_validate(duals[0]).model.name == "Qwen/Qwen2.5-0.5B"
+
+    name = "t3q-M-dual-K2328-s42"
+    (tmp_path / name).mkdir()
+    per_layer = [2328 / 24] * 24
+    (tmp_path / name / "final.json").write_text(json.dumps({
+        "objective": {"active": {"mean_last_10pct": 0.5}}, "eval": {"active": 2328.0, "active_per_layer": per_layer}}))
+    configs, _ = t3_derive.from_dual(tmp_path, q)
+    assert sorted(c["run"]["name"] for c in configs) == [
+        "t3q-M-fixed-x0.5-K2328-s42", "t3q-M-fixed-x1-K2328-s42", "t3q-M-fixed-x2-K2328-s42", "t3q-topk-realloc-K2328-s42"]
+    realloc = RunConfig.model_validate(next(c for c in configs if "realloc" in c["run"]["name"]))
+    assert realloc.trainable.mask.k == [97] * 24

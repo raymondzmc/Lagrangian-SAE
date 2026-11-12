@@ -30,12 +30,12 @@ def _final(runs: Path, name: str) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
-def choose_pilot(runs_dir: str | Path) -> tuple[dict | None, list[str]]:
+def choose_pilot(runs_dir: str | Path, setting: t3.Setting = t3.GPT2) -> tuple[dict | None, list[str]]:
     runs = Path(runs_dir)
-    budget, seed = t3.BUDGETS[1], t3.SEEDS[0]
+    budget, seed = setting.budgets[1], t3.SEEDS[0]
     quality = {}
     for eta, lr in t3.PILOTS:
-        name = f"t3-M-pilot-eta{eta:g}-lr{lr:g}-K{budget}-s{seed}"
+        name = f"{setting.test}-M-pilot-eta{eta:g}-lr{lr:g}-K{budget}-s{seed}"
         final = _final(runs, name)
         if final is None:
             return None, []
@@ -52,40 +52,41 @@ def choose_pilot(runs_dir: str | Path) -> tuple[dict | None, list[str]]:
         why = "no pilot was within 2% of the budget; this one came closest"
     table = "; ".join(f"eta{e:g}-lr{l:g}: off by {q[0]:.1%}, oscillation {q[1]:.1%}, KL {q[2]:.3f}"
                       for (e, l), q in quality.items())
-    note = f"T3 learned mask: chose eta{eta:g}-lr{lr:g} ({why}). Pilots: {table}"
+    note = f"{setting.test} learned mask: chose eta{eta:g}-lr{lr:g} ({why}). Pilots: {table}"
     return {"step_size": eta, "proportional_gain": 10 * eta, "lr": lr}, [note]
 
 
-def dual_configs(runs_dir: str | Path) -> list[dict]:
-    chosen, _ = choose_pilot(runs_dir)
+def dual_configs(runs_dir: str | Path, setting: t3.Setting = t3.GPT2) -> list[dict]:
+    chosen, _ = choose_pilot(runs_dir, setting)
     if chosen is None:
         return []
-    return [t3.config("M-dual", budget, seed, **chosen) for budget in t3.BUDGETS for seed in t3.SEEDS]
+    return [t3.config("M-dual", budget, seed, setting=setting, **chosen) for budget in setting.budgets for seed in t3.SEEDS]
 
 
-def from_dual(runs_dir: str | Path) -> tuple[list[dict], list[str]]:
+def from_dual(runs_dir: str | Path, setting: t3.Setting = t3.GPT2) -> tuple[list[dict], list[str]]:
     runs = Path(runs_dir)
-    chosen, notes = choose_pilot(runs)
+    chosen, notes = choose_pilot(runs, setting)
     if chosen is None:
         return [], []
     configs = []
-    for budget in t3.BUDGETS:
-        low, high = t3.neighbours(budget)
+    for budget in setting.budgets:
+        low, high = t3.neighbours(budget, setting)
         for seed in t3.SEEDS:
-            final = _final(runs, f"t3-M-dual-K{budget}-s{seed}")
+            final = _final(runs, f"{setting.test}-M-dual-K{budget}-s{seed}")
             if final is None:
                 continue
             multiplier = final["objective"]["active"]["mean_last_10pct"]
             for arm, factor in FIXED_FACTORS.items():
-                configs.append(t3.config(arm, budget, seed, coefficient=factor * multiplier / budget, lr=chosen["lr"]))
+                configs.append(t3.config(arm, budget, seed, coefficient=factor * multiplier / budget, lr=chosen["lr"],
+                                         setting=setting))
             per_layer = final["eval"]["active_per_layer"]
             realised = final["eval"]["active"]
-            configs.append(t3.config("topk-realloc", budget, seed,
+            configs.append(t3.config("topk-realloc", budget, seed, setting=setting,
                                      per_layer=t3.round_allocation(per_layer, total=round(realised))))
             if not low <= realised <= high:
-                step = t3.N_LAYERS
+                step = setting.n_layers
                 size = math.ceil(realised / step) * step if realised > high else math.floor(realised / step) * step
-                configs.append(t3.config("topk-uniform", size, seed))
+                configs.append(t3.config("topk-uniform", size, seed, setting=setting))
                 notes.append(f"M-dual K{budget}-s{seed} ended at {realised:.0f} active neurons, outside the uniform "
                              f"baseline's {low} to {high}; a uniform run at {size} is added so that it is bracketed")
     return configs, notes

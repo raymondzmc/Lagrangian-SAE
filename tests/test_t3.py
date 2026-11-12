@@ -214,3 +214,47 @@ def test_the_outcome_can_be_read_with_the_added_controls_beside_the_plans():
 def test_the_added_controls_are_in_the_table_the_outcome_reads():
     runs = some_runs() + [finished("topk-contrib", 100, seed, 100, 1.5) for seed in (42, 0, 1)]
     assert t3.read(runs)["table"][100]["topk-contrib"] == pytest.approx([0.25, 0.25, 0.25])
+
+
+# ------------------------------------------------------------------ the same test on a model with gated MLPs
+
+
+def test_the_second_model_has_the_same_arms_at_the_same_shares_of_its_neurons():
+    from test_t1_configs import differing
+
+    q = t3.QWEN
+    assert (q.model, q.n_layers, q.n_neurons) == ("Qwen/Qwen2.5-0.5B", 24, 4864)
+    assert [k / (24 * 4864) for k in q.budgets] == pytest.approx([0.02, 0.05, 0.10], abs=0.001)
+    assert all(k % 24 == 0 for k in q.budgets)
+    uniform = RunConfig.model_validate(t3.config("topk-uniform", q.budgets[1], 42, setting=q))
+    assert (uniform.run.name, uniform.run.test) == ("t3q-topk-uniform-K5832-s42", "t3q")
+    assert uniform.model.name == "Qwen/Qwen2.5-0.5B" and uniform.trainable.mask.k == [243] * 24
+    assert uniform.data.token_file.endswith("openwebtext-qwen2.5-c256-s42.npy") and uniform.data.token_sha256 == q.token_sha256
+    # an arm differs between the two models only in what the model dictates
+    gpt, qwen = t3.config("M-pct", 1848, 42), t3.config("M-pct", 5832, 42, setting=q)
+    assert differing(gpt, qwen) == {"run.name", "run.test", "model.name", "data.token_file", "data.token_sha256",
+                                    "data.train.1", "data.val.0", "data.val.1", "data.test.0", "data.test.1",
+                                    "trainable.mask.initial_active", "eval.contexts"}
+    assert differing(t3.config("M-pct", 1848, 42), t3.config("M-pct", 1848, 42, setting=t3.GPT2)) == set()
+    names = [c["run"]["name"] for c in t3.static_configs(q)]
+    assert len(names) == len(set(names)) == 48 and all(n.startswith("t3q-") for n in names)
+    assert len(t3.extra_configs(q)) == 18 and len(t3.pilot_configs(q)) == len(t3.PILOTS)
+    for c in t3.static_configs(q) + t3.extra_configs(q) + t3.pilot_configs(q):
+        RunConfig.model_validate(c)
+
+
+def test_the_second_model_trains_on_as_many_tokens_per_step_as_its_vocabulary_allows():
+    q = t3.QWEN
+    dual = RunConfig.model_validate(t3.config("M-dual", q.budgets[0], 0, step_size=0.1, proportional_gain=1.0, lr=0.1, setting=q))
+    assert dual.data.batch_contexts == 8 and dual.n_steps == 5000        # 8 contexts of 256 tokens: 10.2M tokens in all
+    assert dual.data.train == (0, 40000) and dual.data.val == (40000, 41000) and dual.data.test == (41000, 43000)
+    assert dual.eval.contexts == 800                                     # as many scored tokens as on GPT-2
+    pilot = RunConfig.model_validate(t3.pilot_configs(q)[0])
+    assert pilot.n_steps == 1200 and pilot.eval.split == "val" and pilot.run.name.startswith("t3q-M-pilot-")
+
+
+def test_runs_of_the_second_model_are_read_like_the_first():
+    runs = [dict(r, run=r["run"].replace("t3-", "t3q-", 1), test="t3q") for r in some_runs()]
+    report = t3.read(runs)
+    assert report["table"][100]["M-dual"] == pytest.approx([0.5, 0.4, 1 - 1.0 / (200 / 95)])
+    assert len(report["fixed"]) == 1

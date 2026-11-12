@@ -3,6 +3,14 @@
 GPT-2 small: 12 layers of 3,072 MLP neurons. A budget K is the mean number of neurons
 kept per token over all layers.
 
+The plan repeats the test on a model with gated MLPs if GPT-2 is promising. That model is
+Qwen2.5-0.5B (24 layers of 4,864 gated neurons; setting ``QWEN``, runs named ``t3q-...``):
+the plan names Gemma, whose weights need a Hugging Face login, and no login is put on a
+rented machine. The same arms at the same shares of its neurons; contexts of 256 tokens,
+8 per step, because its vocabulary of 151,936 makes the next-token distribution of a longer
+batch too large for the GPU; 5,000 steps (10.2M tokens). One threshold per neuron for both
+signs of its activation.
+
 Arms (all at the same budget, each with three data-order seeds):
 
 - ``M-dual``: learned thresholds under one uncapped multiplier on the total.
@@ -50,13 +58,50 @@ was looked at): the sweep's KL is interpolated at the multiplier's realised spar
 import math
 import re
 import statistics
+from dataclasses import dataclass
 
 from lsae.experiments import t1
 
-N_LAYERS, N_NEURONS = 12, 3072
-BUDGETS = (732, 1848, 3684)  # 61, 154 and 307 neurons per layer: about 2%, 5% and 10% of all
+# sha256 of the Qwen token file as scripts/build_tokens.py --from-file writes it (43,000 contexts of 256 tokens)
+QWEN_TOKEN_SHA256 = None
+
+
+@dataclass(frozen=True)
+class Setting:
+    """What changes with the model: its size, its token file, and how much text a step and an evaluation hold."""
+
+    test: str  # run names start with it
+    model: str
+    n_layers: int
+    n_neurons: int
+    budgets: tuple[int, ...]  # about 2%, 5% and 10% of all neurons, each a multiple of the number of layers
+    token_file: str
+    token_sha256: str | None
+    train: tuple[int, int]
+    val: tuple[int, int]
+    test_rows: tuple[int, int]
+    train_contexts: int
+    pilot_contexts: int
+    eval_contexts: int
+    pilot_eval_contexts: int
+
+
+GPT2 = Setting(test="t3", model="gpt2", n_layers=12, n_neurons=3072, budgets=(732, 1848, 3684),
+               token_file="data/tokens/openwebtext-gpt2-s42.npy", token_sha256=t1.TOKEN_SHA256,
+               train=(0, 300000), val=(300000, 301000), test_rows=(301000, 303000),
+               train_contexts=20000,  # 2,500 steps of 8 contexts, 20.5M tokens
+               pilot_contexts=4800, eval_contexts=200, pilot_eval_contexts=48)
+QWEN = Setting(test="t3q", model="Qwen/Qwen2.5-0.5B", n_layers=24, n_neurons=4864, budgets=(2328, 5832, 11664),
+               token_file="data/tokens/openwebtext-qwen2.5-c256-s42.npy", token_sha256=QWEN_TOKEN_SHA256,
+               train=(0, 40000), val=(40000, 41000), test_rows=(41000, 43000),
+               train_contexts=40000,  # 5,000 steps of 8 contexts of 256 tokens, 10.2M tokens
+               pilot_contexts=9600, eval_contexts=800, pilot_eval_contexts=192)
+SETTINGS = {setting.test: setting for setting in (GPT2, QWEN)}
+
+N_LAYERS, N_NEURONS = GPT2.n_layers, GPT2.n_neurons
+BUDGETS = GPT2.budgets  # 61, 154 and 307 neurons per layer: about 2%, 5% and 10% of all
 SEEDS = (42, 0, 1)
-TRAIN_CONTEXTS = 20000  # 2,500 steps of 8 contexts, 20.5M tokens
+TRAIN_CONTEXTS = GPT2.train_contexts
 BANDWIDTH = 0.2  # in units of a neuron's mean absolute activation
 NEIGHBOUR_STEP = 0.06  # the uniform baseline is also run this far below and above each budget
 UNTRAINED = ("M-pct", "topk-uniform", "topk-pooled")
@@ -65,21 +110,21 @@ EXTRA_CONTROLS = ("topk-contrib", "topk-pooled-contrib")  # added to the plan's;
 # (multiplier step, learning rate). The first four were run first; 0.03 beat 0.003 by so much
 # (KL 0.50 against 1.07 at the same sparsity after 600 steps) that 0.1 was added before choosing.
 PILOTS = tuple((eta, lr) for lr in (0.003, 0.03) for eta in (0.01, 0.1)) + ((0.1, 0.1), (0.3, 0.1))
-PILOT_CONTEXTS = 4800  # 600 steps
+PILOT_CONTEXTS = GPT2.pilot_contexts  # 600 steps
 
 
-def _base(arm: str, budget: int, seed: int) -> dict:
+def _base(arm: str, budget: int, seed: int, setting: Setting) -> dict:
     return {
-        "run": {"name": f"t3-{arm}-K{budget}-s{seed}", "test": "t3", "arm": arm, "seed": seed,
+        "run": {"name": f"{setting.test}-{arm}-K{budget}-s{seed}", "test": setting.test, "arm": arm, "seed": seed,
                 "out_dir": "runs", "device": "cuda"},
-        "model": {"name": "gpt2"},
+        "model": {"name": setting.model},
         "site": None,
         "data": {
-            "token_file": "data/tokens/openwebtext-gpt2-s42.npy",
-            "token_sha256": t1.TOKEN_SHA256,
-            "train": [0, 300000],
-            "val": [300000, 301000],
-            "test": [301000, 303000],
+            "token_file": setting.token_file,
+            "token_sha256": setting.token_sha256,
+            "train": list(setting.train),
+            "val": list(setting.val),
+            "test": list(setting.test_rows),
             "batch_contexts": 8,
             "drop_first_position": True,
             "order_seed": seed,
@@ -90,7 +135,7 @@ def _base(arm: str, budget: int, seed: int) -> dict:
         "optim": {"lr": 0.01, "betas": [0.9, 0.999], "eps": 1e-8, "schedule": "cosine", "warmup_steps": 100,
                   "min_lr_factor": 0.1, "max_grad_norm": None, "train_contexts": 0},
         "log": {"every_steps": 20, "checkpoint_every_steps": None},
-        "eval": {"split": "test", "contexts": 200, "batch_contexts": 8, "spliced_loss": False},
+        "eval": {"split": "test", "contexts": setting.eval_contexts, "batch_contexts": 8, "spliced_loss": False},
     }
 
 
@@ -102,18 +147,19 @@ def _need(value, what: str, arm: str):
 
 def config(arm: str, budget: int, seed: int, *, step_size: float | None = None,
            proportional_gain: float | None = None, lr: float | None = None,
-           coefficient: float | None = None, per_layer: list[int] | None = None) -> dict:
-    c = _base(arm, budget, seed)
+           coefficient: float | None = None, per_layer: list[int] | None = None, setting: Setting = GPT2) -> dict:
+    c = _base(arm, budget, seed, setting)
+    layers = setting.n_layers
     if arm == "M-pct":
         return c
     if arm in ("topk-uniform", "topk-uniform-zero"):
-        if budget % N_LAYERS:
-            raise ValueError(f"a uniform budget must divide by {N_LAYERS}: {budget}")
-        c["trainable"]["mask"] = {"kind": "topk_layer", "k": [budget // N_LAYERS] * N_LAYERS}
+        if budget % layers:
+            raise ValueError(f"a uniform budget must divide by {layers}: {budget}")
+        c["trainable"]["mask"] = {"kind": "topk_layer", "k": [budget // layers] * layers}
         if arm == "topk-uniform-zero":
             c["trainable"]["off_value"] = "zero"
     elif arm == "topk-contrib":
-        c["trainable"]["mask"] = {"kind": "topk_layer", "k": [budget // N_LAYERS] * N_LAYERS, "score": "contribution"}
+        c["trainable"]["mask"] = {"kind": "topk_layer", "k": [budget // layers] * layers, "score": "contribution"}
     elif arm in ("topk-pooled", "topk-pooled-contrib"):
         c["trainable"]["mask"] = {"kind": "topk_pooled", "k": budget}
         if arm == "topk-pooled-contrib":
@@ -121,17 +167,17 @@ def config(arm: str, budget: int, seed: int, *, step_size: float | None = None,
     elif arm == "topk-realloc":
         c["trainable"]["mask"] = {"kind": "topk_layer", "k": list(_need(per_layer, "a per-layer allocation", arm))}
     elif arm == "M-dual" or arm.startswith("M-pilot"):
-        c["optim"].update({"lr": float(_need(lr, "a learning rate", arm)), "train_contexts": TRAIN_CONTEXTS})
+        c["optim"].update({"lr": float(_need(lr, "a learning rate", arm)), "train_contexts": setting.train_contexts})
         c["objective"]["terms"] = [{
             "count": "active", "target": float(budget), "sense": "upper", "penalty": {"kind": "hinge", "rho": 0.0},
             "controller": {"kind": "pi", "step_size": float(_need(step_size, "a multiplier step", arm)),
                            "proportional_gain": float(_need(proportional_gain, "a proportional gain", arm)),
                            "initial": 0.0}}]
         if arm.startswith("M-pilot"):
-            c["optim"]["train_contexts"] = PILOT_CONTEXTS
-            c["eval"] = {"split": "val", "contexts": 48, "batch_contexts": 8, "spliced_loss": False}
+            c["optim"]["train_contexts"] = setting.pilot_contexts
+            c["eval"] = {"split": "val", "contexts": setting.pilot_eval_contexts, "batch_contexts": 8, "spliced_loss": False}
     elif arm.startswith("M-fixed-x"):
-        c["optim"].update({"lr": float(_need(lr, "a learning rate", arm)), "train_contexts": TRAIN_CONTEXTS})
+        c["optim"].update({"lr": float(_need(lr, "a learning rate", arm)), "train_contexts": setting.train_contexts})
         c["objective"]["terms"] = [{
             "count": "active", "target": float(budget), "sense": "upper", "penalty": {"kind": "linear"},
             "controller": {"kind": "fixed", "value": float(_need(coefficient, "a coefficient", arm))}}]
@@ -140,34 +186,35 @@ def config(arm: str, budget: int, seed: int, *, step_size: float | None = None,
     return c
 
 
-def neighbours(budget: int) -> tuple[int, int]:
+def neighbours(budget: int, setting: Setting = GPT2) -> tuple[int, int]:
     """Budgets a little below and above, each a multiple of the number of layers."""
-    step = max(1, round(NEIGHBOUR_STEP * budget / N_LAYERS)) * N_LAYERS
+    step = max(1, round(NEIGHBOUR_STEP * budget / setting.n_layers)) * setting.n_layers
     return budget - step, budget + step
 
 
-def static_configs() -> list[dict]:
+def static_configs(setting: Setting = GPT2) -> list[dict]:
     """Every T3 run that needs no training and no other run's result."""
     out = []
-    for budget in BUDGETS:
+    for budget in setting.budgets:
         for seed in SEEDS:
-            out += [config(arm, budget, seed) for arm in UNTRAINED]
-            out += [config("topk-uniform", size, seed) for size in neighbours(budget)]
-        out.append(config("topk-uniform-zero", budget, SEEDS[0]))
+            out += [config(arm, budget, seed, setting=setting) for arm in UNTRAINED]
+            out += [config("topk-uniform", size, seed, setting=setting) for size in neighbours(budget, setting)]
+        out.append(config("topk-uniform-zero", budget, SEEDS[0], setting=setting))
     return out
 
 
-def extra_configs() -> list[dict]:
+def extra_configs(setting: Setting = GPT2) -> list[dict]:
     """The two controls added to the plan's, at every budget and seed. No training."""
-    return [config(arm, budget, seed) for arm in EXTRA_CONTROLS for budget in BUDGETS for seed in SEEDS]
+    return [config(arm, budget, seed, setting=setting) for arm in EXTRA_CONTROLS for budget in setting.budgets
+            for seed in SEEDS]
 
 
-def pilot_configs() -> list[dict]:
+def pilot_configs(setting: Setting = GPT2) -> list[dict]:
     """Short runs at the middle budget that choose the multiplier's step and the learning rate."""
     out = []
     for eta, lr in PILOTS:
-        out.append(config(f"M-pilot-eta{eta:g}-lr{lr:g}", BUDGETS[1], SEEDS[0], step_size=eta,
-                          proportional_gain=10 * eta, lr=lr))
+        out.append(config(f"M-pilot-eta{eta:g}-lr{lr:g}", setting.budgets[1], SEEDS[0], step_size=eta,
+                          proportional_gain=10 * eta, lr=lr, setting=setting))
     return out
 
 
@@ -242,7 +289,7 @@ def outcome(table: dict[int, dict[str, list[float]]], controls: tuple[str, ...] 
 
 # ------------------------------------------------------------------ from finished runs to the report's numbers
 
-RUN_NAME = re.compile(r"t3-(?P<arm>.+)-K(?P<budget>\d+)-s(?P<seed>\d+)")
+RUN_NAME = re.compile(r"t3q?-(?P<arm>.+)-K(?P<budget>\d+)-s(?P<seed>\d+)")
 MATCH_POINTS = 0.05
 
 

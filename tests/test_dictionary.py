@@ -1,0 +1,315 @@
+"""The dictionary: one encoder, one decoder, a choice of activation.
+
+It is an SAE when it predicts its own input and a transcoder when the target is
+another site.
+"""
+
+import copy
+import math
+
+import pytest
+import torch
+
+from lsae.config import DictionarySection
+from lsae.trainables.base import Batch
+from lsae.trainables.dictionary import Dictionary
+
+from conftest import BASE_CONFIG
+
+D, N_LATENTS = 16, 64
+
+
+def make(d_in=D, d_out=D, seed=0, **overrides):
+    section = copy.deepcopy(BASE_CONFIG["trainable"])
+    for key, value in overrides.items():
+        section[key] = value
+    torch.manual_seed(seed)
+    return Dictionary(DictionarySection.model_validate(section), d_in=d_in, d_out=d_out)
+
+
+def batch(n_tokens=200, d=D, seed=1, scale=3.0):
+    g = torch.Generator().manual_seed(seed)
+    x = scale * torch.randn(n_tokens, d, generator=g)
+    return Batch(x_in=x, x_tgt=x)
+
+
+# ------------------------------------------------------------------- set-up
+
+
+def test_decoder_rows_start_at_unit_norm_and_the_encoder_is_tied():
+    m = make()
+    assert torch.allclose(m.W_dec.norm(dim=1), torch.ones(N_LATENTS), atol=1e-6)
+    assert torch.equal(m.W_enc.data, m.W_dec.data)
+    assert torch.count_nonzero(m.b_enc) == 0 and torch.count_nonzero(m.b_dec) == 0
+    assert torch.allclose(m.threshold, torch.full((N_LATENTS,), 0.001))
+
+
+def test_unit_mean_sq_scale_gives_unit_mean_squared_norm():
+    m = make()
+    batches = [batch(seed=s) for s in range(3)]
+    m.fit_scales(batches)
+    x = torch.cat([b.x_in for b in batches])
+    assert ((x / m.in_scale) ** 2).sum(-1).mean().item() == pytest.approx(1.0, rel=1e-5)
+    assert m.out_scale.item() == pytest.approx(m.in_scale.item())
+
+
+def test_mean_norm_scale_gives_mean_norm_sqrt_d():
+    m = make(normalise={"kind": "mean_norm_sqrt_d", "batches": 2})
+    batches = [batch(seed=s) for s in range(2)]
+    m.fit_scales(batches)
+    x = torch.cat([b.x_in for b in batches])
+    assert (x / m.in_scale).norm(dim=-1).mean().item() == pytest.approx(math.sqrt(D), rel=1e-5)
+
+
+def test_training_before_the_scales_are_fitted_is_refused():
+    m = make()
+    with pytest.raises(RuntimeError, match="fit_scales"):
+        m.training_step(batch())
+
+
+def test_calibration_sets_each_latent_to_fire_on_its_share_of_tokens():
+    m = make()
+    b = batch(n_tokens=640)
+    m.fit_scales([b])
+    m.calibrate([b])
+    # target 4 of 64 latents over 640 tokens: every latent fires on exactly 40 of them
+    out = m.training_step(b)
+    fires = (out.acts != 0).sum(0)
+    assert fires.tolist() == [40] * N_LATENTS
+    assert out.counts["l0"].hard.mean().item() == pytest.approx(4.0)
+    assert (m.threshold >= 1e-4).all()
+
+
+def test_calibration_over_several_batches_matches_one_pass_over_their_union():
+    b1, b2 = batch(n_tokens=320, seed=1), batch(n_tokens=320, seed=2)
+    union = Batch(x_in=torch.cat([b1.x_in, b2.x_in]), x_tgt=torch.cat([b1.x_tgt, b2.x_tgt]))
+    m1, m2 = make(), make()
+    for m in (m1, m2):
+        m.fit_scales([union])
+    m1.calibrate([b1, b2])
+    m2.calibrate([union])
+    assert torch.allclose(m1.threshold, m2.threshold)
+
+
+# ---------------------------------------------------------------- activations
+
+
+def test_jumprelu_counts_are_the_number_of_nonzero_activations():
+    m = make()
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    out = m.training_step(b)
+    nonzero = (out.acts != 0).sum(-1).float()
+    assert torch.equal(out.counts["l0"].hard, nonzero)
+    assert torch.equal(out.counts["l0"].ste.detach(), nonzero)
+
+
+def test_the_count_sends_gradient_to_thresholds_only():
+    m = make()
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    out = m.training_step(b)
+    out.counts["l0"].ste.sum().backward()
+    assert m.threshold.grad is not None and torch.count_nonzero(m.threshold.grad) > 0
+    assert m.W_enc.grad is None or torch.count_nonzero(m.W_enc.grad) == 0
+    assert not out.counts["l0"].hard.requires_grad
+
+
+def test_topk_keeps_exactly_k_latents_per_token():
+    m = make(activation={"kind": "topk", "k": 5}, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    out = m.training_step(b)
+    assert out.counts["l0"].hard.tolist() == [5.0] * 200
+    _, acts = m.reconstruct(b.x_in)
+    assert ((acts != 0).sum(-1) == 5).all()
+
+
+def test_batchtopk_keeps_k_per_token_on_average_while_training():
+    m = make(activation={"kind": "batchtopk", "k": 5, "threshold_momentum": 0.9, "threshold_start_step": 0},
+             calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    out = m.training_step(b)
+    per_token = out.counts["l0"].hard
+    assert per_token.mean().item() == pytest.approx(5.0)
+    assert per_token.min() < per_token.max()  # the budget is shared across the batch
+
+
+def test_batchtopk_uses_its_running_threshold_at_inference():
+    m = make(activation={"kind": "batchtopk", "k": 5, "threshold_momentum": 0.0, "threshold_start_step": 0},
+             calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    out = m.training_step(b)
+    smallest_kept = out.acts[out.acts > 0].min().item()
+    assert m.inference_threshold.item() == pytest.approx(smallest_kept)
+    _, acts = m.reconstruct(b.x_in)
+    # same batch: everything strictly above the threshold, i.e. all but the activation that set it
+    assert torch.equal(acts != 0, out.acts > smallest_kept)
+    assert int((acts != 0).sum()) == int((out.acts != 0).sum()) - 1
+
+
+# ---------------------------------------------------------------------- loss
+
+
+def _losses(recon):
+    m = make(recon=recon)
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    return m, m.training_step(b).task_loss.item()
+
+
+def test_raw_space_loss_is_the_per_element_mse_of_the_unscaled_reconstruction():
+    m, loss = _losses({"space": "raw", "reduction": "mean"})
+    b = batch()
+    y_hat, _ = m.reconstruct(b.x_in)
+    assert loss == pytest.approx(torch.nn.functional.mse_loss(y_hat, b.x_tgt).item(), rel=1e-5)
+
+
+def test_loss_space_and_reduction_differ_by_known_factors():
+    m, raw_mean = _losses({"space": "raw", "reduction": "mean"})
+    _, norm_mean = _losses({"space": "normalised", "reduction": "mean"})
+    _, norm_sum = _losses({"space": "normalised", "reduction": "sum"})
+    assert raw_mean == pytest.approx(norm_mean * m.out_scale.item() ** 2, rel=1e-5)
+    assert norm_sum == pytest.approx(norm_mean * D, rel=1e-5)
+
+
+def test_reconstruct_returns_the_reconstruction_in_raw_units():
+    m = make()
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    y_hat, acts = m.reconstruct(b.x_in)
+    assert torch.allclose(y_hat, (acts @ m.W_dec + m.b_dec) * m.out_scale, atol=1e-6)
+
+
+# ----------------------------------------------------------- decoder and thresholds
+
+
+def test_the_decoder_gradient_loses_its_component_along_each_row():
+    m = make()
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    m.training_step(b).task_loss.backward()
+    m.before_optimizer_step()
+    along = (m.W_dec.grad * m.W_dec.data).sum(dim=1)
+    assert torch.allclose(along, torch.zeros(N_LATENTS), atol=1e-6)
+
+
+def test_after_a_step_rows_are_unit_norm_and_thresholds_are_not_negative():
+    m = make()
+    with torch.no_grad():
+        m.W_dec.mul_(3.0)
+        m.threshold[:5] = -0.2
+    m.after_optimizer_step()
+    assert torch.allclose(m.W_dec.norm(dim=1), torch.ones(N_LATENTS), atol=1e-6)
+    assert (m.threshold >= 0).all()
+
+
+# ----------------------------------------------------------------- dead latents
+
+
+def test_no_auxiliary_loss_while_no_latent_is_dead():
+    m = make()
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    out = m.training_step(b)
+    assert out.aux_loss.item() == 0.0
+    assert (m.tokens_since_fired <= 200).all()
+
+
+def test_auxiliary_loss_matches_the_published_form_on_dead_latents():
+    # dictionary_learning/trainers/top_k.py get_auxiliary_loss, after OpenAI's normalized_mse:
+    # ||e - e_hat||^2 summed over dims, mean over tokens, divided by the residual's variance.
+    m = make(aux={"k": 3, "coefficient": 0.5, "dead_tokens": 1000})
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    with torch.no_grad():
+        m.threshold[:10] = 1e6  # ten latents that cannot fire
+        m.tokens_since_fired[:10] = 5000
+    out = m.training_step(b)
+
+    with torch.no_grad():
+        x = b.x_in / m.in_scale
+        z = (x - m.b_dec) @ m.W_enc.T + m.b_enc
+        y_hat = out.acts @ m.W_dec + m.b_dec
+        e = x - y_hat
+        dead_z = torch.relu(z[:, :10])
+        vals, idx = dead_z.topk(3, dim=-1)
+        e_hat = torch.zeros_like(dead_z).scatter_(-1, idx, vals) @ m.W_dec[:10]
+        num = (e - e_hat).pow(2).sum(-1).mean()
+        den = (e - e.mean(0)).pow(2).sum(-1).mean()
+    assert out.aux_loss.item() == pytest.approx(0.5 * (num / den).item(), rel=1e-5)
+    assert out.aux_loss.requires_grad
+
+
+def test_the_dead_counter_resets_for_latents_that_fire():
+    m = make()
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    with torch.no_grad():
+        m.tokens_since_fired.fill_(777)
+    out = m.training_step(b)
+    fired = (out.acts != 0).any(0)
+    assert (m.tokens_since_fired[fired] == 0).all()
+    assert (m.tokens_since_fired[~fired] == 777 + 200).all()
+
+
+def test_window_stats_report_dead_and_dense_fractions_then_reset():
+    m = make(aux={"k": 3, "coefficient": 0.5, "dead_tokens": 1000})
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    with torch.no_grad():
+        m.threshold[:16] = 1e6       # 16 of 64 never fire
+        m.threshold[16:24] = -1e6    # 8 of 64 fire on every token
+        m.tokens_since_fired[:16] = 5000
+    m.training_step(b)
+    stats = m.pop_window_stats()
+    assert stats["dead_frac"] == pytest.approx(16 / 64)
+    assert stats["dense_frac"] == pytest.approx(8 / 64)  # more than 10% of tokens
+    assert m.pop_window_stats()["dense_frac"] == 0.0
+
+
+# ------------------------------------------------------------------ transcoder
+
+
+def test_a_transcoder_reads_one_width_and_predicts_another():
+    m = make(d_in=16, d_out=24, pre_bias=False, tied_init=False)
+    g = torch.Generator().manual_seed(0)
+    b = Batch(x_in=torch.randn(100, 16, generator=g), x_tgt=torch.randn(100, 24, generator=g))
+    m.fit_scales([b])
+    m.calibrate([b])
+    out = m.training_step(b)
+    y_hat, _ = m.reconstruct(b.x_in)
+    assert y_hat.shape == (100, 24) and torch.isfinite(out.task_loss)
+    assert m.in_scale.item() != pytest.approx(m.out_scale.item())
+
+
+def test_pre_bias_and_tied_init_need_matching_widths():
+    with pytest.raises(ValueError, match="pre_bias"):
+        make(d_in=16, d_out=24, tied_init=False)
+    with pytest.raises(ValueError, match="tied_init"):
+        make(d_in=16, d_out=24, pre_bias=False)
+
+
+def test_state_round_trips_including_scales_and_counters():
+    m = make()
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    m.training_step(b)
+    clone = make(seed=5)
+    clone.load_state_dict(m.state_dict())
+    y1, a1 = m.reconstruct(b.x_in)
+    y2, a2 = clone.reconstruct(b.x_in)
+    assert torch.equal(y1, y2) and torch.equal(a1, a2)
+    assert torch.equal(clone.tokens_since_fired, m.tokens_since_fired)

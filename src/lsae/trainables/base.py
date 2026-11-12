@@ -1,0 +1,24 @@
+"""What the training loop needs from anything it trains."""
+
+from dataclasses import dataclass, field
+
+import torch
+
+from lsae.objectives.objective import Count
+
+
+@dataclass
+class Batch:
+    """Raw activations for one step, positions flattened: [tokens, width]."""
+
+    x_in: torch.Tensor
+    x_tgt: torch.Tensor
+
+
+@dataclass
+class StepOutput:
+    task_loss: torch.Tensor  # reconstruction (or, for a mask, divergence from the model)
+    aux_loss: torch.Tensor  # already weighted; zero when unused
+    counts: dict[str, Count]  # what the sparsity objective may constrain
+    acts: torch.Tensor  # detached activations, [tokens, units]
+    metrics: dict[str, float] = field(default_factory=dict)

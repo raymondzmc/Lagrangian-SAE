@@ -9,4 +9,5 @@ __pycache__/
 # outputs and data are never tracked (anchored: src/lsae/data is code)
 /runs/
 /logs/
+/fleet/
 /data/

@@ -1,0 +1,394 @@
+"""Run configs on several rented vast.ai machines. One subcommand per step; the ledger is fleet/ledger.json.
+
+    source scripts/load_env.sh
+    python scripts/fleet.py plan --machines 8 --out fleet/w1.json configs/t1/t1-A-*.yaml ...
+    python scripts/fleet.py rent --count 8 --minutes 340 --label t1-w1
+    python scripts/fleet.py wait
+    python scripts/fleet.py contact
+    python scripts/fleet.py launch fleet/w1.json
+    python scripts/fleet.py status            # one line per machine
+    python scripts/fleet.py fetch [--checkpoints]
+    python scripts/fleet.py destroy --finished
+    python scripts/fleet.py drop <id> --bad "reason"
+
+Read .claude/skills/vast-machines before using it. Nothing here prints a key: replies from
+the client are reduced to named fields.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import yaml
+
+from lsae.config import RunConfig
+from lsae.experiments import cost
+from lsae.ops import fleet
+
+ROOT = Path(__file__).resolve().parents[1]
+FLEET = ROOT / "fleet"
+VASTAI = str(ROOT / ".venv" / "bin" / "vastai")
+WORKDIR = "/workspace/lsae"
+
+
+def ledger() -> fleet.Ledger:
+    return fleet.Ledger(FLEET / "ledger.json")
+
+
+def vast(*args: str, raw: bool = True):
+    """The client's reply as parsed JSON, or its text when ``raw`` is off; None if it cannot be parsed."""
+    if not os.environ.get("VAST_API_KEY"):
+        sys.exit("VAST_API_KEY is not set: source scripts/load_env.sh first")
+    command = [VASTAI, *args] + (["--raw"] if raw else [])
+    out = subprocess.run(command, capture_output=True, text=True, cwd=ROOT,
+                         env={**os.environ, "VASTAI_NO_UPDATE_CHECK": "1"}).stdout
+    if not raw:
+        return out
+    try:
+        return json.loads(out)
+    except json.JSONDecodeError:
+        return None
+
+
+def ssh_config(machine: dict) -> Path:
+    path = FLEET / "ssh" / f"{machine['id']}.cfg"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"Host *\n  UserKnownHostsFile {path.with_suffix('.known_hosts')}\n  StrictHostKeyChecking accept-new\n"
+                    "  BatchMode yes\n  ConnectTimeout 15\n  ServerAliveInterval 15\n  ServerAliveCountMax 4\n  LogLevel ERROR\n")
+    return path
+
+
+def ssh(machine: dict, command: str, timeout: int = 90) -> subprocess.CompletedProcess:
+    args = ["ssh", "-F", str(ssh_config(machine)), "-p", str(machine["port"]), f"root@{machine['host']}", command]
+    try:
+        return subprocess.run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 255, "", "ssh timed out")
+
+
+def instances() -> list[dict] | None:
+    reply = vast("show", "instances")
+    if isinstance(reply, dict):
+        reply = reply.get("instances")
+    return reply if isinstance(reply, list) else None
+
+
+def minutes_left(machine: dict) -> float:
+    return machine["minutes"] - (time.time() - machine["created"]) / 60
+
+
+# ----------------------------------------------------------------------------- plan
+
+
+def _timings() -> list:
+    """Timing runs under runs/, with the wall-clock times of whichever fetched queue log names them."""
+    walls = {}
+    for log in sorted((ROOT / "logs" / "remote").glob("*/queue.log")):
+        walls.update(cost.wall_seconds(log.read_text()))
+    return [cost.read_timing(ROOT / "runs" / name, wall) for name, wall in sorted(walls.items())
+            if name.startswith("timing-") and (ROOT / "runs" / name / "final.json").exists()]
+
+
+def cmd_plan(args) -> None:
+    timings = _timings()
+    by_kind = {t.kind: t for t in timings}
+    extra = cost.aux_extra(timings)
+    runs = []
+    for path in args.configs:
+        cfg = RunConfig.model_validate(yaml.safe_load(Path(path).read_text()))
+        if (ROOT / "runs" / cfg.run.name / "final.json").exists():
+            print(f"already finished here, left out: {cfg.run.name}")
+            continue
+        kind = args.kind or cost.kind_of(cfg.run.arm)
+        runs.append((str(path), cost.run_seconds(by_kind[kind], cfg.n_steps, extra) / 3600))
+    queues = fleet.split(runs, args.machines)
+    longest = max(sum(h for _, h in q) for q in queues)
+    minutes = fleet.deadline_minutes(longest, args.slack_hours)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.out).write_text(json.dumps({"minutes": minutes, "queues": [[p for p, _ in q] for q in queues]}, indent=1) + "\n")
+    total = sum(h for _, h in runs)
+    print(f"{len(runs)} runs, {total:.1f} GPU-hours, on {len(queues)} machines; longest queue {longest:.1f} h; "
+          f"deadline {minutes} minutes; written to {args.out}")
+    for i, q in enumerate(queues):
+        print(f"  {i}: {sum(h for _, h in q):.2f} h  " + " ".join(Path(p).stem for p, _ in q))
+
+
+# ----------------------------------------------------------------------------- rent
+
+
+def cmd_rent(args) -> None:
+    book = ledger()
+    rented, attempts = 0, 0
+    while rented < args.count and attempts < args.count + 4:
+        attempts += 1
+        offers = vast("search", "offers", f"{fleet.SEARCH} dph_total<={args.max_price}", "--storage", "40",
+                      "-o", "dph_total", "--limit", "60")
+        if not isinstance(offers, list):
+            print("search reply was not a list; stopping")
+            break
+        taken = book.bad_machines() | {m["machine_id"] for m in book.live()}
+        picked = fleet.pick_offers(offers, 1, args.max_price, taken)
+        if not picked:
+            print(f"no offer at or under ${args.max_price}/h on a machine not already used ({len(offers)} offers seen)")
+            break
+        o = picked[0]
+        reply = vast("create", "instance", str(o["id"]), "--image", fleet.IMAGE, "--disk", "40", "--ssh", "--direct",
+                     "--onstart", "scripts/remote/onstart.sh", "--env", f"-e LSAE_MAX_MINUTES={args.minutes}",
+                     "--label", args.label, "--cancel-unavail")
+        if isinstance(reply, dict) and reply.get("success") and reply.get("new_contract"):
+            book.add({"id": int(reply["new_contract"]), "machine_id": o["machine_id"], "label": args.label,
+                      "dph": o["dph_total"], "geo": o.get("geolocation"), "created": time.time(),
+                      "minutes": args.minutes, "state": "created", "configs": [], "commit": None,
+                      "host": None, "port": None})
+            rented += 1
+            print(f"rented {reply['new_contract']}: machine {o['machine_id']}, ${o['dph_total']:.3f}/h, "
+                  f"{o.get('geolocation')}, listed {o.get('inet_down', 0):.0f} Mb/s")
+        else:
+            shown = {k: reply.get(k) for k in ("error", "msg")} if isinstance(reply, dict) else "unreadable reply"
+            print(f"create failed for offer {o['id']} (machine {o['machine_id']}): {shown}")
+            book.mark_bad(o["machine_id"], "create failed (stale offer?)")
+    print(f"{rented} rented; {len(book.live())} live in the ledger")
+
+
+# ----------------------------------------------------------------------------- wait, contact
+
+
+def cmd_wait(args) -> None:
+    book = ledger()
+    end = time.time() + args.seconds
+    while True:
+        pending = [m for m in book.live() if m["state"] == "created"]
+        if not pending:
+            break
+        for m in pending:
+            reply = vast("show", "instance", str(m["id"]))
+            if isinstance(reply, dict) and "instances" in reply:
+                reply = reply["instances"]
+            status = reply.get("actual_status") if isinstance(reply, dict) else "unreadable"
+            if status == "running":
+                book.update(m["id"], state="running")
+                print(f"{m['id']} running after {(time.time() - m['created']) / 60:.1f} min")
+            elif status in ("exited", "unknown", "offline"):
+                book.update(m["id"], state="stuck")
+                print(f"{m['id']} is {status}: drop it")
+        if time.time() > end:
+            for m in [m for m in book.live() if m["state"] == "created"]:
+                print(f"{m['id']} still not running after {args.seconds} s: drop it")
+            break
+        time.sleep(10)
+
+
+CONTACT = ("cat /root/lsae-deadline.log; echo ---; pgrep -a -x sleep | head -3; echo ---; "
+           "nvidia-smi --query-gpu=name,memory.used --format=csv,noheader; echo ---; "
+           "cat /sys/fs/cgroup/cpu.max 2> /dev/null || echo no-quota-file")
+
+
+def cmd_contact(args) -> None:
+    book = ledger()
+    for m in [m for m in book.live() if m["state"] == "running"]:
+        try:
+            host, port = fleet.parse_ssh_url(vast("ssh-url", str(m["id"]), raw=False))
+        except ValueError as error:
+            print(f"{m['id']}: {error}")
+            continue
+        book.update(m["id"], host=host, port=port)
+        m = book.get(m["id"])
+        result = None
+        for _ in range(12):
+            result = ssh(m, CONTACT, timeout=40)
+            if result.returncode == 0:
+                break
+            time.sleep(10)
+        if result is None or result.returncode != 0:
+            print(f"{m['id']}: no ssh after two minutes ({(result.stderr or '').strip()[:80]}): drop it")
+            continue
+        deadline, sleeper, gpu, quota = (part.strip() for part in (result.stdout.split("---") + [""] * 4)[:4])
+        problems = []
+        if "deadline armed" not in deadline:
+            problems.append(f"deadline: {deadline[:80] or 'no log'}")
+        if "sleep" not in sleeper:
+            problems.append("no sleeper process")
+        if "4090" not in gpu:
+            problems.append(f"gpu: {gpu[:60]}")
+        if problems:
+            print(f"{m['id']}: NOT READY: {'; '.join(problems)}")
+        else:
+            book.update(m["id"], state="ready")
+            print(f"{m['id']}: ready at {host}:{port} | {gpu} | cpu quota {quota} | {minutes_left(m):.0f} min to its deadline")
+
+
+# ----------------------------------------------------------------------------- launch
+
+
+def cmd_launch(args) -> None:
+    book = ledger()
+    plan = json.loads(Path(args.plan).read_text())
+    ready = sorted((m for m in book.live() if m["state"] == "ready"), key=lambda m: m["id"])
+    assigned = {name for m in book.live() for name in m["configs"]}
+    queues = [q for q in plan["queues"] if not all(Path(p).stem in assigned for p in q)]
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    for m, queue in zip(ready, queues):
+        shipped = subprocess.run(["bash", "scripts/remote/ship.sh", str(m["port"]), m["host"]], capture_output=True,
+                                 text=True, cwd=ROOT, env={**os.environ, "LSAE_SSH_OPTIONS": f"-F {ssh_config(m)}"})
+        if shipped.returncode != 0:
+            print(f"{m['id']}: ship failed: {shipped.stderr.strip()[:200]}")
+            continue
+        started = ssh(m, f"cd {WORKDIR} || exit 1; mkdir -p logs; nohup bash scripts/remote/preflight.sh "
+                         f"{' '.join(queue)} > logs/preflight.log 2>&1 < /dev/null &")
+        if started.returncode != 0:
+            print(f"{m['id']}: launch failed: {started.stderr.strip()[:200]}")
+            continue
+        book.update(m["id"], state="working", commit=commit, configs=[Path(p).stem for p in queue], launched=time.time())
+        print(f"{m['id']}: {commit[:7]} shipped, {len(queue)} runs started: {' '.join(Path(p).stem for p in queue)}")
+    left = len(queues) - len(ready)
+    if left > 0:
+        print(f"{left} queues have no machine yet")
+
+
+# ----------------------------------------------------------------------------- status
+
+
+REPORT = (f"cd {WORKDIR} 2> /dev/null || exit 3; grep -E ' (stage|start|done|FAILED|queue finished|preflight finished)' "
+          "logs/preflight.log | tail -80; r=$(ls -t runs 2> /dev/null | head -1); "
+          "[ -n \"$r\" ] && echo \"LAST $r $(tail -1 runs/$r/metrics.jsonl 2> /dev/null | cut -c1-600)\"")
+
+
+def cmd_status(args) -> None:
+    book = ledger()
+    for m in sorted(book.live(), key=lambda m: m["id"]):
+        head = f"{m['id']} {m['label']:<7} ${m['dph']:.2f} {minutes_left(m):>5.0f}m left"
+        if m["state"] not in ("working", "finished"):
+            print(f"{head} | {m['state']}")
+            continue
+        result = ssh(m, REPORT)
+        if result.returncode != 0:
+            print(f"{head} | SSH FAILED ({(result.stderr or '').strip()[:60]})")
+            continue
+        state = fleet.job_state(result.stdout)
+        progress = ""
+        last = [line for line in result.stdout.splitlines() if line.startswith("LAST ")]
+        if last and state["running"] and last[0].split()[1] == state["running"]:
+            try:
+                row = json.loads(last[0].split(" ", 2)[2])
+                progress = (f" step {row['step']} l0 {row.get('l0', float('nan')):.1f} fvu {row.get('fvu', float('nan')):.3f}"
+                            f" coef {row.get('l0/coef', float('nan')):.2f} dead {row.get('dead_frac', 0):.3f}"
+                            f" {1000 * row['seconds'] / max(1, row['step']):.0f}ms/step")
+            except (json.JSONDecodeError, KeyError, IndexError):
+                progress = " (no metrics yet)"
+        if state["finished"] and m["state"] != "finished":
+            book.update(m["id"], state="finished")
+        failed = f" FAILED: {','.join(state['failed'])}" if state["failed"] else ""
+        print(f"{head} | {'FINISHED' if state['finished'] else state['stage']} {len(state['done'])}/{len(m['configs'])} done"
+              f" | {state['running'] or '-'}{progress}{failed}")
+
+
+# ----------------------------------------------------------------------------- fetch, destroy
+
+
+def cmd_fetch(args) -> None:
+    book = ledger()
+    only = set(args.ids)
+    for m in sorted(book.live(), key=lambda m: m["id"]):
+        if m["state"] not in ("working", "finished") or (only and m["id"] not in only):
+            continue
+        extra = [WORKDIR, "--checkpoints"] if args.checkpoints else []
+        result = subprocess.run(["bash", "scripts/remote/fetch.sh", str(m["port"]), m["host"], *extra],
+                                capture_output=True, text=True, cwd=ROOT,
+                                env={**os.environ, "LSAE_SSH_OPTIONS": f"-F {ssh_config(m)}"})
+        lines = [line for line in (result.stdout + result.stderr).splitlines() if line and not line.startswith("logs are in")]
+        print(f"{m['id']}: " + " | ".join(lines)[:300])
+
+
+def _destroy(book: fleet.Ledger, m: dict, state: str) -> None:
+    vast("destroy", "instance", str(m["id"]), "-y")
+    for _ in range(6):
+        time.sleep(5)
+        listing = instances()
+        if listing is not None and all(i.get("id") != m["id"] for i in listing):
+            book.update(m["id"], state=state, destroyed=time.time())
+            hours = (time.time() - m["created"]) / 3600
+            print(f"{m['id']}: destroyed and gone from the listing after {hours:.2f} h (about ${hours * m['dph']:.2f})")
+            return
+    print(f"{m['id']}: STILL LISTED after destroy: run this again")
+
+
+def cmd_destroy(args) -> None:
+    book = ledger()
+    targets = [m for m in book.live() if (args.finished and m["state"] == "finished") or m["id"] in args.ids]
+    for m in targets:
+        problems = fleet.unverified(ROOT / "runs", m["configs"], m["commit"] or "")
+        if problems and not args.force:
+            print(f"{m['id']}: kept, its runs are not all here: {problems}")
+            continue
+        _destroy(book, m, "destroyed")
+
+
+def cmd_drop(args) -> None:
+    book = ledger()
+    m = book.get(args.id)
+    if args.bad:
+        book.mark_bad(m["machine_id"], args.bad)
+    _destroy(book, m, "bad" if args.bad else "destroyed")
+
+
+def cmd_cost(args) -> None:
+    book = ledger()
+    total = 0.0
+    for m in book.data["machines"]:
+        end = m.get("destroyed") or time.time()
+        spent = (end - m["created"]) / 3600 * m["dph"]
+        total += spent
+    user = vast("show", "user")
+    credit = user.get("credit") if isinstance(user, dict) else None
+    print(f"{len(book.data['machines'])} machines in the ledger, about ${total:.2f} at listed prices; "
+          f"{len(book.live())} live; credit ${credit:.2f}" if credit is not None else "credit unreadable")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("plan")
+    p.add_argument("configs", nargs="+")
+    p.add_argument("--machines", type=int, required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--slack-hours", type=float, default=3.0)
+    p.add_argument("--kind", help="cost every config as this timing kind (for arms cost.kind_of does not know)")
+    p.set_defaults(run=cmd_plan)
+    p = sub.add_parser("rent")
+    p.add_argument("--count", type=int, required=True)
+    p.add_argument("--minutes", type=int, required=True)
+    p.add_argument("--label", required=True)
+    p.add_argument("--max-price", type=float, default=0.55)
+    p.set_defaults(run=cmd_rent)
+    p = sub.add_parser("wait")
+    p.add_argument("--seconds", type=int, default=360)
+    p.set_defaults(run=cmd_wait)
+    sub.add_parser("contact").set_defaults(run=cmd_contact)
+    p = sub.add_parser("launch")
+    p.add_argument("plan")
+    p.set_defaults(run=cmd_launch)
+    sub.add_parser("status").set_defaults(run=cmd_status)
+    p = sub.add_parser("fetch")
+    p.add_argument("ids", nargs="*", type=int)
+    p.add_argument("--checkpoints", action="store_true")
+    p.set_defaults(run=cmd_fetch)
+    p = sub.add_parser("destroy")
+    p.add_argument("ids", nargs="*", type=int)
+    p.add_argument("--finished", action="store_true")
+    p.add_argument("--force", action="store_true", help="destroy even if its runs are not all verified here")
+    p.set_defaults(run=cmd_destroy)
+    p = sub.add_parser("drop")
+    p.add_argument("id", type=int)
+    p.add_argument("--bad", help="reason; the host is never rented again")
+    p.set_defaults(run=cmd_drop)
+    sub.add_parser("cost").set_defaults(run=cmd_cost)
+    args = parser.parse_args()
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -104,6 +104,18 @@ def test_fetching_the_same_finished_run_twice_is_not_a_conflict(tmp_path):
     assert "new finished runs: 0" in result.stdout
 
 
+def test_a_later_fetch_adds_the_checkpoint_of_a_finished_run_already_here(tmp_path):
+    staging, dest = tmp_path / "staging", tmp_path / "runs"
+    final = {"run": "timing-A", "train_seconds": 317.6}
+    run_dir(staging, "timing-A", final=final)
+    (staging / "timing-A" / "checkpoint.pt").write_text("weights")
+    run_dir(dest, "timing-A", final=final, metrics="kept\n")
+    result = merge(staging, dest)
+    assert result.returncode == 0, result.stderr
+    assert (dest / "timing-A" / "checkpoint.pt").read_text() == "weights"
+    assert (dest / "timing-A" / "metrics.jsonl").read_text() == "kept\n"   # nothing already here is replaced
+
+
 def test_fetch_brings_runs_and_keeps_each_machines_logs_apart(tmp_path):
     """fetch.sh end to end, with ``ssh`` replaced by a stand-in that runs the remote command here."""
     machine, laptop, fake_bin = tmp_path / "machine", tmp_path / "laptop", tmp_path / "bin"

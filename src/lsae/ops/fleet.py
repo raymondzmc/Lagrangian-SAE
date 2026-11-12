@@ -1,0 +1,126 @@
+"""Running a test on several rented machines: who runs what, for how long, and when a machine may go.
+
+The functions here decide; ``scripts/fleet.py`` acts (it calls the vast.ai client and ssh).
+"""
+
+import json
+import math
+import re
+from pathlib import Path
+
+from lsae.experiments.t1 import TOKEN_SHA256 as T1_TOKEN_SHA256
+
+IMAGE = "pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime"
+SEARCH = ("gpu_name=RTX_4090 num_gpus=1 reliability>0.99 verified=true rentable=true inet_down>=800 inet_up>=400 "
+          "inet_down_cost<=0.02 inet_up_cost<=0.02 disk_space>=40 cuda_vers>=12.6 direct_port_count>=2 "
+          "cpu_cores_effective>=6 cpu_ram>=24 geolocation notin [CN]")
+GONE = ("destroyed", "bad", "lost")  # states of a machine that no longer exists
+
+
+def pick_offers(offers: list[dict], count: int, max_price: float, exclude_machines: set) -> list[dict]:
+    """The cheapest offers at or under the ceiling, one per machine, none from an excluded machine."""
+    picked, seen = [], set(exclude_machines)
+    for o in sorted(offers, key=lambda o: o["dph_total"]):
+        if len(picked) == count:
+            break
+        if o["dph_total"] > max_price or o["machine_id"] in seen:
+            continue
+        seen.add(o["machine_id"])
+        picked.append(o)
+    return picked
+
+
+def split(runs: list[tuple[str, float]], machines: int) -> list[list[tuple[str, float]]]:
+    """Queues of (name, hours), longest run first to the least loaded machine; no empty queues."""
+    queues: list[list[tuple[str, float]]] = [[] for _ in range(min(machines, len(runs)))]
+    for run in sorted(runs, key=lambda r: -r[1]):
+        min(queues, key=lambda q: sum(h for _, h in q)).append(run)
+    return queues
+
+
+def deadline_minutes(hours: float, slack_hours: float) -> int:
+    """Minutes after which a machine destroys itself: its runs 35% slower than estimated, half an
+    hour of set-up, and ``slack_hours`` for the laptop to come back and fetch the results."""
+    return math.ceil(60 * (hours * 1.35 + 0.5 + slack_hours))
+
+
+def parse_ssh_url(text: str) -> tuple[str, int]:
+    match = re.search(r"ssh://root@([^:\s]+):(\d+)", text)
+    if match is None:
+        raise ValueError(f"not an ssh url: {text.strip()[:80]!r}")
+    return match.group(1), int(match.group(2))
+
+
+def job_state(log: str) -> dict:
+    """What ``preflight.sh`` has reported so far: its stage, runs done, the run in progress, failures."""
+    state = {"stage": None, "done": [], "running": None, "failed": [], "finished": False}
+    for line in log.splitlines():
+        words = line.split()
+        if len(words) < 3:
+            continue
+        event, name = words[1], words[2].rstrip(":")
+        if event == "stage":
+            state["stage"] = name
+        elif event == "start":
+            state["running"] = name
+        elif event == "done":
+            state["done"].append(name)
+            state["running"] = None
+        elif event == "FAILED":
+            state["failed"].append(name)
+            state["running"] = None
+        elif event == "preflight" and name == "finished":
+            state["finished"] = True
+    return state
+
+
+def unverified(runs_dir: str | Path, names: list[str], commit: str, token_sha256: str = T1_TOKEN_SHA256) -> dict[str, str]:
+    """Runs a machine was given that cannot yet be accepted, each with the reason."""
+    problems = {}
+    for name in names:
+        path = Path(runs_dir) / name / "final.json"
+        if not path.exists():
+            problems[name] = "no final.json"
+            continue
+        final = json.loads(path.read_text())
+        env = final["environment"]
+        if env["git_commit"] != commit:
+            problems[name] = f"from commit {env['git_commit'][:7]}, not {commit[:7]}"
+        elif env["git_dirty"]:
+            problems[name] = "from modified code"
+        elif final["data"]["token_sha256"] != token_sha256:
+            problems[name] = "read another token file"
+    return problems
+
+
+class Ledger:
+    """The machines rented and the hosts found bad, in one JSON file that every invocation re-reads."""
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.data = json.loads(self.path.read_text()) if self.path.exists() else {"machines": [], "bad": {}}
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(self.data, indent=1) + "\n")
+
+    def add(self, machine: dict) -> None:
+        self.data["machines"].append(machine)
+        self._save()
+
+    def get(self, instance_id: int) -> dict:
+        return next(m for m in self.data["machines"] if m["id"] == instance_id)
+
+    def update(self, instance_id: int, **fields) -> None:
+        self.get(instance_id).update(fields)
+        self._save()
+
+    def live(self) -> list[dict]:
+        return [m for m in self.data["machines"] if m["state"] not in GONE]
+
+    def mark_bad(self, machine_id: int, reason: str) -> None:
+        self.data["bad"][str(machine_id)] = reason
+        self._save()
+
+    def bad_machines(self) -> set[int]:
+        return {int(key) for key in self.data["bad"]}

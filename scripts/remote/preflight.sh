@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Run on a rented machine before any real run there: set-up, the unit tests, every kind of
-# arm for a few steps on the GPU, the token file, then the timing runs. One line per stage
-# with a UTC time; each stage's own output is under logs/.
+# The whole job of a rented machine: set-up, the unit tests, every kind of arm for a few
+# steps on the GPU, the token file, then the configs given (the timing configs if none are),
+# one after the other. One line per stage with a UTC time; each stage's own output is
+# under logs/.
 #
-#   nohup bash scripts/remote/preflight.sh > /workspace/preflight.log 2>&1 &
+#   mkdir -p logs; nohup bash scripts/remote/preflight.sh [config ...] > logs/preflight.log 2>&1 < /dev/null &
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 # shellcheck source=scripts/remote/threads.sh
@@ -53,9 +54,11 @@ if [ ! -f "$tokens.npy" ]; then
   exit 1
 fi
 
-echo "$(stamp) stage timing"
-nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader,nounits -l 5 > logs/gpu.csv 2> /dev/null &
+configs=("$@")
+if [ "${#configs[@]}" -eq 0 ]; then configs=(configs/timing/*.yaml); fi
+echo "$(stamp) stage runs (${#configs[@]})"
+nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader,nounits -l 30 > logs/gpu.csv 2> /dev/null &
 sampler=$!
-bash scripts/remote/queue.sh configs/timing/*.yaml | tee logs/queue.log
+bash scripts/remote/queue.sh "${configs[@]}" | tee logs/queue.log
 kill "$sampler" 2> /dev/null
 echo "$(stamp) preflight finished"

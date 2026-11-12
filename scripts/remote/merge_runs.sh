@@ -18,7 +18,8 @@ for dir in "$staging"/*/; do
   name="$(basename "$dir")"
   if [ -f "$dest/$name/final.json" ]; then
     if [ -f "$dir/final.json" ] && cmp -s "$dir/final.json" "$dest/$name/final.json"; then
-      continue   # the same finished run, fetched before
+      cp -Rn "$dir". "$dest/$name/"   # the same finished run, fetched before: only add what is missing (a checkpoint)
+      continue
     fi
     echo "kept $dest/$name: the run of that name on the machine differs from the finished one here; move it aside first" >&2
     conflicts=$((conflicts + 1))

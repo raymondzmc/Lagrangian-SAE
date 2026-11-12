@@ -10,6 +10,7 @@
     python scripts/fleet.py fetch [--checkpoints]
     python scripts/fleet.py destroy --finished
     python scripts/fleet.py drop <id> --bad "reason"
+    python scripts/fleet.py run <id> '<command on the machine>'
 
 Read .claude/skills/vast-machines before using it. Nothing here prints a key: replies from
 the client are reduced to named fields.
@@ -231,10 +232,13 @@ def cmd_launch(args) -> None:
     ready = sorted((m for m in book.live() if m["state"] == "ready"), key=lambda m: m["id"])
     assigned = {name for m in book.live() for name in m["configs"]}
     queues = [q for q in plan["queues"] if not all(Path(p).stem in assigned for p in q)]
-    commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    source = Path(args.source).resolve() if args.source else ROOT  # the checkout whose commit is shipped
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=source).stdout.strip()
+    if args.label:
+        ready = [m for m in ready if m["label"] == args.label]
     for m, queue in zip(ready, queues):
         shipped = subprocess.run(["bash", "scripts/remote/ship.sh", str(m["port"]), m["host"]], capture_output=True,
-                                 text=True, cwd=ROOT, env={**os.environ, "LSAE_SSH_OPTIONS": f"-F {ssh_config(m)}"})
+                                 text=True, cwd=source, env={**os.environ, "LSAE_SSH_OPTIONS": f"-F {ssh_config(m)}"})
         if shipped.returncode != 0:
             print(f"{m['id']}: ship failed: {shipped.stderr.strip()[:200]}")
             continue
@@ -336,6 +340,14 @@ def cmd_drop(args) -> None:
     _destroy(book, m, "bad" if args.bad else "destroyed")
 
 
+def cmd_run(args) -> None:
+    """Run one command on one machine and print what it prints."""
+    result = ssh(ledger().get(args.id), args.remote_command, timeout=args.timeout)
+    print(result.stdout, end="")
+    if result.returncode != 0:
+        print(f"[exit {result.returncode}] {result.stderr.strip()[:300]}")
+
+
 def cmd_cost(args) -> None:
     book = ledger()
     total = 0.0
@@ -371,6 +383,8 @@ def main() -> None:
     sub.add_parser("contact").set_defaults(run=cmd_contact)
     p = sub.add_parser("launch")
     p.add_argument("plan")
+    p.add_argument("--source", help="another checkout of this repository to ship from (default: this one)")
+    p.add_argument("--label", help="only machines rented under this label")
     p.set_defaults(run=cmd_launch)
     sub.add_parser("status").set_defaults(run=cmd_status)
     p = sub.add_parser("fetch")
@@ -386,6 +400,11 @@ def main() -> None:
     p.add_argument("id", type=int)
     p.add_argument("--bad", help="reason; the host is never rented again")
     p.set_defaults(run=cmd_drop)
+    p = sub.add_parser("run")
+    p.add_argument("id", type=int)
+    p.add_argument("remote_command")
+    p.add_argument("--timeout", type=int, default=90)
+    p.set_defaults(run=cmd_run)
     sub.add_parser("cost").set_defaults(run=cmd_cost)
     args = parser.parse_args()
     args.run(args)

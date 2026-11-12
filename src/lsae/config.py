@@ -110,6 +110,10 @@ class DictionarySection(Strict):
     recon: ReconSection
     calibration: CalibrationSection | None
     aux: AuxSection | None
+    # Where the decoder bias starts: at zero, as in the paper's code, or at the mean of the
+    # (normalised) targets in the batches the scales are fitted on. Added after T1's first
+    # runs; the default is what every run before it did.
+    bias_init: Literal["zeros", "mean"] = "zeros"
 
     @model_validator(mode="after")
     def _calibration_needs_thresholds(self):

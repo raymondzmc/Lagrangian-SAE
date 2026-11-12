@@ -53,6 +53,37 @@ def test_unit_mean_sq_scale_gives_unit_mean_squared_norm():
     assert m.out_scale.item() == pytest.approx(m.in_scale.item())
 
 
+def offset_batch(seed):
+    b = batch(seed=seed)
+    shifted = b.x_in + torch.arange(D, dtype=torch.float32)   # activations with a large mean, as in a residual stream
+    return Batch(x_in=shifted, x_tgt=shifted)
+
+
+def test_the_decoder_bias_starts_at_zero_unless_asked_to_start_at_the_data_mean():
+    batches = [offset_batch(s) for s in range(3)]
+    plain = make()
+    plain.fit_scales(batches)
+    assert torch.count_nonzero(plain.b_dec) == 0
+
+    centred = make(bias_init="mean")
+    centred.fit_scales(batches)
+    target = torch.cat([b.x_tgt for b in batches]) / centred.out_scale
+    assert torch.allclose(centred.b_dec, target.mean(0), atol=1e-5)
+    # with the pre-encoder bias the encoder then sees centred inputs
+    assert centred._pre(batches[0].x_in).mean().abs() < plain._pre(batches[0].x_in).mean().abs()
+
+
+def test_a_bias_at_the_mean_lets_far_more_latents_fire_at_initialisation():
+    batches = [offset_batch(s) for s in range(3)]
+    fired = {}
+    for init in ("zeros", "mean"):
+        m = make(bias_init=init, activation={"kind": "topk", "k": 4}, calibration=None)
+        m.fit_scales(batches)
+        _, acts = m.reconstruct(torch.cat([b.x_in for b in batches]))
+        fired[init] = int((acts != 0).any(0).sum())
+    assert fired["mean"] > 1.5 * fired["zeros"]
+
+
 def test_mean_norm_scale_gives_mean_norm_sqrt_d():
     m = make(normalise={"kind": "mean_norm_sqrt_d", "batches": 2})
     batches = [batch(seed=s) for s in range(2)]

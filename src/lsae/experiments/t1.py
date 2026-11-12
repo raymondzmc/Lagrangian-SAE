@@ -204,3 +204,22 @@ def timing_configs() -> list[dict]:
         c["optim"]["train_contexts"] = contexts
         out.append(c)
     return out
+
+
+# Not in the plan; added on 2026-11-12 after T1's first runs. At layer 8 the mean activation is
+# 43% of the squared norm, the paper's code starts the decoder bias at zero, and more than half
+# of the latents were dead a fifth of the way through training in every arm that had got that
+# far. The supplement repeats four arms with the bias started at the data mean, one seed, to
+# show whether T1's reading depends on that start.
+SUPPLEMENT_ARMS = ("A", "C-x1", "TopK", "BatchTopK")
+
+
+def supplement_configs() -> list[dict]:
+    out = []
+    for arm in SUPPLEMENT_ARMS:
+        for k in KS:
+            c = config(arm, k, PILOT_SEED)
+            c["run"].update({"name": f"t1s-{arm}-k{k}-s{PILOT_SEED}", "test": "t1s"})
+            c["trainable"]["bias_init"] = "mean"
+            out.append(c)
+    return out

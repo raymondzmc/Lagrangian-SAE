@@ -66,6 +66,10 @@ class Dictionary(nn.Module):
         if kind != "none":
             self.in_scale.fill_(_scale(torch.cat([b.x_in for b in batches]), kind))
             self.out_scale.fill_(_scale(torch.cat([b.x_tgt for b in batches]), kind))
+        if self.cfg.bias_init == "mean":
+            if not batches:
+                raise ValueError("bias_init 'mean' needs batches: set normalise.batches above zero")
+            self.b_dec.copy_(torch.cat([b.x_tgt for b in batches]).mean(0) / self.out_scale)
         self.scales_fitted.fill_(True)
 
     @torch.no_grad()

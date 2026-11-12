@@ -161,3 +161,15 @@ def test_every_t1_run_names_the_same_token_file_by_its_hash():
 def test_the_batchtopk_timing_run_lasts_until_it_has_an_inference_threshold():
     cfg = RunConfig.model_validate(next(c for c in t1.timing_configs() if c["run"]["arm"] == "BatchTopK"))
     assert cfg.n_steps > cfg.trainable.activation.threshold_start_step  # or it could not be evaluated
+
+
+def test_the_supplement_is_t1_with_the_decoder_bias_started_at_the_data_mean_and_nothing_else():
+    configs = t1.supplement_configs()
+    assert sorted(c["run"]["name"] for c in configs) == sorted(
+        f"t1s-{arm}-k{k}-s42" for arm in ("A", "C-x1", "TopK", "BatchTopK") for k in (16, 64))
+    for c in configs:
+        cfg = RunConfig.model_validate(c)
+        assert cfg.run.test == "t1s" and cfg.trainable.bias_init == "mean"
+        original = t1.config(c["run"]["arm"], k=int(cfg.objective.terms[0].target) if cfg.objective.terms else cfg.trainable.activation.k, seed=42)
+        assert differing(original, c) == {"run.name", "run.test", "trainable.bias_init"}
+        assert RunConfig.model_validate(original).trainable.bias_init == "zeros"   # T1 itself is unchanged

@@ -125,7 +125,7 @@ def _apply(c: dict, arm: str, k: int, coefficient, proportional_gain) -> None:
             term["controller"] = {"kind": "fixed", "value": C_COEFFICIENT}
         if arm == "C-nocal":
             trainable["calibration"] = None
-    elif arm in ("D-lo", "D-mid", "D-hi"):  # plain L0 penalty
+    elif arm in ("D-lo", "D-mid", "D-hi", "D-xlo", "D-xhi"):  # plain L0 penalty; the last two bracket the target
         term["penalty"] = {"kind": "linear"}
         term["controller"] = {"kind": "fixed", "value": _need(coefficient, "coefficient", arm)}
     elif arm == "E" or arm.startswith("E-pilot-kp"):
@@ -170,6 +170,18 @@ def static_configs() -> list[dict]:
     out = [config(arm, k, seed) for arm in STATIC_ARMS for k in KS for seed in SEEDS]
     out += [config(arm, k, PILOT_SEED) for arm in PILOT_ARMS for k in KS]
     return out
+
+
+# Not in the plan; added on 2026-11-12 when the plan's three coefficients for arm C were in.
+# Explained variance rose as the coefficient fell (0.680, 0.697, 0.710 at k = 16 for 2, 1 and
+# 0.5 times the base) with realised L0 still within 1% of the target, so the sweep had not
+# reached the recipe's best coefficient. Three lower ones, one seed. The plan's arm C stays
+# its three coefficients; these are reported beside it.
+C_EXTENSION = ("C-x0.25", "C-x0.125", "C-x0.0625")
+
+
+def c_extension_configs() -> list[dict]:
+    return [config(arm, k, PILOT_SEED) for arm in C_EXTENSION for k in KS]
 
 
 def followup_configs() -> list[dict]:

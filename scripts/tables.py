@@ -21,7 +21,7 @@ from lsae.experiments import t3, t4, t4_derive, t5
 from lsae.experiments.reading import (LOSS_MARGIN_SHARE, compare, decisive, family_value, run_key, summarise,
                                       t1_outcome)
 
-FAMILIES = {"C": ("C-x0.5", "C-x1", "C-x2"), "D": ("D-lo", "D-mid", "D-hi")}
+FAMILIES = {"C": ("C-x0.5", "C-x1", "C-x2"), "D": ("D-xlo", "D-lo", "D-mid", "D-hi", "D-xhi")}
 
 
 def fmt(mean, sd, digits=4) -> str:

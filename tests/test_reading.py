@@ -1,6 +1,7 @@
 """The rules T1 is read by (experiments.md), and the configs derived from finished runs."""
 
 import json
+import math
 
 import pytest
 
@@ -194,3 +195,37 @@ def test_the_side_rules_are_added_whatever_the_main_one_says():
     disagreed = {"B": ("A beats X", True), "C": ("A beats X", False), "D": ("A beats X", False)}
     from lsae.experiments.reading import t1_outcome
     assert any("disagreed" in line and "B" in line for line in t1_outcome(disagreed))
+
+
+# ------------------------------------------------------------------ a penalty sweep that has to bracket its target
+
+
+def test_a_fourth_linear_penalty_is_derived_when_the_first_three_all_end_on_one_side_of_the_target(tmp_path):
+    _write_run(tmp_path, _final("A", 16, 42, 16.1, 0.9, 0.1, coef=0.8))
+    # coefficient 0.025 gives L0 14, 0.1 gives 7: L0 falls by half when the coefficient quadruples
+    _write_run(tmp_path, _final("D-lo", 16, 42, 14.0, 0.88, 0.12, coef=0.025))
+    _write_run(tmp_path, _final("D-hi", 16, 42, 7.0, 0.80, 0.30, coef=0.1))
+    extra, notes = derive.bracketing(tmp_path)
+    (config,) = extra
+    assert config["run"]["name"] == "t1-D-xlo-k16-s42"
+    # aimed 10% past the target, at 17.6, on the line through the two runs nearest it in log-log
+    slope = math.log(7.0 / 14.0) / math.log(0.1 / 0.025)
+    expected = 0.025 * (17.6 / 14.0) ** (1 / slope)
+    assert config["objective"]["terms"][0]["controller"]["value"] == pytest.approx(expected) and expected < 0.025
+    assert RunConfig.model_validate(config).objective.terms[0].penalty.kind == "linear"
+    assert "D k16-s42" in notes[0] and "below" in notes[0]
+
+
+def test_no_fourth_penalty_when_the_target_is_already_bracketed_or_too_few_runs_have_finished(tmp_path):
+    _write_run(tmp_path, _final("D-lo", 16, 42, 18.0, 0.88, 0.12, coef=0.025))
+    assert derive.bracketing(tmp_path) == ([], [])                        # one run: no slope to go by
+    _write_run(tmp_path, _final("D-hi", 16, 42, 7.0, 0.80, 0.30, coef=0.1))
+    assert derive.bracketing(tmp_path) == ([], [])                        # 18 and 7 are either side of 16
+
+
+def test_the_fourth_penalty_goes_above_when_every_run_ended_over_the_target(tmp_path):
+    _write_run(tmp_path, _final("D-lo", 64, 0, 100.0, 0.9, 0.1, coef=0.01))
+    _write_run(tmp_path, _final("D-mid", 64, 0, 80.0, 0.9, 0.1, coef=0.02))
+    (config,), _ = derive.bracketing(tmp_path)
+    assert config["run"]["name"] == "t1-D-xhi-k64-s0"
+    assert config["objective"]["terms"][0]["controller"]["value"] > 0.02

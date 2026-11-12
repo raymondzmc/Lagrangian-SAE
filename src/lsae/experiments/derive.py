@@ -6,11 +6,17 @@
 - Arm E: the proportional gain of the pilot that met the budget within 2% with the
   least oscillation, then fixed for all seeds.
 
+- Arm D again, if those three all end on one side of k: a fourth value on the other side
+  (``bracketing``). The plan asks for values that bracket the target, chosen from the first
+  results. Its coefficient is read off the line, in log coefficient and log L0, through the
+  two finished runs nearest k, aimed 10% past k.
+
 ``from_runs`` also returns notes for the report: a multiplier at its cap or at zero is
 a finding in itself, and so is a pilot choice.
 """
 
 import json
+import math
 import statistics
 from pathlib import Path
 
@@ -85,4 +91,33 @@ def from_runs(runs_dir: str | Path) -> tuple[list[dict], list[str]]:
         more_configs, more_notes = _from_pilots(runs, k)
         configs += more_configs
         notes += more_notes
+    return configs, notes
+
+
+D_ARMS = ("D-lo", "D-mid", "D-hi")
+BRACKET_MARGIN = 1.10
+
+
+def bracketing(runs_dir: str | Path) -> tuple[list[dict], list[str]]:
+    """One more linear-penalty run for each k and seed whose finished D runs all sit on one side of k."""
+    runs = Path(runs_dir)
+    configs, notes = [], []
+    for k in t1.KS:
+        for seed in t1.SEEDS:
+            points = []
+            for arm in D_ARMS:
+                final = _final(runs, f"t1-{arm}-k{k}-s{seed}")
+                if final is not None:
+                    points.append((final["eval"]["l0"], final["objective"]["l0"]["final"]))
+            below = all(l0 < k for l0, _ in points)
+            if len(points) < 2 or not (below or all(l0 > k for l0, _ in points)):
+                continue
+            (l0_near, c_near), (l0_far, c_far) = sorted(points, key=lambda p: abs(math.log(p[0] / k)))[:2]
+            slope = math.log(l0_far / l0_near) / math.log(c_far / c_near)
+            aim = k * BRACKET_MARGIN if below else k / BRACKET_MARGIN
+            coefficient = c_near * (aim / l0_near) ** (1 / slope)
+            arm = "D-xlo" if below else "D-xhi"
+            configs.append(t1.config(arm, k, seed, coefficient=coefficient))
+            notes.append(f"D k{k}-s{seed}: every finished run ended {'below' if below else 'above'} the target "
+                         f"(nearest: L0 {l0_near:.1f} at {c_near:.4g}); {arm} at {coefficient:.4g} aims at L0 {aim:.1f}")
     return configs, notes

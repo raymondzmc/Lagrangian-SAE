@@ -100,7 +100,7 @@ def test_arm_c_is_the_gemma_scope_2_recipe():
     assert term.penalty.kind == "quadratic_target" and term.target == 64.0
     assert term.controller.model_dump() == {"kind": "ramp", "value": 2.0, "warmup_steps": 25000}
     assert cfg.trainable.activation.bandwidth == 0.001 and cfg.trainable.activation.initial_threshold == 0.001
-    assert cfg.trainable.recon.model_dump() == {"space": "normalised", "reduction": "sum"}
+    assert cfg.trainable.recon.model_dump() == {"space": "normalised", "reduction": "sum", "scale": 1.0}
 
 
 def test_the_uncapped_pilot_uses_the_relative_step_that_matches_the_paper_in_raw_units():

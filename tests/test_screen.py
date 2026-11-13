@@ -225,3 +225,10 @@ def test_the_error_target_is_what_batchtopk_trains_to_in_its_last_tenth_averaged
     assert screen.fvu_target(tmp_path, 16) == pytest.approx(0.21)
     with pytest.raises(ValueError, match="k=64"):
         screen.fvu_target(tmp_path, 64)
+
+
+def test_stage_two_runs_the_arms_sent_on_at_the_longer_length_on_three_seeds():
+    made = screen.stage2_configs(["warm-10", "bw-0.1"])
+    assert len(made) == 12 and {c["run"]["test"] for c in made} == {"screen-long"}
+    assert {c["run"]["name"] for c in made} >= {"scL-warm-10-k16-s0", "scL-bw-0.1-k64-s1"}
+    assert all(RunConfig.model_validate(c).n_steps == 9250 for c in made)

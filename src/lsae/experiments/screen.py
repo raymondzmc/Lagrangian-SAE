@@ -297,6 +297,11 @@ def long_reference_configs() -> list[dict]:
     return [scaled(c, tokens=LONG) for c in reference_configs()]
 
 
+def stage2_configs(arms, seeds=SEEDS) -> list[dict]:
+    """Rule 4 at the longer length, where rule 2 moved the screen: each arm stage 1 sent on, on three seeds."""
+    return [scaled(c, tokens=LONG) for c in configs(arms, seeds)]
+
+
 def scaled(c: dict, *, tokens: float = 1.0, width: float = 1.0) -> dict:
     """A config at a multiple of the testbed's length ("scL-") or width ("scW-"). A longer run draws on the longer split."""
     if (tokens != 1.0) == (width != 1.0):

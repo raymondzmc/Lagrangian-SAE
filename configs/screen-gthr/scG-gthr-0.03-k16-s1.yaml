@@ -1,10 +1,10 @@
 run:
-  name: scL-gthr-0.03-k16-s42
-  test: screen-long
+  name: scG-gthr-0.03-k16-s1
+  test: screen-gpu
   arm: gthr-0.03
-  seed: 42
+  seed: 1
   out_dir: runs
-  device: mps
+  device: cuda
 model:
   name: pythia-70m
 site:
@@ -24,8 +24,8 @@ data:
   - 302000
   batch_contexts: 32
   drop_first_position: true
-  order_seed: 42
-  activation_cache: data/cache/pythia-70m-blocks2-resid_pre-c128-train296k.npy
+  order_seed: 1
+  activation_cache: null
 trainable:
   kind: dictionary
   n_latents: 4096

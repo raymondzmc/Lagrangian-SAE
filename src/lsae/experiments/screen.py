@@ -307,9 +307,10 @@ GLOBAL_THRESHOLD_ARMS = ("gthr-0.01", "gthr-0.03")
 
 
 def global_threshold_configs() -> list[dict]:
-    """The lead author's suggestion of 2026-11-13, after the screen: at the longer length on the laptop, seed 42,
-    beside the laptop's own longer runs of A-nocal and BatchTopK. Two steps, fixed before either was run."""
-    return [scaled(c, tokens=LONG) for c in configs(GLOBAL_THRESHOLD_ARMS)]
+    """The lead author's suggestion of 2026-11-13, after the screen: at the longer length on a rented GPU, three
+    seeds, beside the three-seed stage's runs of A-nocal and BatchTopK. Two steps, fixed before either was run."""
+    return [_on_gpu(scaled(config(arm, k, seed), tokens=LONG), f"scG-{arm}-k{k}-s{seed}", "screen-gpu")
+            for arm in GLOBAL_THRESHOLD_ARMS for k in KS for seed in SEEDS]
 
 
 def stage1c_configs() -> list[dict]:

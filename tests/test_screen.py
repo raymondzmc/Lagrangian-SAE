@@ -232,3 +232,12 @@ def test_stage_two_runs_the_arms_sent_on_at_the_longer_length_on_three_seeds():
     assert len(made) == 12 and {c["run"]["test"] for c in made} == {"screen-long"}
     assert {c["run"]["name"] for c in made} >= {"scL-warm-10-k16-s0", "scL-bw-0.1-k64-s1"}
     assert all(RunConfig.model_validate(c).n_steps == 9250 for c in made)
+
+
+def test_stage_1c_varies_the_warm_start_with_a_wide_kernel_one_setting_at_a_time():
+    made = {c["run"]["arm"]: c for c in screen.stage1c_configs() if c["run"]["name"].endswith("k16-s42")}
+    base = screen.config("warm-10+bw-0.1", 16, 42)
+    assert len(screen.stage1c_configs()) == 6 and all(RunConfig.model_validate(c) for c in screen.stage1c_configs())
+    for arm, path in (("warm-10+bw-0.03", "trainable.activation.bandwidth"), ("warm-10+bw-0.3", "trainable.activation.bandwidth"),
+                      ("warm-30+bw-0.1", "trainable.activation.warm_start.steps")):
+        assert differing(base, made[arm]) == {"run.name", "run.arm", path}

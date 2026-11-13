@@ -68,6 +68,13 @@ hard-concrete family. At k = 16 every variant whose count sent gradient into the
 A-nocal, and the hard-concrete runs with 77% and 98% of their latents dead. In the second
 family the count's gradient stops at the thresholds, as JumpReLU's does, and the
 temperature goes one step lower, the direction that helped.
+
+Stage 1c, fixed when the k = 16 half of stage 1b was in and before any of its own runs.
+The one variant ahead of BatchTopK on both measures at k = 16 was the warm start with the
+wide kernel (explained variance 0.8175 against 0.8154, loss increase 0.356 against 0.365,
+one seed). Stage 1c varies it one setting at a time: the kernel a step narrower and a
+step wider, and the warm start three times as long. Read by rule 3, as its own family
+per arm, so each can go on.
 """
 
 import copy
@@ -112,6 +119,8 @@ STAGE1B_ARMS = (
     "warm-10+bw-0.1", "sched-30+bw-0.1",             # a wide kernel with a warm start, and with a schedule
     "hcsg-t0.01", "hcsg-t0.003",                     # hard-concrete gates whose count does not push on the encoder
 )
+
+STAGE1C_ARMS = ("warm-10+bw-0.03", "warm-10+bw-0.3", "warm-30+bw-0.1")
 
 DUAL_STEP = 0.01  # the paper's, per unit of raw L0 excess
 SCHEDULE_START = N_LATENTS / 4  # about the L0 of a dictionary whose thresholds start at 0.001
@@ -286,6 +295,10 @@ def stage1_configs() -> list[dict]:
 
 def stage1b_configs() -> list[dict]:
     return configs(STAGE1B_ARMS)
+
+
+def stage1c_configs() -> list[dict]:
+    return configs(STAGE1C_ARMS)
 
 
 LONG = 1.85  # 9,250 steps: all 296,000 training contexts once

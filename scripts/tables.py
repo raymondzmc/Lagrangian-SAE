@@ -243,7 +243,8 @@ def screen_tables(finals: list[dict], runs: Path) -> None:
         print(f"\nCandidates (rule 5): {', '.join(r['arm'] for r in ranked if r['candidate'])[:10**6] or 'none'}")
 
 
-TABLES = {"screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
+TABLES = {"screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
+          "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
 def main() -> None:

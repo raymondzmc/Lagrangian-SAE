@@ -1,0 +1,85 @@
+run:
+  name: scG-A-k64-s1
+  test: screen-gpu
+  arm: A
+  seed: 1
+  out_dir: runs
+  device: cuda
+model:
+  name: pythia-70m
+site:
+  input: blocks.2.hook_resid_pre
+  target: blocks.2.hook_resid_pre
+data:
+  token_file: data/tokens/openwebtext-pythia-c128-s42.npy
+  token_sha256: 012232928cf9883f1aa4e4bde8ef45bdf5ca09ecfe73621f260183e50415b67b
+  train:
+  - 0
+  - 296000
+  val:
+  - 296000
+  - 298000
+  test:
+  - 298000
+  - 302000
+  batch_contexts: 32
+  drop_first_position: true
+  order_seed: 1
+  activation_cache: null
+trainable:
+  kind: dictionary
+  n_latents: 4096
+  activation:
+    kind: jumprelu
+    bandwidth: 0.01
+    initial_threshold: 0.001
+  pre_bias: true
+  tied_init: true
+  normalise:
+    kind: unit_mean_sq
+    batches: 100
+  recon:
+    space: normalised
+    reduction: sum
+    scale: 13.72
+  calibration:
+    target_l0: 64.0
+    batches: 1
+    min_threshold: 0.0001
+  aux:
+    k: 256
+    coefficient: 0.03125
+    dead_tokens: 1850000
+objective:
+  terms:
+  - count: l0
+    target: 64.0
+    sense: upper
+    penalty:
+      kind: hinge
+      rho: 0.001
+    controller:
+      kind: dual_ascent
+      step_size: 0.01
+      cap: 5.0
+      ema_momentum: 0.99
+      initial: 0.0
+optim:
+  lr: 0.0005
+  betas:
+  - 0.9
+  - 0.999
+  eps: 1.0e-08
+  schedule: cosine
+  warmup_steps: 616
+  min_lr_factor: 0.1
+  max_grad_norm: 10.0
+  train_contexts: 296000
+log:
+  every_steps: 20
+  checkpoint_every_steps: null
+eval:
+  split: test
+  contexts: 2000
+  batch_contexts: 32
+  spliced_loss: true

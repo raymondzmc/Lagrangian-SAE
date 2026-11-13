@@ -241,3 +241,40 @@ def test_stage_1c_varies_the_warm_start_with_a_wide_kernel_one_setting_at_a_time
     for arm, path in (("warm-10+bw-0.03", "trainable.activation.bandwidth"), ("warm-10+bw-0.3", "trainable.activation.bandwidth"),
                       ("warm-30+bw-0.1", "trainable.activation.warm_start.steps")):
         assert differing(base, made[arm]) == {"run.name", "run.arm", path}
+
+
+# ------------------------------------------------------------------ the three-seed stage on a rented GPU
+
+
+def test_the_gpu_stage_is_the_longer_runs_on_cuda_without_a_cache_under_their_own_names():
+    made = {c["run"]["name"]: c for c in screen.gpu_configs({16: 0.17, 64: 0.11})}
+    long = screen.scaled(screen.config("warm-10+bw-0.1", 16, 0), tokens=screen.LONG)
+    on_gpu = made["scG-warm-10+bw-0.1-k16-s0"]
+    assert differing(long, on_gpu) == {"run.name", "run.test", "run.device", "data.activation_cache"}
+    assert on_gpu["run"]["device"] == "cuda" and on_gpu["data"]["activation_cache"] is None and on_gpu["run"]["test"] == "screen-gpu"
+    assert all(RunConfig.model_validate(c) for c in made.values())
+    three_seed = [a for a in screen.REFERENCE_ARMS + screen.GPU_ARMS + ("fvu",)]
+    assert {n for n in made if n.startswith("scG-")} == {f"scG-{a}-k{k}-s{s}" for a in three_seed for k in (16, 64) for s in (42, 0, 1)}
+    assert made["scG-fvu-k64-s1"]["objective"]["terms"][0]["target"] == 0.11
+
+
+def test_the_gpu_stage_also_runs_the_leading_arms_at_twice_the_width_on_one_seed():
+    made = {c["run"]["name"]: c for c in screen.gpu_configs({16: 0.17, 64: 0.11})}
+    wide = {n: c for n, c in made.items() if n.startswith("scGW-")}
+    assert set(wide) == {f"scGW-{a}-k{k}-s42" for a in screen.GPU_WIDE_ARMS for k in (16, 64)}
+    base = made["scG-BatchTopK-k16-s42"]
+    assert differing(base, wide["scGW-BatchTopK-k16-s42"]) == {"run.name", "run.test", "trainable.n_latents"}
+    assert wide["scGW-BatchTopK-k16-s42"]["trainable"]["n_latents"] == 8192
+    assert wide["scGW-BatchTopK-k16-s42"]["run"]["test"] == "screen-gpu-wide"
+
+
+def test_the_error_target_can_be_read_from_the_longer_runs(tmp_path):
+    import json
+
+    run = tmp_path / "scL-BatchTopK-k16-s42"
+    run.mkdir()
+    (run / "metrics.jsonl").write_text("\n".join(json.dumps({"step": i, "fvu": 0.17}) for i in range(20)) + "\n")
+    (run / "final.json").write_text("{}")
+    assert screen.fvu_target(tmp_path, 16, prefix="scL") == pytest.approx(0.17)
+    with pytest.raises(ValueError):
+        screen.fvu_target(tmp_path, 16)

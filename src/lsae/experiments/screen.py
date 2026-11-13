@@ -255,10 +255,12 @@ def _relaxed(term: dict, k: int, steps: int) -> None:
     term["target_warmup"] = _schedule(0.2, steps)
 
 
-def fvu_target(runs_dir: str | Path, k: int) -> float:
-    """The unexplained variance BatchTopK trains to at budget k: its last tenth of logged steps, averaged over seeds."""
+def fvu_target(runs_dir: str | Path, k: int, prefix: str = "sc") -> float:
+    """The unexplained variance BatchTopK trains to at budget k: its last tenth of logged steps, averaged over seeds.
+
+    ``prefix`` picks the runs: "sc" for the testbed's own length, "scL" for the longer one."""
     levels = []
-    for final in sorted(Path(runs_dir).glob(f"sc-BatchTopK-k{k}-s*/final.json")):
+    for final in sorted(Path(runs_dir).glob(f"{prefix}-BatchTopK-k{k}-s*/final.json")):
         rows = [json.loads(line) for line in (final.parent / "metrics.jsonl").read_text().splitlines()]
         tail = rows[-max(1, len(rows) // 10):]
         levels.append(statistics.fmean(row["fvu"] for row in tail))
@@ -313,6 +315,39 @@ def long_reference_configs() -> list[dict]:
 def stage2_configs(arms, seeds=SEEDS) -> list[dict]:
     """Rule 4 at the longer length, where rule 2 moved the screen: each arm stage 1 sent on, on three seeds."""
     return [scaled(c, tokens=LONG) for c in configs(arms, seeds)]
+
+
+# The three-seed stage on a rented GPU, from 2026-11-12 22:45 on the lead author's word (the laptop
+# needed 14 minutes a run at the longer length). Everything compared there is run there: the shared
+# arms, the three variants stage 1 sent on, and the three neighbours of the leading one from stage
+# 1c, which go straight to three seeds at the longer length because a run costs about two minutes.
+# The error-targeted arm takes its target from the laptop's longer BatchTopK runs. Activations are
+# read from the model, not from a cache.
+GPU_ARMS = ("warm-10+bw-0.1", "warm-10", "bw-0.1", "warm-10+bw-0.03", "warm-10+bw-0.3", "warm-30+bw-0.1")
+GPU_WIDE_ARMS = ("A-nocal", "BatchTopK", "warm-10+bw-0.1", "warm-10", "bw-0.1")  # rule 6's wider run, also at the longer length
+
+
+def _on_gpu(c: dict, name: str, test: str) -> dict:
+    c = copy.deepcopy(c)
+    c["run"].update({"name": name, "test": test, "device": "cuda"})
+    c["data"]["activation_cache"] = None
+    return c
+
+
+def gpu_configs(fvu_targets: dict[int, float]) -> list[dict]:
+    """Every run of the rented-GPU stage; ``fvu_targets`` maps a budget to the error-targeted arm's target."""
+    out = []
+    for arm in REFERENCE_ARMS + GPU_ARMS + ("fvu",):
+        for k in KS:
+            for seed in SEEDS:
+                c = scaled(config(arm, k, seed, fvu_target=fvu_targets[k] if arm == "fvu" else None), tokens=LONG)
+                out.append(_on_gpu(c, f"scG-{arm}-k{k}-s{seed}", "screen-gpu"))
+    for arm in GPU_WIDE_ARMS:
+        for k in KS:
+            c = scaled(config(arm, k, SCREEN_SEED), tokens=LONG)
+            c["trainable"]["n_latents"] *= 2
+            out.append(_on_gpu(c, f"scGW-{arm}-k{k}-s{SCREEN_SEED}", "screen-gpu-wide"))
+    return out
 
 
 def scaled(c: dict, *, tokens: float = 1.0, width: float = 1.0) -> dict:

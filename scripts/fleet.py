@@ -243,7 +243,18 @@ def cmd_launch(args) -> None:
         if shipped.returncode != 0:
             print(f"{m['id']}: ship failed: {shipped.stderr.strip()[:200]}")
             continue
-        started = ssh(m, f"cd {WORKDIR} || exit 1; mkdir -p logs; nohup bash scripts/remote/preflight.sh "
+        job = "preflight.sh"
+        if args.job == "screen":  # small runs, several at a time; their token files go up from here (screen.sh says why)
+            job = f"screen.sh {args.parallel}"
+            files = sorted({yaml.safe_load((source / p).read_text())["data"]["token_file"] for p in queue})
+            files += [str(Path(f).with_suffix(".json")) for f in files]
+            sent = subprocess.run(f"COPYFILE_DISABLE=1 tar --no-xattrs -czf - {' '.join(files)} | ssh -F {ssh_config(m)} "
+                                  f"-p {m['port']} root@{m['host']} \"tar -C {WORKDIR} -xzf - --no-same-owner\"",
+                                  shell=True, capture_output=True, text=True, cwd=ROOT, timeout=1800)
+            if sent.returncode != 0:
+                print(f"{m['id']}: token files not sent: {sent.stderr.strip()[:200]}")
+                continue
+        started = ssh(m, f"cd {WORKDIR} || exit 1; mkdir -p logs; nohup bash scripts/remote/{job} "
                          f"{' '.join(queue)} > logs/preflight.log 2>&1 < /dev/null &")
         if started.returncode != 0:
             print(f"{m['id']}: launch failed: {started.stderr.strip()[:200]}")
@@ -406,6 +417,9 @@ def main() -> None:
     p.add_argument("plan")
     p.add_argument("--source", help="another checkout of this repository to ship from (default: this one)")
     p.add_argument("--label", help="only machines rented under this label")
+    p.add_argument("--job", choices=["preflight", "screen"], default="preflight",
+                   help="screen: the lean job for the small-scale screen (scripts/remote/screen.sh)")
+    p.add_argument("--parallel", type=int, default=4, help="with --job screen: runs at a time on the machine")
     p.set_defaults(run=cmd_launch)
     sub.add_parser("status").set_defaults(run=cmd_status)
     p = sub.add_parser("fetch")

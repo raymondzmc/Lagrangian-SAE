@@ -104,9 +104,9 @@ GPT2_TOKEN_FILE = "openwebtext-gpt2-s42.npy"
 
 def pinned_token_files() -> dict[str, str]:
     """The sha256 each token file must have, by file name, as the experiments pin them."""
-    from lsae.experiments import t3
+    from lsae.experiments import screen, t3
 
-    pinned = {GPT2_TOKEN_FILE: T1_TOKEN_SHA256}
+    pinned = {GPT2_TOKEN_FILE: T1_TOKEN_SHA256, Path(screen.TOKEN_FILE).name: screen.TOKEN_SHA256}
     if t3.QWEN.token_sha256 is not None:
         pinned[Path(t3.QWEN.token_file).name] = t3.QWEN.token_sha256
     return pinned

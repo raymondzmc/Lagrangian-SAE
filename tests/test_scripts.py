@@ -314,3 +314,15 @@ def test_a_local_queue_claims_a_run_once_and_takes_over_a_claim_whose_process_is
     assert not run_local.claim(run_dir)           # held by a live process (this one)
     (run_dir / ".lock").write_text("999999999")   # no such process
     assert run_local.claim(run_dir) and (run_dir / ".lock").read_text() == str(os.getpid())
+
+
+def test_rescoring_names_the_measures_that_changed_beyond_the_tolerance():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("rescore", "scripts/rescore.py")
+    rescore = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rescore)
+    first = {"l0": 16.128, "explained_variance": 0.82064, "ce_delta": 0.3799, "dead_frac": 0.0012}
+    again = {"l0": 16.0, "explained_variance": 0.82064, "ce_delta": 0.37991, "dead_frac": 0.0012}
+    assert rescore.differs(first, again, tolerance=1e-3) == ["l0"]
+    assert rescore.differs(first, first, tolerance=1e-3) == []

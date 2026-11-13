@@ -9,10 +9,12 @@ One line per test. Outcomes go in `reports/`.
 | T3 neuron-basis pilot | done | A clear gain (rule 3) on GPT-2 small and on Qwen2.5-0.5B: learned thresholds lower KL against uniform top-k by 74% to 86% and by 41% to 61%. A fixed coefficient matches the multiplier at equal sparsity. `reports/2026-11-12-t3.md` |
 | T4 reproduce a published miss | done | Mixed: the JumpReLU baseline ends 3% to 27% over its target depending on coefficient and budget, the multiplier within 0.8%; cross-layer TopK is on target at equal or lower error. `reports/2026-11-12-t4.md` |
 | T5 toy faithfulness | done | Negative: a floor on second-layer L0 recovers the two-step circuit in 2 of 10 seeds. `reports/2026-11-12-t5.md` |
+| Small-scale screen (not in the plan) | done | Three ways to keep the Lagrangian formulation match BatchTopK on a Pythia-70M testbed (three seeds, 38M tokens); none beats it by the margin. Best: BatchTopK warm start, then thresholds under the multiplier, kernel 0.03 (+0.001 to +0.0016 explained variance). `reports/2026-11-13-screen.md` |
 
 Week-1 decision: `reports/2026-11-12-week1-decision.md`. The outcomes select the
 neuron-basis branch; the report recommends one test at 2B to 4B scale before choosing a
-venue. The lead author decides. Spent on vast.ai: $184.77 of $467.41; no machine is running.
+venue. The lead author decides. Spent on vast.ai: $186.00 of $467.41 ($184.77 in week 1, $1.22 on the
+screen); no machine is running (checked 2026-11-13 08:29 UTC).
 
 ## Changes to the plan
 
@@ -128,3 +130,9 @@ What the projection does not cover:
 
 The same six runs took 194 ms a step for arm A before the activation reader was changed
 (`src/lsae/data/activations.py`); those runs are kept under `runs/_tl_reader/`.
+- 2026-11-12 and 13, asked for by the lead author after T1: a small-scale screen of ways to
+  keep the Lagrangian formulation (`src/lsae/experiments/screen.py`). Run on the laptop and,
+  for its three-seed stage, on two rented RTX 4090s on the lead author's word ("Just do
+  that, stop it and rent some cheap GPUs", after an estimate of at most 3 GPU-hours and a
+  cap of $3; it cost $1.22). The screen's own departures from its reading rule are listed in
+  its report, section 5.

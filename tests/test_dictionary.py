@@ -353,3 +353,161 @@ def test_state_round_trips_including_scales_and_counters():
     y2, a2 = clone.reconstruct(b.x_in)
     assert torch.equal(y1, y2) and torch.equal(a1, a2)
     assert torch.equal(clone.tokens_since_fired, m.tokens_since_fired)
+
+
+# ------------------------------------------------------- variants tried in the small-scale screen
+
+JUMP = {"kind": "jumprelu", "bandwidth": 0.01, "initial_threshold": 0.001}
+
+
+def test_with_the_pre_gradient_the_count_also_reaches_the_encoder():
+    m = make(activation={**JUMP, "bandwidth": 0.5, "pre_gradient": True}, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    out = m.training_step(b)
+    out.counts["l0"].ste.sum().backward()
+    assert torch.count_nonzero(m.W_enc.grad) > 0 and torch.count_nonzero(m.threshold.grad) > 0
+
+
+WARM = {**JUMP, "warm_start": {"k": 5, "steps": 2, "threshold_momentum": 0.0}}
+
+
+def test_a_warm_start_selects_like_batchtopk_and_leaves_the_thresholds_alone():
+    m = make(activation=WARM, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    out = m.training_step(b)
+    assert out.counts["l0"].hard.mean().item() == pytest.approx(5.0)
+    assert out.counts["l0"].hard.min() < out.counts["l0"].hard.max()
+    assert not out.counts["l0"].ste.requires_grad
+    (out.task_loss + out.counts["l0"].ste.sum()).backward()
+    assert m.threshold.grad is None or torch.count_nonzero(m.threshold.grad) == 0
+    assert torch.allclose(m.threshold, torch.full((N_LATENTS,), 0.001))
+    assert m.inference_threshold.item() == pytest.approx(out.acts[out.acts > 0].min().item())
+
+
+def test_after_the_warm_start_every_threshold_is_the_running_one_and_the_gate_is_jumprelu():
+    m = make(activation=WARM, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    for _ in range(2):
+        out = m.training_step(b)
+        m.after_optimizer_step()
+    running = out.acts[out.acts > 0].min().item()
+    assert torch.allclose(m.threshold, torch.full((N_LATENTS,), running))
+    out = m.training_step(b)
+    assert out.counts["l0"].ste.requires_grad
+    assert torch.equal(out.acts != 0, m._pre(b.x_in) > m.threshold)
+    # same batch, thresholds at the smallest kept value: everything it kept but the value that set it
+    assert int((out.acts != 0).sum()) == 5 * 200 - 1
+    _, acts = m.reconstruct(b.x_in)
+    assert torch.equal(acts, out.acts)
+
+
+def test_during_the_warm_start_inference_uses_the_running_threshold():
+    m = make(activation=WARM, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    out = m.training_step(b)
+    _, acts = m.reconstruct(b.x_in)
+    assert torch.equal(acts != 0, out.acts > m.inference_threshold)
+
+
+def test_a_warm_start_and_calibration_are_not_combined():
+    with pytest.raises(ValueError, match="warm"):
+        make(activation=WARM)   # the base section calibrates
+
+
+HARD_CONCRETE = {"kind": "hard_concrete", "temperature": 0.05, "beta": 2 / 3, "stretch": [-0.1, 1.1],
+                 "initial_threshold": 0.3}
+
+
+def test_hard_concrete_gates_are_between_zero_and_one_and_random_while_training():
+    m = make(activation=HARD_CONCRETE, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    first, second = m.training_step(b).acts, m.training_step(b).acts
+    z = torch.relu(m._pre(b.x_in))
+    assert not torch.equal(first, second)
+    assert (first >= 0).all() and (first <= z + 1e-6).all()
+    assert ((first == 0) & (z > 0)).any() and ((first == z) & (z > 0)).any()   # gates reach exactly 0 and exactly 1
+
+
+def test_hard_concrete_inference_is_the_deterministic_gate():
+    m = make(activation=HARD_CONCRETE, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    _, acts = m.reconstruct(b.x_in)
+    _, again = m.reconstruct(b.x_in)
+    z = m._pre(b.x_in)
+    gate = (torch.sigmoid((z - m.threshold) / 0.05) * 1.2 - 0.1).clamp(0, 1)
+    assert torch.equal(acts, again)
+    assert torch.allclose(acts, torch.relu(z) * gate, atol=1e-6)
+
+
+def test_the_hard_concrete_count_is_the_expected_number_of_open_gates_and_reaches_encoder_and_thresholds():
+    m = make(activation=HARD_CONCRETE, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    out = m.training_step(b)
+    z = m._pre(b.x_in).detach()
+    logit = (z - m.threshold.detach()) / 0.05
+    expected = torch.sigmoid(logit - (2 / 3) * math.log(0.1 / 1.1)).sum(-1)
+    assert torch.allclose(out.counts["l0"].ste.detach(), expected, rtol=1e-5)
+    # the controller sees what inference would count
+    _, acts = m.reconstruct(b.x_in)
+    assert torch.equal(out.counts["l0"].hard, (acts != 0).sum(-1).float())
+    out.counts["l0"].ste.sum().backward()
+    assert torch.count_nonzero(m.threshold.grad) > 0 and torch.count_nonzero(m.W_enc.grad) > 0
+
+
+def test_the_sampled_open_share_matches_the_expected_count():
+    m = make(activation=HARD_CONCRETE, calibration=None)
+    b = batch(n_tokens=2000)
+    m.fit_scales([b])
+    torch.manual_seed(0)
+    with torch.no_grad():
+        m.b_enc.fill_(1.0)   # keep pre-activations positive, so a gate that opens shows as a nonzero activation
+        m.threshold.fill_(1.0)   # and the thresholds in the middle of them, so gates are neither all open nor all shut
+    outs = [m.training_step(b) for _ in range(20)]
+    sampled = torch.stack([(o.acts != 0).sum(-1).float() for o in outs]).mean()
+    assert sampled.item() == pytest.approx(outs[0].counts["l0"].ste.mean().item(), rel=0.02)
+
+
+@pytest.mark.parametrize("surrogate", ["l1", "tanh"])
+def test_a_relu_dictionary_counts_positive_latents_and_penalises_a_surrogate(surrogate):
+    m = make(activation={"kind": "relu", "surrogate": surrogate, "tanh_scale": 4.0}, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    out = m.training_step(b)
+    acts = torch.relu(m._pre(b.x_in))
+    assert torch.equal(out.acts, acts.detach())
+    assert torch.equal(out.counts["l0"].hard, (acts > 0).sum(-1).float())
+    want = acts.sum(-1) if surrogate == "l1" else torch.tanh(4.0 * acts).sum(-1)
+    assert torch.allclose(out.counts["l0"].ste, want)
+    out.counts["l0"].ste.sum().backward()
+    assert torch.count_nonzero(m.W_enc.grad) > 0
+    _, at_inference = m.reconstruct(b.x_in)
+    assert torch.equal(at_inference, acts.detach())
+
+
+def test_the_dead_share_and_the_unweighted_auxiliary_error_are_reported_as_a_count():
+    m = make(aux={"k": 3, "coefficient": 0.5, "dead_tokens": 1000})
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    with torch.no_grad():
+        m.threshold[:16] = 1e6  # sixteen of 64 latents that cannot fire
+        m.tokens_since_fired[:16] = 5000
+    out = m.training_step(b)
+    dead = out.counts["dead"]
+    assert dead.hard.tolist() == [0.25] and not dead.hard.requires_grad
+    assert dead.ste.requires_grad and 0.5 * dead.ste.mean().item() == pytest.approx(out.aux_loss.item(), rel=1e-6)
+
+
+def test_without_an_auxiliary_loss_there_is_no_dead_count():
+    m = make(aux=None)
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    assert "dead" not in m.training_step(b).counts

@@ -2,7 +2,7 @@
 
     x' = x_in / in_scale                       (scalar scale, fitted once before training)
     z  = W_enc (x' - b_dec) + b_enc            (the bias subtraction only when pre_bias)
-    a  = activation(z)                         (jumprelu | topk | batchtopk)
+    a  = activation(z)                         (jumprelu | topk | batchtopk | hard_concrete | relu)
     y' = a W_dec + b_dec                       (decoder rows kept at unit norm)
 
 The decoder is used through ``F.normalize``, so its gradient never has a component
@@ -44,9 +44,9 @@ class Dictionary(nn.Module):
         self.W_enc = nn.Parameter(encoder)
         self.b_enc = nn.Parameter(torch.zeros(self.n))
         self.b_dec = nn.Parameter(torch.zeros(d_out))
-        if cfg.activation.kind == "jumprelu":
+        if cfg.activation.kind in ("jumprelu", "hard_concrete"):
             self.threshold = nn.Parameter(torch.full((self.n,), float(cfg.activation.initial_threshold)))
-        if cfg.activation.kind == "batchtopk":
+        if cfg.activation.kind == "batchtopk" or self._warm_start() is not None:
             self.register_buffer("inference_threshold", torch.tensor(-1.0))
 
         self.register_buffer("in_scale", torch.tensor(1.0))
@@ -107,40 +107,72 @@ class Dictionary(nn.Module):
             x = x - self.b_dec
         return x @ self.W_enc.T + self.b_enc
 
+    def _warm_start(self):
+        return getattr(self.cfg.activation, "warm_start", None)
+
+    def _warming(self) -> bool:
+        """Whether a jumprelu dictionary is still in the steps that select like BatchTopK."""
+        warm = self._warm_start()
+        return warm is not None and int(self.steps) < warm.steps
+
     def _activate(self, z: torch.Tensor, training: bool) -> tuple[torch.Tensor, Count]:
         act = self.cfg.activation
-        if act.kind == "jumprelu":
-            acts = jumprelu(z, self.threshold, act.bandwidth)
-            ste = step(z, self.threshold, act.bandwidth).sum(-1)
+        if act.kind == "jumprelu" and not self._warming():
+            acts = jumprelu(z, self.threshold, act.bandwidth, act.pre_gradient)
+            ste = step(z, self.threshold, act.bandwidth, act.pre_gradient).sum(-1)
             return acts, Count(ste=ste, hard=ste.detach())
+        if act.kind == "hard_concrete":
+            return self._hard_concrete(z, training)
         r = torch.relu(z)
+        if act.kind == "relu":
+            surrogate = r if act.surrogate == "l1" else torch.tanh(act.tanh_scale * r)
+            return r, Count(ste=surrogate.sum(-1), hard=(r.detach() > 0).sum(-1).to(z.dtype))
         if act.kind == "topk":
             values, indices = r.topk(act.k, dim=-1, sorted=False)
             acts = torch.zeros_like(r).scatter_(-1, indices, values)
-        elif training:  # batchtopk: one budget of k per token, shared across the batch
-            flat = r.flatten()
-            values, indices = flat.topk(act.k * r.shape[0], sorted=False)
-            acts = torch.zeros_like(flat).scatter_(0, indices, values).view_as(r)
-            self._update_inference_threshold(acts)
-        else:
-            if self.inference_threshold < 0:
-                raise RuntimeError("batchtopk has no inference threshold yet: the run ended before "
-                                   "threshold_start_step, and without one every positive pre-activation passes")
-            acts = r * (r > self.inference_threshold)
+        else:  # batchtopk, or a jumprelu dictionary in its warm start
+            if act.kind == "batchtopk":
+                k, momentum, start = act.k, act.threshold_momentum, act.threshold_start_step
+            else:
+                k, momentum, start = act.warm_start.k, act.warm_start.threshold_momentum, 0
+            if training:  # one budget of k per token, shared across the batch
+                flat = r.flatten()
+                values, indices = flat.topk(k * r.shape[0], sorted=False)
+                acts = torch.zeros_like(flat).scatter_(0, indices, values).view_as(r)
+                self._update_inference_threshold(acts, momentum, start)
+            else:
+                if self.inference_threshold < 0:
+                    raise RuntimeError("batchtopk has no inference threshold yet: the run ended before "
+                                       "threshold_start_step, and without one every positive pre-activation passes")
+                acts = r * (r > self.inference_threshold)
         hard = (acts.detach() != 0).sum(-1).to(z.dtype)
         return acts, Count(ste=hard, hard=hard)
 
-    @torch.no_grad()
-    def _update_inference_threshold(self, acts: torch.Tensor) -> None:
+    def _hard_concrete(self, z: torch.Tensor, training: bool) -> tuple[torch.Tensor, Count]:
         act = self.cfg.activation
+        low, high = act.stretch
+        logit = (z - self.threshold) / act.temperature
+        r = torch.relu(z)
+        deterministic = (torch.sigmoid(logit) * (high - low) + low).clamp(0.0, 1.0)
+        hard = ((r * deterministic).detach() != 0).sum(-1).to(z.dtype)  # what inference would count
+        if not training:
+            return r * deterministic, Count(ste=hard, hard=hard)
+        u = torch.rand_like(z).clamp(1e-6, 1.0 - 1e-6)
+        sample = torch.sigmoid((torch.log(u) - torch.log1p(-u) + logit) / act.beta)
+        gate = (sample * (high - low) + low).clamp(0.0, 1.0)
+        expected_open = torch.sigmoid(logit - act.beta * math.log(-low / high)).sum(-1)
+        return r * gate, Count(ste=expected_open, hard=hard)
+
+    @torch.no_grad()
+    def _update_inference_threshold(self, acts: torch.Tensor, momentum: float, start_step: int) -> None:
         kept = acts[acts > 0]
-        if int(self.steps) < act.threshold_start_step or kept.numel() == 0:
+        if int(self.steps) < start_step or kept.numel() == 0:
             return
         smallest = kept.min()
         if self.inference_threshold < 0:
             self.inference_threshold.copy_(smallest)
         else:
-            self.inference_threshold.mul_(act.threshold_momentum).add_((1 - act.threshold_momentum) * smallest)
+            self.inference_threshold.mul_(momentum).add_((1 - momentum) * smallest)
 
     def training_step(self, batch: Batch) -> StepOutput:
         self._require_scales()
@@ -168,12 +200,20 @@ class Dictionary(nn.Module):
                 "fvu": float(sse.mean() / variance),
                 "l0": float(count.hard.mean()),
             }
-        aux_loss = self._aux_loss(z, y, y_hat)
-        return StepOutput(task_loss=task_loss, aux_loss=aux_loss, counts={"l0": count},
+        counts = {"l0": count}
+        aux_loss = torch.zeros((), device=z.device, dtype=z.dtype)
+        if self.cfg.aux is not None:
+            error = self._aux_error(z, y, y_hat)
+            aux_loss = self.cfg.aux.coefficient * error
+            # The dead share with the unweighted error as its surrogate, so that an objective term
+            # can put the auxiliary loss under a multiplier (its coefficient here is then zero).
+            dead_share = (self.tokens_since_fired >= self.cfg.aux.dead_tokens).to(z.dtype).mean()
+            counts["dead"] = Count(ste=error.reshape(1), hard=dead_share.reshape(1))
+        return StepOutput(task_loss=task_loss, aux_loss=aux_loss, counts=counts,
                           acts=acts.detach(), metrics=metrics)
 
-    def _aux_loss(self, z: torch.Tensor, y: torch.Tensor, y_hat: torch.Tensor) -> torch.Tensor:
-        """Dead latents reconstruct the main reconstruction's residual.
+    def _aux_error(self, z: torch.Tensor, y: torch.Tensor, y_hat: torch.Tensor) -> torch.Tensor:
+        """Dead latents reconstruct the main reconstruction's residual; unweighted.
 
         Form taken from dictionary_learning (trainers/top_k.py, get_auxiliary_loss), which
         follows OpenAI's normalized_mse: squared error of the dead latents' top-k
@@ -181,8 +221,6 @@ class Dictionary(nn.Module):
         """
         aux = self.cfg.aux
         zero = torch.zeros((), device=z.device, dtype=z.dtype)
-        if aux is None:
-            return zero
         dead = self.tokens_since_fired >= aux.dead_tokens
         n_dead = int(dead.sum())
         if n_dead == 0:
@@ -193,7 +231,7 @@ class Dictionary(nn.Module):
         residual = (y - y_hat).detach()
         error = (residual - aux_acts @ self._rows()[dead]).pow(2).sum(-1).mean()
         variance = (residual - residual.mean(0)).pow(2).sum(-1).mean()
-        return aux.coefficient * (error / variance).nan_to_num(0.0)
+        return (error / variance).nan_to_num(0.0)
 
     @torch.no_grad()
     def reconstruct(self, x_in: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -207,9 +245,14 @@ class Dictionary(nn.Module):
     @torch.no_grad()
     def after_optimizer_step(self) -> None:
         self.W_dec.data = F.normalize(self.W_dec.data, dim=1)
-        if self.cfg.activation.kind == "jumprelu":
+        if self.cfg.activation.kind in ("jumprelu", "hard_concrete"):
             self.threshold.clamp_(min=0.0)  # below zero the gate would pass negative pre-activations
         self.steps += 1
+        warm = self._warm_start()
+        if warm is not None and int(self.steps) == warm.steps:
+            if self.inference_threshold < 0:
+                raise RuntimeError("the warm start ended without a running threshold to start the thresholds from")
+            self.threshold.fill_(float(self.inference_threshold))
 
     # -------------------------------------------------------------------- stats
 

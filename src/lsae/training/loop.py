@@ -47,7 +47,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
         trainable.fit_scales([source.batch])
     elif section.kind == "dictionary":
         source = ActivationSource(model, cfg.site, train_tokens, cfg.data.batch_contexts,
-                                  cfg.data.drop_first_position, device, order=order)
+                                  cfg.data.drop_first_position, device, order=order,
+                                  cache=cfg.data.activation_cache)
         n_scale = section.normalise.batches if section.normalise.kind != "none" else 0
         n_calibrate = section.calibration.batches if section.calibration is not None else 0
         first = list(itertools.islice(iter(source), max(n_scale, n_calibrate)))

@@ -221,3 +221,15 @@ def test_the_run_record_names_the_installed_versions():
 def test_the_run_record_says_how_activations_were_read(tmp_path):
     final = execute(make_cfg(tmp_path), model=tiny_model())
     assert final["activation_reader"] == "fused"
+
+
+def test_a_run_can_read_its_training_activations_from_a_cache_and_says_so(tmp_path):
+    from lsae.data.activations import write_activation_cache
+
+    cfg = make_cfg(tmp_path)
+    model = tiny_model()
+    write_activation_cache(model, cfg.site.input, tiny_tokens(88)[:64], tmp_path / "cache.npy", batch_contexts=4, device="cpu")
+    live = execute(cfg, model=model)
+    stored = execute(make_cfg(tmp_path, name="unit-cached", data__activation_cache=str(tmp_path / "cache.npy")), model=model)
+    assert stored["activation_reader"] == "cache"
+    assert stored["eval"]["explained_variance"] == pytest.approx(live["eval"]["explained_variance"], abs=2e-3)

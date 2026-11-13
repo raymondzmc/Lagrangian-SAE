@@ -10,10 +10,16 @@ dictionary's own step. ``read_site_fused`` uses the fused forward pass of
 ``lsae.data.fused`` (37 ms, relative difference 1.6e-6). A source uses the fused reader
 only after checking it against TransformerLens on its first batch, and says which one
 it used.
+
+For the small-scale screens, where many short runs read the same contexts, a site's
+activations can instead be written to disk once (``write_activation_cache``, half
+precision) and read back. A source reads a cache only after its first batch has been
+checked against the model, and then says "cache".
 """
 
 import re
 from collections.abc import Iterator
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -97,16 +103,66 @@ def site_widths(model, site: SiteSection) -> tuple[int, int]:
     return x_in.shape[-1], x_tgt.shape[-1]
 
 
+CACHE_TOLERANCE = 2e-3  # largest relative difference from the model at which a half-precision cache is read
+
+
+@torch.no_grad()
+def write_activation_cache(model, hook: str, tokens: np.ndarray, path: str | Path, batch_contexts: int,
+                           device: str) -> tuple[int, int, int]:
+    """Write one site's activations at every position of ``tokens``, in row order: float16 [contexts, positions, width]."""
+    site = SiteSection(input=hook, target=hook)
+    _check_hooks(model, site)
+    out = None
+    for start in range(0, tokens.shape[0], batch_contexts):
+        rows = np.asarray(tokens[start:start + batch_contexts]).astype(np.int64)
+        x, _ = read_site(model, site, torch.from_numpy(rows).to(device))
+        if out is None:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            out = np.lib.format.open_memmap(path, mode="w+", dtype=np.float16, shape=(tokens.shape[0], *x.shape[1:]))
+        half = x.cpu().numpy().astype(np.float16)
+        if not np.isfinite(half).all():
+            raise ValueError(f"activations at {hook} do not fit half precision")
+        out[start:start + rows.shape[0]] = half
+    out.flush()
+    return out.shape
+
+
 class ActivationSource:
     def __init__(self, model, site: SiteSection, tokens: np.ndarray, batch_contexts: int,
-                 drop_first_position: bool, device: str, order: np.ndarray | None = None):
+                 drop_first_position: bool, device: str, order: np.ndarray | None = None,
+                 cache: str | Path | None = None):
         _check_hooks(model, site)
         self.model, self.site, self.tokens = model, site, tokens
         self.order = np.arange(tokens.shape[0]) if order is None else np.asarray(order)
         self.batch_contexts = batch_contexts
         self.first = 1 if drop_first_position else 0
         self.device = device
+        self.cache = None
+        if cache is not None:
+            self._open_cache(cache)
+            self.reader = "cache"
+            return
         self.reader = choose_reader(model, site, self.token_batch(0)) if len(self) > 0 else "transformer_lens"
+
+    def _open_cache(self, path: str | Path) -> None:
+        """Read activations from ``path``, after checking its first batch against the model."""
+        if self.site.input != self.site.target:
+            raise ValueError("a cache holds one site; a transcoder reads two and cannot use it")
+        self.cache = np.load(path, mmap_mode="r")
+        if self.cache.shape[:2] != self.tokens.shape:
+            raise ValueError(f"{path} holds {self.cache.shape[0]} contexts of {self.cache.shape[1]} positions; "
+                             f"the split has {self.tokens.shape[0]} contexts of {self.tokens.shape[1]}")
+        if len(self) > 0:
+            reference, _ = read_site(self.model, self.site, self.token_batch(0))
+            difference = _relative_difference(self._cached(0), reference)
+            if not difference < CACHE_TOLERANCE:
+                raise ValueError(f"{path} does not hold this model's activations at {self.site.input} for these "
+                                 f"contexts: relative difference {difference:.3g} on the first batch")
+
+    def _cached(self, index: int) -> torch.Tensor:
+        picked = self.order[index * self.batch_contexts:(index + 1) * self.batch_contexts]
+        rows = np.stack([self.cache[i] for i in picked]).astype(np.float32)
+        return torch.from_numpy(rows).to(self.device)
 
     def __len__(self) -> int:
         return len(self.order) // self.batch_contexts
@@ -117,6 +173,12 @@ class ActivationSource:
         return torch.from_numpy(rows.astype(np.int64)).to(self.device)
 
     def __iter__(self) -> Iterator[Batch]:
+        if self.cache is not None:
+            for index in range(len(self)):
+                x = self._cached(index)
+                flat = x[:, self.first:].reshape(-1, x.shape[-1])
+                yield Batch(x_in=flat, x_tgt=flat)
+            return
         read = read_site_fused if self.reader == "fused" else read_site
         for index in range(len(self)):
             x_in, x_tgt = read(self.model, self.site, self.token_batch(index))

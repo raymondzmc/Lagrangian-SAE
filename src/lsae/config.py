@@ -47,6 +47,9 @@ class DataSection(Strict):
     batch_contexts: int
     drop_first_position: bool
     order_seed: int | None  # permutes the training contexts; None keeps file order
+    # A file of the input site's activations for the train split (scripts/cache_activations.py), read
+    # in place of running the model. Added for the small-scale screens; absent in every run before.
+    activation_cache: str | None = None
 
     @model_validator(mode="after")
     def _splits_are_disjoint(self):
@@ -64,10 +67,44 @@ class ToyDataSection(Strict):
     steps: int
 
 
+class BatchTopKWarmStart(Strict):
+    """The first ``steps`` steps select like BatchTopK; the thresholds then all start at its running threshold."""
+
+    k: int
+    steps: int
+    threshold_momentum: float
+
+
 class JumpReLUActivation(Strict):
     kind: Literal["jumprelu"]
     bandwidth: float
     initial_threshold: float  # used as is when there is no calibration
+    # The two below were added for the small-scale screen and are absent in every run before it.
+    pre_gradient: bool = False  # the gate's kernel gradient also goes to the pre-activations
+    warm_start: BatchTopKWarmStart | None = None
+
+
+class HardConcreteActivation(Strict):
+    """A stochastic gate per latent and token (Louizos et al. 2018, arXiv 1712.01312), opened by z - threshold.
+
+    While training, ``gate = clamp(sigmoid((log u - log(1 - u) + (z - theta) / temperature) / beta) * (r - l) + l, 0, 1)``
+    with u uniform and (l, r) the stretch; at inference the noise is dropped. The count the
+    penalty sees is the expected number of open gates, which is differentiable.
+    """
+
+    kind: Literal["hard_concrete"]
+    temperature: float  # in units of the pre-activation
+    beta: float
+    stretch: tuple[float, float]
+    initial_threshold: float
+
+
+class ReLUActivation(Strict):
+    """No gate: the penalty acts on a surrogate of the count, the sum of activations or of their tanh."""
+
+    kind: Literal["relu"]
+    surrogate: Literal["l1", "tanh"]
+    tanh_scale: float
 
 
 class TopKActivation(Strict):
@@ -83,7 +120,8 @@ class BatchTopKActivation(Strict):
 
 
 Activation = Annotated[
-    JumpReLUActivation | TopKActivation | BatchTopKActivation, Field(discriminator="kind")
+    JumpReLUActivation | TopKActivation | BatchTopKActivation | HardConcreteActivation | ReLUActivation,
+    Field(discriminator="kind"),
 ]
 
 
@@ -129,6 +167,8 @@ class DictionarySection(Strict):
     def _calibration_needs_thresholds(self):
         if self.calibration is not None and self.activation.kind != "jumprelu":
             raise ValueError("calibration sets thresholds; only the jumprelu activation has them")
+        if self.calibration is not None and self.activation.warm_start is not None:
+            raise ValueError("a warm start sets the thresholds when it ends; it is not combined with calibration")
         return self
 
 
@@ -197,6 +237,13 @@ class CLTSection(Strict):
     aux: Annotated[PooledAuxK | PreActivationAux, Field(discriminator="kind")] | None
     tanh_scale: float | None  # when set, also report the tanh measures of activation times decoder norm
     dead_tokens: int  # a latent is reported dead after this many tokens without firing
+
+    @model_validator(mode="after")
+    def _the_screen_variants_are_for_one_dictionary(self):
+        act = self.activation
+        if act.kind == "jumprelu" and (act.pre_gradient or act.warm_start is not None):
+            raise ValueError("pre_gradient and warm_start are implemented for a single dictionary only")
+        return self
 
 
 class ThresholdMask(Strict):

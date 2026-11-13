@@ -31,6 +31,7 @@ REVISION = "f02886b54795e8acabceb637ca119f9ae8f19d3f"  # the dataset's only revi
 TOKENIZERS = {
     "gpt2": ("openai-community/gpt2", "607a30d783dfa663caf39e06633721c8d4cfcd7e"),
     "qwen2.5": ("Qwen/Qwen2.5-0.5B", "060db6499f32faf8b98477b0a26969ef7d8b9987"),
+    "pythia-70m": ("EleutherAI/pythia-70m", "a39f36b100fe8a5377810d56c3f4789b9c53ac42"),
 }
 
 

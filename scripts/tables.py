@@ -10,6 +10,9 @@
   latents, the outcome by the reading rules, the allocation by layer, and the candidates the
   multiplier's step was chosen among.
 - ``t5``: per arm, how many seeds recover the two-step circuit.
+- ``screen``: the small-scale screen. The summary table, whether the testbed reproduces T1's
+  reading of the shared arms, every variant against A-nocal and BatchTopK on the seeds it
+  has, which variants stage 1 sends on, and the ranking of those with three seeds.
 """
 
 import argparse
@@ -17,7 +20,7 @@ import json
 import statistics
 from pathlib import Path
 
-from lsae.experiments import t3, t4, t4_derive, t5
+from lsae.experiments import screen, t3, t4, t4_derive, t5
 from lsae.experiments.reading import (LOSS_MARGIN_SHARE, compare, decisive, family_value, run_key, summarise,
                                       t1_outcome)
 
@@ -211,7 +214,36 @@ def t5_tables(finals: list[dict], runs: Path) -> None:
                   f"{sum(x['fires_only_on_true_cases'] for x in latents)} of {len(latents)} | {multipliers} | {t5.classify(e)} |")
 
 
-TABLES = {"t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
+def screen_tables(finals: list[dict], runs: Path) -> None:
+    _t1_summary(finals)
+    passed, lines = screen.gate(finals)
+    print(f"\nTestbed against T1 (rule 2): {'reproduces it' if passed else 'does NOT reproduce it'}\n")
+    for line in lines:
+        print(f"- {line}")
+    variants = sorted({f["arm"] for f in finals} - set(screen.REFERENCE_ARMS))
+    if not variants:
+        return
+    print("\n| Variant | k | Seeds | On target | EV minus A-nocal | EV minus BatchTopK | Loss minus BatchTopK | "
+          "Against A-nocal | Against BatchTopK |\n|---|---|---|---|---|---|---|---|---|")
+    for arm in variants:
+        for k in screen.KS:
+            a, b = screen.against(finals, arm, "A-nocal", k), screen.against(finals, arm, "BatchTopK", k)
+            if a is None or b is None:
+                continue
+            print(f"| {arm} | {k} | {b['seeds']} | {'yes' if b['on_target'] else 'no'} | {a['d_ev']:+.4f} | {b['d_ev']:+.4f} | "
+                  f"{b['d_loss']:+.4f} | {a['verdict']} | {b['verdict']} |")
+    print(f"\nStage 1 sends on (rule 3, seed {screen.SCREEN_SEED}): {', '.join(screen.advancing(finals)) or 'none'}")
+    ranked = screen.ranking(finals)
+    if ranked:
+        print("\n| Rank | Variant | Mean EV minus BatchTopK | Mean loss minus BatchTopK | k=16 | k=64 | Beats A-nocal somewhere |\n"
+              "|---|---|---|---|---|---|---|")
+        for index, r in enumerate(ranked, 1):
+            print(f"| {index} | {r['arm']} | {r['mean_d_ev']:+.4f} | {r['mean_d_loss']:+.4f} | {r['standing'][16]} | "
+                  f"{r['standing'][64]} | {'yes' if r['candidate'] else 'no'} |")
+        print(f"\nCandidates (rule 5): {', '.join(r['arm'] for r in ranked if r['candidate'])[:10**6] or 'none'}")
+
+
+TABLES = {"screen": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
 def main() -> None:

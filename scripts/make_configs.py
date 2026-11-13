@@ -10,14 +10,15 @@ from pathlib import Path
 import yaml
 
 from lsae.config import RunConfig
-from lsae.experiments import t1, t2, t3, t4, t5
+from lsae.experiments import screen, t1, t2, t3, t4, t5
 
 GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.timing_configs,
               "t2": t2.configs, "t1s": t1.supplement_configs, "t1-followup": lambda: t1.followup_configs() + t1.c_extension_configs(), "t3": t3.static_configs,
               "t3-pilot": t3.pilot_configs, "t3-extra": t3.extra_configs,
               "t3q": lambda: t3.static_configs(t3.QWEN) + t3.extra_configs(t3.QWEN),
               "t3q-pilot": lambda: t3.pilot_configs(t3.QWEN), "t4": t4.static_configs, "t4-pilot": lambda: t4.pilot_configs("J-dual") + t4.pilot_configs("J-dual-eq"),
-              "t4-timing": t4.timing_configs, "t5": t5.static_configs}
+              "t4-timing": t4.timing_configs, "t5": t5.static_configs,
+              "screen-ref": screen.reference_configs, "screen-1": screen.stage1_configs}
 
 
 def write(config: dict, directory: Path) -> Path:

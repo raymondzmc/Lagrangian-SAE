@@ -182,3 +182,65 @@ def test_a_row_too_short_in_the_new_tokenizer_is_left_out_and_counted():
     encode = lambda text: [] if text == "9 9 9 9" else [int(t) for t in text.split()]
     out, skipped = retokenize(rows, lambda ids: " ".join(map(str, ids)), encode, length=3)
     assert out.tolist() == [[1, 2, 3], [5, 6, 7]] and skipped == 1
+
+
+# ------------------------------------------------------------------ activations kept on disk
+
+
+def cached(tmp_path, model, tokens, name="cache.npy"):
+    from lsae.data.activations import write_activation_cache
+
+    path = tmp_path / name
+    write_activation_cache(model, SAE_SITE.input, tokens, path, batch_contexts=4, device="cpu")
+    return path
+
+
+def test_a_source_reading_a_cache_gives_the_batches_the_model_gives(tmp_path):
+    model, tokens = unsettled(tiny_model()), tiny_tokens()[:12]
+    order = np.array([5, 2, 7, 0, 11, 3, 1, 9])
+    kwargs = dict(batch_contexts=4, drop_first_position=True, device="cpu", order=order)
+    live = ActivationSource(model, SAE_SITE, tokens, **kwargs)
+    stored = ActivationSource(model, SAE_SITE, tokens, cache=cached(tmp_path, model, tokens), **kwargs)
+    assert stored.reader == "cache" and len(stored) == len(live) == 2
+    for from_cache, from_model in zip(stored, live):
+        assert from_cache.x_in.dtype == torch.float32 and from_cache.x_in.shape == from_model.x_in.shape
+        assert torch.allclose(from_cache.x_in, from_model.x_in, rtol=2e-3, atol=1e-4)  # half precision on disk
+        assert from_cache.x_tgt is from_cache.x_in
+
+
+def test_a_cache_reader_does_not_run_the_model_after_its_first_check(tmp_path, monkeypatch):
+    model, tokens = tiny_model(), tiny_tokens()[:8]
+    source = ActivationSource(model, SAE_SITE, tokens, batch_contexts=4, drop_first_position=False, device="cpu",
+                              cache=cached(tmp_path, model, tokens))
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the model was run")
+
+    monkeypatch.setattr(activations, "read_site", refuse)
+    monkeypatch.setattr(activations, "read_site_fused", refuse)
+    assert len(list(source)) == 2
+
+
+def test_a_cache_that_disagrees_with_the_model_is_refused(tmp_path):
+    tokens = tiny_tokens()[:8]
+    path = cached(tmp_path, tiny_model(seed=1), tokens)
+    with pytest.raises(ValueError, match="does not hold"):
+        ActivationSource(tiny_model(seed=0), SAE_SITE, tokens, batch_contexts=4, drop_first_position=False,
+                         device="cpu", cache=path)
+
+
+def test_a_cache_of_other_rows_is_refused(tmp_path):
+    model, tokens = tiny_model(), tiny_tokens()
+    path = cached(tmp_path, model, tokens[:8])
+    with pytest.raises(ValueError, match="contexts"):
+        ActivationSource(model, SAE_SITE, tokens[:12], batch_contexts=4, drop_first_position=False, device="cpu", cache=path)
+    shifted = cached(tmp_path, model, tokens[4:12], name="shifted.npy")
+    with pytest.raises(ValueError, match="does not hold"):
+        ActivationSource(model, SAE_SITE, tokens[:8], batch_contexts=4, drop_first_position=False, device="cpu", cache=shifted)
+
+
+def test_a_cache_holds_one_site_so_a_transcoder_cannot_read_it(tmp_path):
+    model, tokens = tiny_model(), tiny_tokens()[:8]
+    with pytest.raises(ValueError, match="one site"):
+        ActivationSource(model, TRANSCODER_SITE, tokens, batch_contexts=4, drop_first_position=False, device="cpu",
+                         cache=cached(tmp_path, model, tokens))

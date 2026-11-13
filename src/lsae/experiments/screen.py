@@ -53,6 +53,14 @@ The reading rule, fixed before any run of the screen:
 
 Tuning is not even: a variant may have up to three settings in stage 1, and A-nocal and
 BatchTopK have none. The report says so.
+
+Stage 1b, fixed on 2026-11-12 when the k = 16 half of stage 1 was in and before any of its
+own runs. It departs from rule 3 in one way, stated here: two families get settings beyond
+their first three, because the best of the three was the one at the edge of the range
+(explained variance at k = 16 rose with the kernel's width up to the widest tried, 0.1, and
+with the length of the budget's schedule up to the longest tried, 30%). The same thing
+happened to T1's arm C and was only noticed afterwards. The rest of stage 1b is two
+combinations of settings that were ahead of A-nocal at k = 16. Stage 1b is read by rule 3.
 """
 
 import copy
@@ -87,6 +95,12 @@ STAGE1_ARMS = (
     "hc-t0.01", "hc-t0.03",                          # hard-concrete gates at that temperature
     "relu-l1", "relu-tanh10", "relu-tanh30",         # no gate: the multiplier weighs a surrogate of the count
     "auxdual", "BatchTopK-auxdual",                  # a second multiplier holds the dead share under 1%
+)
+
+STAGE1B_ARMS = (
+    "bw-0.3", "bw-1",                                # the kernel wider still
+    "sched-50", "sched-70",                          # the budget tightened over more of training
+    "warm-10+bw-0.1", "sched-30+bw-0.1",             # a wide kernel with a warm start, and with a schedule
 )
 
 DUAL_STEP = 0.01  # the paper's, per unit of raw L0 excess
@@ -233,6 +247,10 @@ def reference_configs() -> list[dict]:
 
 def stage1_configs() -> list[dict]:
     return configs(STAGE1_ARMS)
+
+
+def stage1b_configs() -> list[dict]:
+    return configs(STAGE1B_ARMS)
 
 
 LONG = 1.85  # 9,250 steps: all 296,000 training contexts once

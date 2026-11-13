@@ -178,3 +178,13 @@ def test_the_longer_reference_runs_are_the_shared_arms_at_every_seed_and_budget(
     long = screen.long_reference_configs()
     assert len(long) == 24 and {c["run"]["name"] for c in long} >= {"scL-A-k16-s0", "scL-BatchTopK-k64-s42"}
     assert all(RunConfig.model_validate(c).n_steps == 9250 for c in long)
+
+
+def test_stage_1b_widens_two_ranges_and_combines_settings_and_every_config_validates():
+    made = screen.stage1b_configs()
+    assert len(made) == 12 and all(RunConfig.model_validate(c) for c in made)
+    assert screen.config("bw-1", 16, 42)["trainable"]["activation"]["bandwidth"] == 1.0
+    assert screen.config("sched-70", 16, 42)["objective"]["terms"][0]["target_warmup"]["steps"] == 3500
+    combined = screen.config("warm-10+bw-0.1", 64, 42)["trainable"]["activation"]
+    assert combined["bandwidth"] == 0.1 and combined["warm_start"]["steps"] == 500
+    assert screen.family("bw-1") == "bw" and screen.family("warm-10+bw-0.1") == "warm-10+bw-0.1"

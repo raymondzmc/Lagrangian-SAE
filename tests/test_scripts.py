@@ -300,3 +300,17 @@ def test_tables_for_t5_count_how_each_arms_seeds_are_classified(tmp_path):
     assert "| clt | 1 | 0 | shortcut: 1 | 1.00 | 0.00 | 1.00 | 1.00 | 0.00 | 0 |" in out
     # the arms with a multiplier, seed by seed: second-layer latents by how many inputs each fires on, the multipliers
     assert "| clt-floor | 3 | 1.000, 0.250 | 1.0000 | 0.8750 | 0.50 | 1, 2 | 1 of 2 | l0_l1: 0.71 (18% of steps at zero) | partly shortcut |" in out
+
+
+def test_a_local_queue_claims_a_run_once_and_takes_over_a_claim_whose_process_is_gone(tmp_path):
+    import importlib.util
+    import os
+
+    spec = importlib.util.spec_from_file_location("run_local", "scripts/run_local.py")
+    run_local = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run_local)
+    run_dir = tmp_path / "runs" / "x"
+    assert run_local.claim(run_dir) and (run_dir / ".lock").read_text() == str(os.getpid())
+    assert not run_local.claim(run_dir)           # held by a live process (this one)
+    (run_dir / ".lock").write_text("999999999")   # no such process
+    assert run_local.claim(run_dir) and (run_dir / ".lock").read_text() == str(os.getpid())

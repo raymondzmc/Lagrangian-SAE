@@ -126,7 +126,7 @@ class Dictionary(nn.Module):
         r = torch.relu(z)
         if act.kind == "relu":
             surrogate = r if act.surrogate == "l1" else torch.tanh(act.tanh_scale * r)
-            return r, Count(ste=surrogate.sum(-1), hard=(r.detach() > 0).sum(-1).to(z.dtype))
+            return r, Count(ste=surrogate.sum(-1), hard=(r.detach() > 0).to(z.dtype).sum(-1))
         if act.kind == "topk":
             values, indices = r.topk(act.k, dim=-1, sorted=False)
             acts = torch.zeros_like(r).scatter_(-1, indices, values)
@@ -139,13 +139,13 @@ class Dictionary(nn.Module):
                 flat = r.flatten()
                 values, indices = flat.topk(k * r.shape[0], sorted=False)
                 acts = torch.zeros_like(flat).scatter_(0, indices, values).view_as(r)
-                self._update_inference_threshold(acts, momentum, start)
+                self._update_inference_threshold(values, momentum, start)
             else:
                 if self.inference_threshold < 0:
                     raise RuntimeError("batchtopk has no inference threshold yet: the run ended before "
                                        "threshold_start_step, and without one every positive pre-activation passes")
                 acts = r * (r > self.inference_threshold)
-        hard = (acts.detach() != 0).sum(-1).to(z.dtype)
+        hard = (acts.detach() != 0).to(z.dtype).sum(-1)
         return acts, Count(ste=hard, hard=hard)
 
     def _hard_concrete(self, z: torch.Tensor, training: bool) -> tuple[torch.Tensor, Count]:
@@ -154,7 +154,7 @@ class Dictionary(nn.Module):
         logit = (z - self.threshold) / act.temperature
         r = torch.relu(z)
         deterministic = (torch.sigmoid(logit) * (high - low) + low).clamp(0.0, 1.0)
-        hard = ((r * deterministic).detach() != 0).sum(-1).to(z.dtype)  # what inference would count
+        hard = ((r * deterministic).detach() != 0).to(z.dtype).sum(-1)  # what inference would count
         if not training:
             return r * deterministic, Count(ste=hard, hard=hard)
         u = torch.rand_like(z).clamp(1e-6, 1.0 - 1e-6)
@@ -164,14 +164,21 @@ class Dictionary(nn.Module):
         return r * gate, Count(ste=expected_open, hard=hard)
 
     @torch.no_grad()
-    def _update_inference_threshold(self, acts: torch.Tensor, momentum: float, start_step: int) -> None:
-        kept = acts[acts > 0]
-        if int(self.steps) < start_step or kept.numel() == 0:
+    def _update_inference_threshold(self, kept: torch.Tensor, momentum: float, start_step: int) -> None:
+        """Move the running threshold towards the smallest positive value among those kept this step.
+
+        The minimum is taken on the CPU, from the few values the selection kept. Taken on a laptop's GPU
+        from a boolean index into the whole batch it came back NaN, with finite weights, when another job
+        shared the GPU (2026-11-12); the stored threshold was then NaN for good and inference passed nothing.
+        """
+        if int(self.steps) < start_step:
+            return
+        kept = kept.detach().flatten().float().cpu()
+        kept = kept[kept > 0]
+        if kept.numel() == 0:
             return
         smallest = kept.min()
         if not bool(torch.isfinite(smallest)):
-            # seen once on 2026-11-12 with finite weights, while four jobs shared a laptop's GPU; from then
-            # on the stored threshold was NaN and the dictionary silently passed nothing at inference
             raise RuntimeError(f"the running threshold's next value is not finite ({float(smallest)}) at step {int(self.steps)}")
         if self.inference_threshold < 0:
             self.inference_threshold.copy_(smallest)

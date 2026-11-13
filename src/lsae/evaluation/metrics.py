@@ -56,9 +56,11 @@ def evaluate(model, reconstructor, tokens: np.ndarray, site: SiteSection, batch_
         batch_sum = y.sum(0).cpu().double()
         sum_y = batch_sum if sum_y is None else sum_y + batch_sum
         n_tokens += y.shape[0]
-        fired = acts != 0
-        active += fired.sum().item()
-        fires = fired.sum(0).cpu() if fires is None else fires + fired.sum(0).cpu()
+        # Counted on the CPU. Summed on a laptop's GPU while another job shared it, the same activations
+        # gave counts up to 2% too high (2026-11-12), with the squared error unaffected.
+        fired = acts.cpu() != 0
+        active += int(fired.sum())
+        fires = fired.sum(0) if fires is None else fires + fired.sum(0)
 
         if spliced_loss:
             replacement = y_hat.reshape(shape).to(x_tgt.dtype)

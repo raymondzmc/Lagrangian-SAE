@@ -185,7 +185,7 @@ class Dictionary(nn.Module):
         per_token = sse if self.cfg.recon.reduction == "sum" else sse / self.d_out
         if self.cfg.recon.space == "raw":
             per_token = per_token * self.out_scale**2
-        task_loss = per_token.mean()
+        task_loss = self.cfg.recon.scale * per_token.mean()
 
         with torch.no_grad():
             fired = acts != 0

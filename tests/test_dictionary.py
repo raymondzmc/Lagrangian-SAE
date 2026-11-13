@@ -511,3 +511,14 @@ def test_without_an_auxiliary_loss_there_is_no_dead_count():
     m.fit_scales([b])
     m.calibrate([b])
     assert "dead" not in m.training_step(b).counts
+
+
+def test_the_reconstruction_loss_can_be_multiplied_by_a_constant():
+    b = batch()
+    losses = []
+    for recon in ({"space": "normalised", "reduction": "sum"}, {"space": "normalised", "reduction": "sum", "scale": 13.72}):
+        m = make(recon=recon)
+        m.fit_scales([b])
+        m.calibrate([b])
+        losses.append(m.training_step(b).task_loss.item())
+    assert losses[1] == pytest.approx(13.72 * losses[0], rel=1e-5)

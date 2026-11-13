@@ -4,12 +4,26 @@ Not in the week-1 plan. Asked for by the lead author on 2026-11-12, after T1: fi
 scale that costs nothing, three methods that keep the Lagrangian formulation and are
 worth a full-scale run.
 
-The testbed. Pythia-70M, the residual stream entering block 4 of 6, 4,096 latents, 5,000
+The testbed. Pythia-70M, the residual stream entering block 2 of 6, 4,096 latents, 5,000
 steps of 32 contexts of 128 tokens (20.3M tokens; T1 was 24,576 latents on 307M). Every
 other setting is T1's, with the lengths that T1 states in steps or tokens scaled by the
 same factor: learning-rate warm-up, the tokens after which a latent counts as dead, the
 start and memory of BatchTopK's running threshold. Training activations are read from a
 half-precision cache on disk; evaluation runs the model.
+
+Two things were set after the first run on the testbed as first written (arm A, k = 16, one
+seed, at block 4; kept in runs/_superseded) and before any comparison was read:
+
+- The site. At blocks 3 and 4 of this model one direction holds about 70% of the centred
+  variance (participation ratio of the covariance spectrum 2.0 and 2.2 of 512), and 84% of
+  the latents were dead at the end of that run. At block 2 the ratio is 40, close to
+  GPT-2 small's 35 at block 4 and of the order of its 116 at block 8, where T1 ran.
+- The scale of the loss. A multiplier's step and cap are in units of the loss, and the
+  paper's were set for GPT-2 small at layer 8, whose loss is 13.72 times the squared error
+  of the normalised activations (T1's fitted scale squared over the width). This model's
+  activations are about a tenth of that size, which made the paper's step ten times coarser
+  in effect. The testbed's loss is the same function of the normalised error as T1's:
+  summed over dimensions, times 13.72.
 
 Every arm is written as a change to ``A-nocal`` (the paper's method without its threshold
 calibration, which T1 found to be the better of the two), so what an arm changes can be
@@ -51,10 +65,11 @@ SEEDS = (42, 0, 1)
 SCREEN_SEED = 42
 
 MODEL = "pythia-70m"
-SITE = "blocks.4.hook_resid_pre"
+SITE = "blocks.2.hook_resid_pre"
 TOKEN_FILE = "data/tokens/openwebtext-pythia-c128-s42.npy"
 TOKEN_SHA256 = "012232928cf9883f1aa4e4bde8ef45bdf5ca09ecfe73621f260183e50415b67b"  # scripts/build_tokens.py --from-file ... --tokenizer pythia-70m --context-length 128 --contexts 302000
-CACHE = "data/cache/pythia-70m-blocks4-resid_pre-c128-train160k.npy"
+CACHE = "data/cache/pythia-70m-blocks2-resid_pre-c128-train160k.npy"
+T1_LOSS_SCALE = 13.72  # T1's out_scale squared over its width: 102.65 ** 2 / 768
 TRAIN, VAL, TEST = (0, 160000), (296000, 298000), (298000, 302000)
 LONG_TRAIN = (0, 296000)  # stage 3; read from the model, not from the cache
 
@@ -104,7 +119,7 @@ def _base(k: int, seed: int) -> dict:
             "pre_bias": True,
             "tied_init": True,
             "normalise": {"kind": "unit_mean_sq", "batches": 100},
-            "recon": {"space": "raw", "reduction": "mean"},
+            "recon": {"space": "normalised", "reduction": "sum", "scale": T1_LOSS_SCALE},
             "calibration": None,
             "aux": {"k": 256, "coefficient": 1 / 32, "dead_tokens": 1_000_000},
         },

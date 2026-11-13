@@ -134,6 +134,9 @@ class NormaliseSection(Strict):
 class ReconSection(Strict):
     space: Literal["raw", "normalised"]
     reduction: Literal["mean", "sum"]  # over dimensions; always a mean over tokens
+    # A constant the loss is multiplied by. A multiplier's step and cap are in units of the loss, so
+    # the small-scale screen uses this to give another model's loss the scale T1's had. Absent before it.
+    scale: float = 1.0
 
 
 class CalibrationSection(Strict):

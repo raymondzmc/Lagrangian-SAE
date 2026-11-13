@@ -8,8 +8,8 @@ run:
 model:
   name: pythia-70m
 site:
-  input: blocks.4.hook_resid_pre
-  target: blocks.4.hook_resid_pre
+  input: blocks.2.hook_resid_pre
+  target: blocks.2.hook_resid_pre
 data:
   token_file: data/tokens/openwebtext-pythia-c128-s42.npy
   token_sha256: 012232928cf9883f1aa4e4bde8ef45bdf5ca09ecfe73621f260183e50415b67b
@@ -25,7 +25,7 @@ data:
   batch_contexts: 32
   drop_first_position: true
   order_seed: 42
-  activation_cache: data/cache/pythia-70m-blocks4-resid_pre-c128-train160k.npy
+  activation_cache: data/cache/pythia-70m-blocks2-resid_pre-c128-train160k.npy
 trainable:
   kind: dictionary
   n_latents: 4096
@@ -38,8 +38,9 @@ trainable:
     kind: unit_mean_sq
     batches: 100
   recon:
-    space: raw
-    reduction: mean
+    space: normalised
+    reduction: sum
+    scale: 13.72
   calibration: null
   aux:
     k: 256

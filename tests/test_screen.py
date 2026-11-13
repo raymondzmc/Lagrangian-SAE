@@ -31,6 +31,7 @@ def test_the_shared_arms_are_t1s_arms_apart_from_the_testbed():
     """What differs from T1's config of the same arm is size, model and data, never the method."""
     testbed = {"run.name", "run.test", "run.device", "model.name", "site.input", "site.target", "data.token_file",
                "data.token_sha256", "data.train", "data.val", "data.test", "data.batch_contexts", "data.activation_cache",
+               "trainable.recon.space", "trainable.recon.reduction", "trainable.recon.scale",
                "trainable.n_latents", "trainable.aux.k", "trainable.aux.dead_tokens", "optim.warmup_steps",
                "optim.train_contexts", "eval.contexts", "eval.batch_contexts"}
     for arm in screen.REFERENCE_ARMS:
@@ -163,3 +164,9 @@ def test_candidates_are_ranked_by_their_distance_from_batchtopk_and_must_beat_a_
     assert not ranked[2]["candidate"]
     assert ranked[0]["standing"] == {16: "beats BatchTopK", 64: "beats BatchTopK"}
     assert ranked[1]["standing"] == {16: "matches BatchTopK", 64: "matches BatchTopK"}
+
+
+def test_the_testbeds_loss_is_t1s_function_of_the_normalised_error():
+    """T1: per-element squared error in the model's units, i.e. out_scale ** 2 / width times the normalised sum."""
+    recon = screen.config("A", 16, 42)["trainable"]["recon"]
+    assert recon == {"space": "normalised", "reduction": "sum", "scale": pytest.approx(102.65 ** 2 / 768, rel=1e-3)}

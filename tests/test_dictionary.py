@@ -522,3 +522,10 @@ def test_the_reconstruction_loss_can_be_multiplied_by_a_constant():
         m.calibrate([b])
         losses.append(m.training_step(b).task_loss.item())
     assert losses[1] == pytest.approx(13.72 * losses[0], rel=1e-5)
+
+
+def test_a_running_threshold_that_is_not_finite_stops_the_run():
+    m = make(activation={"kind": "batchtopk", "k": 5, "threshold_momentum": 0.9, "threshold_start_step": 0}, calibration=None)
+    with pytest.raises(RuntimeError, match="not finite"):
+        m._update_inference_threshold(torch.tensor([[float("inf")]]), 0.9, 0)
+    assert m.inference_threshold.item() == -1.0   # and the stored threshold is left as it was

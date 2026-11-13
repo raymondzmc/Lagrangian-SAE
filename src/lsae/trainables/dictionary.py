@@ -169,6 +169,10 @@ class Dictionary(nn.Module):
         if int(self.steps) < start_step or kept.numel() == 0:
             return
         smallest = kept.min()
+        if not bool(torch.isfinite(smallest)):
+            # seen once on 2026-11-12 with finite weights, while four jobs shared a laptop's GPU; from then
+            # on the stored threshold was NaN and the dictionary silently passed nothing at inference
+            raise RuntimeError(f"the running threshold's next value is not finite ({float(smallest)}) at step {int(self.steps)}")
         if self.inference_threshold < 0:
             self.inference_threshold.copy_(smallest)
         else:

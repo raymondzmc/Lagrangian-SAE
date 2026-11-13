@@ -233,3 +233,12 @@ def test_a_run_can_read_its_training_activations_from_a_cache_and_says_so(tmp_pa
     stored = execute(make_cfg(tmp_path, name="unit-cached", data__activation_cache=str(tmp_path / "cache.npy")), model=model)
     assert stored["activation_reader"] == "cache"
     assert stored["eval"]["explained_variance"] == pytest.approx(live["eval"]["explained_variance"], abs=2e-3)
+
+
+def test_a_batchtopk_run_logs_its_running_threshold(tmp_path):
+    cfg = make_cfg(tmp_path, trainable__activation={"kind": "batchtopk", "k": 4, "threshold_momentum": 0.9,
+                                                    "threshold_start_step": 0},
+                   trainable__calibration=None, objective__terms=[])
+    execute(cfg, model=tiny_model())
+    logged = [row["inference_threshold"] for row in rows(tmp_path, "unit-A")]
+    assert all(value > 0 for value in logged) and len(set(logged)) > 1

@@ -203,6 +203,10 @@ def _apply(c: dict, arm: str, k: int, fvu_target: float | None = None) -> None:
         trainable["activation"] = {"kind": "batchtopk", "k": k, "threshold_momentum": 0.99,
                                    "threshold_start_step": steps // 10}
         c["objective"]["terms"] = []
+    elif arm.startswith("gthr-"):  # one global threshold under a multiplicative dual step; the suffix is the step
+        trainable["activation"] = {"kind": "global_threshold", "k": k, "initial_threshold": 0.001,
+                                   "step_size": float(arm.removeprefix("gthr-"))}
+        c["objective"]["terms"] = []
     elif arm.startswith("bw-"):
         trainable["activation"]["bandwidth"] = float(arm.removeprefix("bw-"))
     elif arm.startswith("sched-"):
@@ -297,6 +301,15 @@ def stage1_configs() -> list[dict]:
 
 def stage1b_configs() -> list[dict]:
     return configs(STAGE1B_ARMS)
+
+
+GLOBAL_THRESHOLD_ARMS = ("gthr-0.01", "gthr-0.03")
+
+
+def global_threshold_configs() -> list[dict]:
+    """The lead author's suggestion of 2026-11-13, after the screen: at the longer length on the laptop, seed 42,
+    beside the laptop's own longer runs of A-nocal and BatchTopK. Two steps, fixed before either was run."""
+    return [scaled(c, tokens=LONG) for c in configs(GLOBAL_THRESHOLD_ARMS)]
 
 
 def stage1c_configs() -> list[dict]:

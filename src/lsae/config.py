@@ -102,6 +102,20 @@ class HardConcreteActivation(Strict):
     penalty_to_encoder: bool = True
 
 
+class GlobalThresholdActivation(Strict):
+    """One threshold for every latent, moved by dual ascent on the count; no estimator and no penalty term.
+
+    After each training step ``theta <- theta * exp(step_size * clip((L0 - k) / k, -1, 1))``. The gate is
+    ``relu(z) * (z > theta)`` in training and at inference alike, and the loss is the reconstruction alone.
+    Suggested by the lead author on 2026-11-13; the clip is added so that a dense start moves it gradually.
+    """
+
+    kind: Literal["global_threshold"]
+    k: int
+    initial_threshold: float
+    step_size: float
+
+
 class ReLUActivation(Strict):
     """No gate: the penalty acts on a surrogate of the count, the sum of activations or of their tanh."""
 
@@ -123,7 +137,8 @@ class BatchTopKActivation(Strict):
 
 
 Activation = Annotated[
-    JumpReLUActivation | TopKActivation | BatchTopKActivation | HardConcreteActivation | ReLUActivation,
+    JumpReLUActivation | TopKActivation | BatchTopKActivation | HardConcreteActivation | ReLUActivation
+    | GlobalThresholdActivation,
     Field(discriminator="kind"),
 ]
 
@@ -173,7 +188,7 @@ class DictionarySection(Strict):
     def _calibration_needs_thresholds(self):
         if self.calibration is not None and self.activation.kind != "jumprelu":
             raise ValueError("calibration sets thresholds; only the jumprelu activation has them")
-        if self.calibration is not None and self.activation.warm_start is not None:
+        if self.calibration is not None and getattr(self.activation, "warm_start", None) is not None:
             raise ValueError("a warm start sets the thresholds when it ends; it is not combined with calibration")
         return self
 

@@ -553,3 +553,37 @@ def test_the_batchs_unexplained_variance_is_reported_as_a_count_without_a_graph(
     out = m.training_step(b)
     fvu = out.counts["fvu"]
     assert fvu.hard.shape == (1,) and fvu.hard.item() == pytest.approx(out.metrics["fvu"]) and not fvu.hard.requires_grad
+
+
+GLOBAL = {"kind": "global_threshold", "k": 5, "initial_threshold": 0.05, "step_size": 0.1}
+
+
+def test_a_global_threshold_keeps_what_exceeds_it_and_is_the_same_gate_at_inference():
+    m = make(activation=GLOBAL, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    z = torch.relu(m._pre(b.x_in))
+    _, at_inference = m.reconstruct(b.x_in)
+    out = m.training_step(b)
+    assert torch.equal(out.acts, (z * (z > 0.05)).detach()) and torch.equal(at_inference, out.acts)
+    assert torch.equal(out.counts["l0"].hard, (out.acts != 0).sum(-1).float()) and not out.counts["l0"].ste.requires_grad
+
+
+def test_the_global_threshold_moves_by_a_factor_set_by_the_clipped_relative_violation():
+    m = make(activation=GLOBAL, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    l0 = m.training_step(b).counts["l0"].hard.mean().item()
+    violation = max(-1.0, min(1.0, (l0 - 5) / 5))
+    assert violation != 0 and m.global_threshold.item() == pytest.approx(0.05 * math.exp(0.1 * violation), rel=1e-5)
+    before = m.global_threshold.item()
+    m.reconstruct(b.x_in)
+    assert m.global_threshold.item() == before   # inference does not move it
+
+
+def test_the_global_threshold_gets_no_gradient_and_the_loss_is_reconstruction_only():
+    m = make(activation=GLOBAL, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    m.training_step(b).task_loss.backward()
+    assert torch.count_nonzero(m.W_enc.grad) > 0 and not m.global_threshold.requires_grad

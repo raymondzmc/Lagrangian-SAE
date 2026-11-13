@@ -113,6 +113,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
             }
             if hasattr(trainable, "threshold"):
                 row["threshold_mean"] = trainable.threshold.mean().item()
+            if hasattr(trainable, "global_threshold"):
+                row["global_threshold"] = float(trainable.global_threshold)
             if hasattr(trainable, "inference_threshold"):
                 row["inference_threshold"] = float(trainable.inference_threshold)
             run.log(row)

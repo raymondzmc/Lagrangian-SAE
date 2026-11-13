@@ -49,6 +49,9 @@ class Dictionary(nn.Module):
         if cfg.activation.kind == "batchtopk" or self._warm_start() is not None:
             self.register_buffer("inference_threshold", torch.tensor(-1.0))
 
+        if cfg.activation.kind == "global_threshold":
+            self.register_buffer("global_threshold", torch.tensor(float(cfg.activation.initial_threshold)))
+
         self.register_buffer("in_scale", torch.tensor(1.0))
         self.register_buffer("out_scale", torch.tensor(1.0))
         self.register_buffer("scales_fitted", torch.tensor(False))
@@ -124,6 +127,14 @@ class Dictionary(nn.Module):
         if act.kind == "hard_concrete":
             return self._hard_concrete(z, training)
         r = torch.relu(z)
+        if act.kind == "global_threshold":
+            acts = r * (r > self.global_threshold)
+            hard = (acts.detach() != 0).to(z.dtype).sum(-1)
+            if training:  # the dual step: the threshold is the price an activation must exceed to be kept
+                with torch.no_grad():
+                    violation = ((hard.mean() - act.k) / act.k).clamp(-1.0, 1.0)
+                    self.global_threshold.mul_(torch.exp(act.step_size * violation))
+            return acts, Count(ste=hard, hard=hard)
         if act.kind == "relu":
             surrogate = r if act.surrogate == "l1" else torch.tanh(act.tanh_scale * r)
             return r, Count(ste=surrogate.sum(-1), hard=(r.detach() > 0).to(z.dtype).sum(-1))

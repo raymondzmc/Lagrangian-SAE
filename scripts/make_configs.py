@@ -19,7 +19,7 @@ GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.t
               "t3q-pilot": lambda: t3.pilot_configs(t3.QWEN), "t4": t4.static_configs, "t4-pilot": lambda: t4.pilot_configs("J-dual") + t4.pilot_configs("J-dual-eq"),
               "t4-timing": t4.timing_configs, "t5": t5.static_configs,
               "screen-ref": screen.reference_configs, "screen-1": screen.stage1_configs,
-              "screen-ref-long": screen.long_reference_configs, "screen-1b": screen.stage1b_configs, "screen-1c": screen.stage1c_configs}
+              "screen-ref-long": screen.long_reference_configs, "screen-1b": screen.stage1b_configs, "screen-1c": screen.stage1c_configs, "screen-gthr": screen.global_threshold_configs}
 
 
 def write(config: dict, directory: Path) -> Path:

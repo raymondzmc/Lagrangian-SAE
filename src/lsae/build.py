@@ -36,6 +36,7 @@ def build_objective(section: ObjectiveSection) -> Objective:
             warmup_from=None if term.target_warmup is None else term.target_warmup.start,
             warmup_steps=0 if term.target_warmup is None else term.target_warmup.steps,
             warmup_shape="linear" if term.target_warmup is None else term.target_warmup.shape,
+            driver=term.driven_by,
         ))
     return Objective(terms)
 

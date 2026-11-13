@@ -33,6 +33,9 @@ class Term:
     warmup_from: float | None = None  # the target starts here and moves to ``target``
     warmup_steps: int = 0
     warmup_shape: str = "linear"  # "linear": by a constant amount per step; "geometric": by a constant factor
+    # The count whose value the controller follows, when it is not the one the penalty is on: the
+    # coefficient of a sparsity penalty that is adapted until the reconstruction error meets a target.
+    driver: str | None = None
     _step: int = 0
     _last: dict = field(default_factory=dict, repr=False)
 
@@ -64,8 +67,8 @@ class Term:
         self._last = {"coef": coefficient, "penalty": float(value.detach())}
         return value
 
-    def update(self, count: Count) -> None:
-        mean_count = float(count.hard.float().mean())
+    def update(self, count: Count, driver: Count | None = None) -> None:
+        mean_count = float((count if driver is None else driver).hard.float().mean())
         target = self.current_target()
         if hasattr(self.controller, "target"):
             self.controller.target = target  # the controller chases the target as it stands this step
@@ -88,10 +91,13 @@ class Objective:
     def __init__(self, terms: list[Term]):
         self.terms = list(terms)
 
+    def _named(self, name: str, counts: dict[str, Count]) -> Count:
+        if name not in counts:
+            raise KeyError(f"objective term needs count {name!r}; available: {sorted(counts)}")
+        return counts[name]
+
     def _count(self, term: Term, counts: dict[str, Count]) -> Count:
-        if term.count not in counts:
-            raise KeyError(f"objective term needs count {term.count!r}; available: {sorted(counts)}")
-        return counts[term.count]
+        return self._named(term.count, counts)
 
     def loss(self, counts: dict[str, Count]) -> torch.Tensor:
         values = [term.loss(self._count(term, counts)) for term in self.terms]
@@ -99,7 +105,8 @@ class Objective:
 
     def update(self, counts: dict[str, Count]) -> None:
         for term in self.terms:
-            term.update(self._count(term, counts))
+            driver = None if term.driver is None else self._named(term.driver, counts)
+            term.update(self._count(term, counts), driver)
 
     def log(self) -> dict:
         return {f"{term.count}/{key}": value for term in self.terms for key, value in term.log().items()}

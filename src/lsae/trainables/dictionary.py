@@ -207,12 +207,14 @@ class Dictionary(nn.Module):
             self.window_fires += fired.sum(0)
             self.window_tokens += n_tokens
             variance = (y - y.mean(0)).pow(2).sum(-1).mean()
+            fvu = (sse.mean() / variance).reshape(1)
             metrics = {
                 "mse": float(sse.mean() / self.d_out),
-                "fvu": float(sse.mean() / variance),
+                "fvu": float(fvu),
                 "l0": float(count.hard.mean()),
             }
-        counts = {"l0": count}
+        # the batch's unexplained variance, for an objective term whose controller follows it
+        counts = {"l0": count, "fvu": Count(ste=fvu, hard=fvu)}
         aux_loss = torch.zeros((), device=z.device, dtype=z.dtype)
         if self.cfg.aux is not None:
             error = self._aux_error(z, y, y_hat)

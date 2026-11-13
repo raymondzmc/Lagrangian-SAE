@@ -195,3 +195,33 @@ def test_the_second_hard_concrete_family_keeps_the_count_from_the_encoder_and_ch
     assert differing(a, b) == {"run.name", "run.arm", "trainable.activation.penalty_to_encoder"}
     assert b["trainable"]["activation"]["penalty_to_encoder"] is False and screen.family("hcsg-t0.003") == "hcsg"
     assert {c["run"]["arm"] for c in screen.stage1b_configs()} >= {"hcsg-t0.01", "hcsg-t0.003"}
+
+
+def test_the_error_targeted_arm_puts_the_sparsity_coefficient_under_a_controller_that_follows_the_error():
+    c = screen.config("fvu", 16, 42, fvu_target=0.19)
+    assert RunConfig.model_validate(c).run.name == "sc-fvu-k16-s42"
+    assert changed_from(c) == {"objective.terms"}
+    (term,) = c["objective"]["terms"]
+    assert term["count"] == "l0" and term["driven_by"] == "fvu" and term["target"] == 0.19 and term["sense"] == "lower"
+    assert term["penalty"] == {"kind": "linear"} and term["controller"]["initial"] == 0.0
+    with pytest.raises(ValueError, match="finished"):
+        screen.config("fvu", 16, 42)
+
+
+def changed_from(c):
+    paths = differing(screen.config("A-nocal", 16, 42), c)
+    return {p for p in paths if p not in ("run.name", "run.arm")}
+
+
+def test_the_error_target_is_what_batchtopk_trains_to_in_its_last_tenth_averaged_over_seeds(tmp_path):
+    import json
+
+    for seed, level in ((42, 0.20), (0, 0.22)):
+        run = tmp_path / f"sc-BatchTopK-k16-s{seed}"
+        run.mkdir()
+        rows = [{"step": 20 * i, "fvu": 1.0 if i < 90 else level} for i in range(100)]
+        (run / "metrics.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+        (run / "final.json").write_text("{}")
+    assert screen.fvu_target(tmp_path, 16) == pytest.approx(0.21)
+    with pytest.raises(ValueError, match="k=64"):
+        screen.fvu_target(tmp_path, 64)

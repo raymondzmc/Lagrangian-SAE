@@ -330,6 +330,9 @@ class TermSection(Strict):
     penalty: Penalty
     controller: ControllerSection
     target_warmup: TargetWarmup | None = None  # added for T4; absent in every run before it
+    # The controller follows this count instead of ``count``, and ``target`` and ``sense`` are then
+    # about it. Added for the small-scale screen; absent in every run before it.
+    driven_by: str | None = None
 
     @model_validator(mode="after")
     def _a_signed_multiplier_needs_a_two_sided_penalty(self):

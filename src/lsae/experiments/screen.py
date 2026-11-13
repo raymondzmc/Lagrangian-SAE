@@ -71,7 +71,9 @@ temperature goes one step lower, the direction that helped.
 """
 
 import copy
+import json
 import statistics
+from pathlib import Path
 
 from lsae.experiments.reading import LOSS_MARGIN_SHARE, compare, decisive, on_target, run_key
 
@@ -113,6 +115,7 @@ STAGE1B_ARMS = (
 
 DUAL_STEP = 0.01  # the paper's, per unit of raw L0 excess
 SCHEDULE_START = N_LATENTS / 4  # about the L0 of a dictionary whose thresholds start at 0.001
+FVU_STEP = 3e-4  # per unit of relative slack: the coefficient reaches arm D's size at k = 16 (about 0.03) in 100 steps
 DEAD_TARGET = 0.01
 DEAD_STEP = 3e-4  # per unit of relative violation: from 1/32 to about 1 in 200 steps at a 20% dead share
 
@@ -176,7 +179,7 @@ def _dead_term() -> dict:
             "controller": {"kind": "pi", "step_size": DEAD_STEP, "proportional_gain": 0.0, "initial": 1 / 32}}
 
 
-def _apply(c: dict, arm: str, k: int) -> None:
+def _apply(c: dict, arm: str, k: int, fvu_target: float | None = None) -> None:
     """Turn A-nocal's config into ``arm``'s, in place. Parts joined by "+" are applied in turn."""
     trainable, term = c["trainable"], c["objective"]["terms"][0]
     steps = c["optim"]["train_contexts"] // c["data"]["batch_contexts"]
@@ -220,6 +223,16 @@ def _apply(c: dict, arm: str, k: int) -> None:
     elif arm == "auxdual":
         trainable["aux"]["coefficient"] = 0.0
         c["objective"]["terms"].append(_dead_term())
+    elif arm == "fvu":
+        # The constraint is on the error, not on the count: a plain L0 penalty whose coefficient rises while the
+        # batch's unexplained variance is under the target and falls while it is over. The budget k only labels
+        # the run: the target is the error BatchTopK trains to at that k (``fvu_target``).
+        if fvu_target is None:
+            raise ValueError("arm fvu needs an error target taken from finished BatchTopK runs")
+        c["objective"]["terms"] = [{
+            "count": "l0", "target": float(fvu_target), "sense": "lower", "penalty": {"kind": "linear"},
+            "driven_by": "fvu",
+            "controller": {"kind": "pi", "step_size": FVU_STEP, "proportional_gain": 0.0, "initial": 0.0}}]
     else:
         raise ValueError(f"unknown screen arm {arm!r}")
 
@@ -233,7 +246,19 @@ def _relaxed(term: dict, k: int, steps: int) -> None:
     term["target_warmup"] = _schedule(0.2, steps)
 
 
-def config(arm: str, k: int, seed: int) -> dict:
+def fvu_target(runs_dir: str | Path, k: int) -> float:
+    """The unexplained variance BatchTopK trains to at budget k: its last tenth of logged steps, averaged over seeds."""
+    levels = []
+    for final in sorted(Path(runs_dir).glob(f"sc-BatchTopK-k{k}-s*/final.json")):
+        rows = [json.loads(line) for line in (final.parent / "metrics.jsonl").read_text().splitlines()]
+        tail = rows[-max(1, len(rows) // 10):]
+        levels.append(statistics.fmean(row["fvu"] for row in tail))
+    if not levels:
+        raise ValueError(f"no finished BatchTopK run at k={k} in {runs_dir}")
+    return statistics.fmean(levels)
+
+
+def config(arm: str, k: int, seed: int, fvu_target: float | None = None) -> dict:
     c = _base(k, seed)
     for part in arm.split("+"):
         if part == "BatchTopK-auxdual":
@@ -241,7 +266,7 @@ def config(arm: str, k: int, seed: int) -> dict:
             c["trainable"]["aux"]["coefficient"] = 0.0
             c["objective"]["terms"] = [_dead_term()]
         else:
-            _apply(c, part, k)
+            _apply(c, part, k, fvu_target)
     c["run"]["arm"] = arm
     c["run"]["name"] = f"sc-{arm}-k{k}-s{seed}"
     return c

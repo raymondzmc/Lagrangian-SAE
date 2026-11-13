@@ -345,3 +345,46 @@ def test_a_signed_multiplier_is_refused_with_a_one_sided_penalty():
         ObjectiveSection.model_validate({"terms": [term]})
     term["controller"]["signed"] = False
     assert ObjectiveSection.model_validate({"terms": [term]}).terms[0].controller.signed is False
+
+
+# ------------------------------------------------ a coefficient on one count, driven by another
+
+
+def test_a_term_can_weigh_one_count_while_its_controller_follows_another():
+    """The sparsity coefficient rises while the error is under its target and falls while it is over."""
+    controller = PI(target=0.2, sense=-1, step_size=0.1, proportional_gain=0.0, initial=0.5)
+    objective = Objective([Term(count="l0", target=0.2, sense=-1, penalty="linear", controller=controller, driver="fvu")])
+    l0 = Count(ste=torch.tensor([30.0, 50.0], requires_grad=True), hard=torch.tensor([30.0, 50.0]))
+
+    under = {"l0": l0, "fvu": Count(ste=torch.tensor([0.1]), hard=torch.tensor([0.1]))}
+    assert objective.loss(under).item() == pytest.approx(0.5 * 40.0)        # the penalty is on the count of latents
+    objective.update(under)
+    assert controller.value == pytest.approx(0.5 + 0.1 * 0.5)              # error at half its target: relative slack 0.5
+
+    over = {"l0": l0, "fvu": Count(ste=torch.tensor([0.3]), hard=torch.tensor([0.3]))}
+    objective.update(over)
+    assert controller.value == pytest.approx(0.55 - 0.1 * 0.5)
+    assert objective.log()["l0/violation"] == pytest.approx(-0.5)           # the violation logged is the driver's
+
+
+def test_a_term_driven_by_a_count_that_is_not_reported_is_an_error():
+    objective = Objective([Term(count="l0", target=0.2, sense=-1, penalty="linear",
+                                controller=Fixed(1.0), driver="fvu")])
+    l0 = Count(ste=torch.tensor([1.0]), hard=torch.tensor([1.0]))
+    objective.loss({"l0": l0})
+    with pytest.raises(KeyError, match="fvu"):
+        objective.update({"l0": l0})
+
+
+def test_the_driver_comes_from_the_config():
+    from lsae.build import build_objective
+    from lsae.config import ObjectiveSection
+
+    section = ObjectiveSection.model_validate({"terms": [{
+        "count": "l0", "target": 0.2, "sense": "lower", "penalty": {"kind": "linear"}, "driven_by": "fvu",
+        "controller": {"kind": "pi", "step_size": 0.1, "proportional_gain": 0.0, "initial": 0.0}}]})
+    assert build_objective(section).terms[0].driver == "fvu"
+    plain = ObjectiveSection.model_validate({"terms": [{
+        "count": "l0", "target": 16.0, "sense": "upper", "penalty": {"kind": "linear"},
+        "controller": {"kind": "fixed", "value": 0.1}}]})
+    assert build_objective(plain).terms[0].driver is None

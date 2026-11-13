@@ -543,3 +543,13 @@ def test_the_hard_concrete_count_can_be_kept_from_the_encoder():
     m.zero_grad()
     m.training_step(b).task_loss.backward()
     assert torch.count_nonzero(m.W_enc.grad) > 0
+
+
+def test_the_batchs_unexplained_variance_is_reported_as_a_count_without_a_graph():
+    m = make()
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    out = m.training_step(b)
+    fvu = out.counts["fvu"]
+    assert fvu.hard.shape == (1,) and fvu.hard.item() == pytest.approx(out.metrics["fvu"]) and not fvu.hard.requires_grad

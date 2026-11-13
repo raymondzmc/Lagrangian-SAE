@@ -71,7 +71,8 @@ TOKEN_SHA256 = "012232928cf9883f1aa4e4bde8ef45bdf5ca09ecfe73621f260183e50415b67b
 CACHE = "data/cache/pythia-70m-blocks2-resid_pre-c128-train160k.npy"
 T1_LOSS_SCALE = 13.72  # T1's out_scale squared over its width: 102.65 ** 2 / 768
 TRAIN, VAL, TEST = (0, 160000), (296000, 298000), (298000, 302000)
-LONG_TRAIN = (0, 296000)  # stage 3; read from the model, not from the cache
+LONG_TRAIN = (0, 296000)  # the longer runs: every row that is not held out
+LONG_CACHE = "data/cache/pythia-70m-blocks2-resid_pre-c128-train296k.npy"
 
 N_LATENTS = 4096
 BATCH_CONTEXTS = 32
@@ -234,8 +235,17 @@ def stage1_configs() -> list[dict]:
     return configs(STAGE1_ARMS)
 
 
+LONG = 1.85  # 9,250 steps: all 296,000 training contexts once
+
+
+def long_reference_configs() -> list[dict]:
+    """The shared arms at the longest run the token file allows: rule 2's second attempt, and the check that
+    what separates the arms at 20M tokens still separates them at 38M."""
+    return [scaled(c, tokens=LONG) for c in reference_configs()]
+
+
 def scaled(c: dict, *, tokens: float = 1.0, width: float = 1.0) -> dict:
-    """A config at a multiple of the testbed's length ("scL-") or width ("scW-"), for stage 3. A longer run reads the model."""
+    """A config at a multiple of the testbed's length ("scL-") or width ("scW-"). A longer run draws on the longer split."""
     if (tokens != 1.0) == (width != 1.0):
         raise ValueError("scale the length or the width, one at a time")
     c = copy.deepcopy(c)
@@ -243,7 +253,7 @@ def scaled(c: dict, *, tokens: float = 1.0, width: float = 1.0) -> dict:
     factor = tokens
     if tokens != 1.0:
         c["data"]["train"] = list(LONG_TRAIN)
-        c["data"]["activation_cache"] = None
+        c["data"]["activation_cache"] = LONG_CACHE
         new_steps = round(steps * tokens)
         c["optim"]["train_contexts"] = new_steps * c["data"]["batch_contexts"]
         c["optim"]["warmup_steps"] = round(c["optim"]["warmup_steps"] * factor)
@@ -257,9 +267,11 @@ def scaled(c: dict, *, tokens: float = 1.0, width: float = 1.0) -> dict:
             if term.get("target_warmup"):
                 term["target_warmup"]["steps"] = round(term["target_warmup"]["steps"] * factor)
         c["run"]["name"] = c["run"]["name"].replace("sc-", "scL-", 1)
+        c["run"]["test"] = "screen-long"
     if width != 1.0:
         c["trainable"]["n_latents"] = round(c["trainable"]["n_latents"] * width)
         c["run"]["name"] = c["run"]["name"].replace("sc-", "scW-", 1)
+        c["run"]["test"] = "screen-wide"
     return c
 
 

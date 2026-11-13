@@ -80,16 +80,17 @@ def test_parts_joined_by_a_plus_are_all_applied():
     assert changed("bw-0.03+pregrad") == changed("bw-0.03") | changed("pregrad")
 
 
-def test_a_longer_run_scales_every_length_and_reads_the_model():
+def test_a_longer_run_scales_every_length_and_reads_the_cache_of_the_longer_split():
     base = screen.config("warm-30", 16, 42)
     long = screen.scaled(base, tokens=1.85)
     RunConfig.model_validate(long)
     assert long["run"]["name"] == "scL-warm-30-k16-s42"
-    assert long["data"]["train"] == [0, 296000] and long["data"]["activation_cache"] is None
+    assert long["data"]["train"] == [0, 296000] and long["data"]["activation_cache"] == screen.LONG_CACHE != screen.CACHE
     assert long["optim"]["train_contexts"] == 9250 * 32 and long["optim"]["warmup_steps"] == 616
     assert long["trainable"]["activation"]["warm_start"]["steps"] == 2775
     assert long["trainable"]["aux"]["dead_tokens"] == 1_850_000
-    assert differing(base, long) == {"run.name", "data.train", "data.activation_cache", "optim.train_contexts",
+    assert long["run"]["test"] == "screen-long"   # read apart from the runs at the testbed's own size
+    assert differing(base, long) == {"run.name", "run.test", "data.train", "data.activation_cache", "optim.train_contexts",
                                      "optim.warmup_steps", "trainable.aux.dead_tokens",
                                      "trainable.activation.warm_start.steps"}
 
@@ -97,7 +98,8 @@ def test_a_longer_run_scales_every_length_and_reads_the_model():
 def test_a_wider_run_changes_the_width_only():
     base = screen.config("BatchTopK", 16, 42)
     wide = screen.scaled(base, width=2.0)
-    assert differing(base, wide) == {"run.name", "trainable.n_latents"} and wide["trainable"]["n_latents"] == 8192
+    assert differing(base, wide) == {"run.name", "run.test", "trainable.n_latents"} and wide["trainable"]["n_latents"] == 8192
+    assert wide["run"]["test"] == "screen-wide"
     assert wide["run"]["name"] == "scW-BatchTopK-k16-s42"
 
 
@@ -170,3 +172,9 @@ def test_the_testbeds_loss_is_t1s_function_of_the_normalised_error():
     """T1: per-element squared error in the model's units, i.e. out_scale ** 2 / width times the normalised sum."""
     recon = screen.config("A", 16, 42)["trainable"]["recon"]
     assert recon == {"space": "normalised", "reduction": "sum", "scale": pytest.approx(102.65 ** 2 / 768, rel=1e-3)}
+
+
+def test_the_longer_reference_runs_are_the_shared_arms_at_every_seed_and_budget():
+    long = screen.long_reference_configs()
+    assert len(long) == 24 and {c["run"]["name"] for c in long} >= {"scL-A-k16-s0", "scL-BatchTopK-k64-s42"}
+    assert all(RunConfig.model_validate(c).n_steps == 9250 for c in long)

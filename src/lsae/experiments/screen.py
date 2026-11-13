@@ -61,6 +61,13 @@ their first three, because the best of the three was the one at the edge of the 
 with the length of the budget's schedule up to the longest tried, 30%). The same thing
 happened to T1's arm C and was only noticed afterwards. The rest of stage 1b is two
 combinations of settings that were ahead of A-nocal at k = 16. Stage 1b is read by rule 3.
+
+Added to stage 1b the same evening, before any of its runs had finished: a second
+hard-concrete family. At k = 16 every variant whose count sent gradient into the encoder
+(hard-concrete gates, the ReLU surrogates, the gate gradient passed on) ended far behind
+A-nocal, and the hard-concrete runs with 77% and 98% of their latents dead. In the second
+family the count's gradient stops at the thresholds, as JumpReLU's does, and the
+temperature goes one step lower, the direction that helped.
 """
 
 import copy
@@ -101,6 +108,7 @@ STAGE1B_ARMS = (
     "bw-0.3", "bw-1",                                # the kernel wider still
     "sched-50", "sched-70",                          # the budget tightened over more of training
     "warm-10+bw-0.1", "sched-30+bw-0.1",             # a wide kernel with a warm start, and with a schedule
+    "hcsg-t0.01", "hcsg-t0.003",                     # hard-concrete gates whose count does not push on the encoder
 )
 
 DUAL_STEP = 0.01  # the paper's, per unit of raw L0 excess
@@ -198,9 +206,11 @@ def _apply(c: dict, arm: str, k: int) -> None:
     elif arm.startswith("warm-"):
         share = int(arm.removeprefix("warm-")) / 100
         trainable["activation"]["warm_start"] = {"k": k, "steps": round(share * steps), "threshold_momentum": 0.99}
-    elif arm.startswith("hc-t"):
-        trainable["activation"] = {"kind": "hard_concrete", "temperature": float(arm.removeprefix("hc-t")),
+    elif arm.startswith(("hc-t", "hcsg-t")):
+        trainable["activation"] = {"kind": "hard_concrete", "temperature": float(arm.split("-t")[1]),
                                    "beta": 2 / 3, "stretch": [-0.1, 1.1], "initial_threshold": 0.001}
+        if arm.startswith("hcsg"):  # the count's gradient stops at the thresholds
+            trainable["activation"]["penalty_to_encoder"] = False
         _relaxed(term, k, steps)
     elif arm.startswith("relu-"):
         kind = arm.removeprefix("relu-")

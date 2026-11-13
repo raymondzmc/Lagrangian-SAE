@@ -97,6 +97,9 @@ class HardConcreteActivation(Strict):
     beta: float
     stretch: tuple[float, float]
     initial_threshold: float
+    # False: the count's gradient goes to the thresholds only, as JumpReLU's does. Added after the
+    # first hard-concrete runs of the screen; absent, and so True, in those.
+    penalty_to_encoder: bool = True
 
 
 class ReLUActivation(Strict):

@@ -529,3 +529,17 @@ def test_a_running_threshold_that_is_not_finite_stops_the_run():
     with pytest.raises(RuntimeError, match="not finite"):
         m._update_inference_threshold(torch.tensor([[float("inf")]]), 0.9, 0)
     assert m.inference_threshold.item() == -1.0   # and the stored threshold is left as it was
+
+
+def test_the_hard_concrete_count_can_be_kept_from_the_encoder():
+    m = make(activation={**HARD_CONCRETE, "penalty_to_encoder": False}, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    out = m.training_step(b)
+    out.counts["l0"].ste.sum().backward()
+    assert torch.count_nonzero(m.threshold.grad) > 0
+    assert m.W_enc.grad is None or torch.count_nonzero(m.W_enc.grad) == 0
+    # the reconstruction still reaches the encoder through the gate
+    m.zero_grad()
+    m.training_step(b).task_loss.backward()
+    assert torch.count_nonzero(m.W_enc.grad) > 0

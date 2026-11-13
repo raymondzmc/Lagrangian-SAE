@@ -160,7 +160,8 @@ class Dictionary(nn.Module):
         u = torch.rand_like(z).clamp(1e-6, 1.0 - 1e-6)
         sample = torch.sigmoid((torch.log(u) - torch.log1p(-u) + logit) / act.beta)
         gate = (sample * (high - low) + low).clamp(0.0, 1.0)
-        expected_open = torch.sigmoid(logit - act.beta * math.log(-low / high)).sum(-1)
+        count_logit = logit if act.penalty_to_encoder else (z.detach() - self.threshold) / act.temperature
+        expected_open = torch.sigmoid(count_logit - act.beta * math.log(-low / high)).sum(-1)
         return r * gate, Count(ste=expected_open, hard=hard)
 
     @torch.no_grad()

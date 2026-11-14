@@ -313,6 +313,38 @@ def global_threshold_configs() -> list[dict]:
             for arm in GLOBAL_THRESHOLD_ARMS for k in KS for seed in SEEDS]
 
 
+BATCH_CONTEXTS_SWEEP = (8, 128)  # beside the testbed's 32: about 1,000 and 16,000 tokens a step, against 4,000
+
+
+def batch_configs() -> list[dict]:
+    """BatchTopK and the global threshold at a quarter and at four times the batch, same tokens, three seeds.
+
+    Asked for by the lead author on 2026-11-13: BatchTopK's cut is computed from one batch, so its standing may
+    depend on the batch's size. Whatever is stated per step keeps its length in tokens: the learning-rate
+    warm-up, the start and memory of BatchTopK's running threshold, the global threshold's dual step, the
+    logging interval. The learning rate is the same at every size, so a comparison across sizes also
+    compares numbers of optimiser steps; the comparison between the two arms at one size does not."""
+    out = []
+    for arm in ("BatchTopK", "gthr-0.03"):
+        for contexts in BATCH_CONTEXTS_SWEEP:
+            for k in KS:
+                for seed in SEEDS:
+                    c = scaled(config(arm, k, seed), tokens=LONG)
+                    ratio = BATCH_CONTEXTS / contexts  # steps per step of the testbed
+                    c["data"]["batch_contexts"] = contexts
+                    c["optim"]["warmup_steps"] = round(c["optim"]["warmup_steps"] * ratio)
+                    c["log"]["every_steps"] = max(1, round(c["log"]["every_steps"] * ratio))
+                    activation = c["trainable"]["activation"]
+                    if arm == "BatchTopK":
+                        activation["threshold_start_step"] = round(activation["threshold_start_step"] * ratio)
+                        activation["threshold_momentum"] = activation["threshold_momentum"] ** (1 / ratio)
+                    else:
+                        activation["step_size"] = activation["step_size"] / ratio
+                    c["run"]["arm"] = f"{arm}-b{contexts}"
+                    out.append(_on_gpu(c, f"scG-{arm}-b{contexts}-k{k}-s{seed}", "screen-gpu"))
+    return out
+
+
 def stage1c_configs() -> list[dict]:
     return configs(STAGE1C_ARMS)
 

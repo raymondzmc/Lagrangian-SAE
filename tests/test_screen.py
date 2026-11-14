@@ -278,3 +278,20 @@ def test_the_error_target_can_be_read_from_the_longer_runs(tmp_path):
     assert screen.fvu_target(tmp_path, 16, prefix="scL") == pytest.approx(0.17)
     with pytest.raises(ValueError):
         screen.fvu_target(tmp_path, 16)
+
+
+def test_the_batch_size_sweep_keeps_the_tokens_and_scales_what_is_stated_in_steps():
+    made = {c["run"]["name"]: c for c in screen.batch_configs()}
+    assert len(made) == 24 and all(RunConfig.model_validate(c) for c in made.values())
+    base = {c["run"]["name"]: c for c in screen.gpu_configs({16: 0.1, 64: 0.1})}["scG-BatchTopK-k16-s0"]
+    small, large = made["scG-BatchTopK-b8-k16-s0"], made["scG-BatchTopK-b128-k16-s0"]
+    assert small["optim"]["train_contexts"] == base["optim"]["train_contexts"] == large["optim"]["train_contexts"]
+    assert RunConfig.model_validate(small).n_steps == 37000 and RunConfig.model_validate(large).n_steps == 2312
+    assert small["optim"]["warmup_steps"] == 4 * base["optim"]["warmup_steps"]
+    assert small["trainable"]["activation"]["threshold_start_step"] == 4 * base["trainable"]["activation"]["threshold_start_step"]
+    assert small["trainable"]["activation"]["threshold_momentum"] == pytest.approx(0.99 ** 0.25)
+    assert small["trainable"]["aux"] == base["trainable"]["aux"] and small["eval"] == base["eval"]
+    assert differing(base, small) == {"run.name", "run.arm", "data.batch_contexts", "optim.warmup_steps", "log.every_steps",
+                                      "trainable.activation.threshold_start_step", "trainable.activation.threshold_momentum"}
+    assert made["scG-gthr-0.03-b8-k64-s1"]["trainable"]["activation"]["step_size"] == pytest.approx(0.0075)
+    assert made["scG-gthr-0.03-b128-k64-s1"]["trainable"]["activation"]["step_size"] == pytest.approx(0.12)

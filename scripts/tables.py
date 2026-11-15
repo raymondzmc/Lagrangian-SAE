@@ -478,12 +478,67 @@ def crosslayer_tables(finals: list[dict], runs: Path) -> None:
         print(f"Claim at this budget: {'yes' if verdict['claim'] else 'no'}")
 
 
-TABLES = {"high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
+def controller_reads(finals: list[dict], runs: Path) -> None:
+    """Stage 1's reads from stage 2's checkpoints, and the count under a running-mean threshold."""
+    seeds, by_key = controller.SEEDS, {reading.run_key(f): f for f in finals}
+
+    def read(arm, k, name):
+        return [json.loads((runs / f"c2-{arm}-k{k}-s{seed}" / name).read_text()) for seed in seeds
+                if (runs / f"c2-{arm}-k{k}-s{seed}" / name).exists()]
+
+    print("The cut's noise and the gate's elasticity on held-out batches (mean over seeds; batches of the size the run trained with)\n")
+    print("| Arm | k | Coefficient of variation of the batch's cut | Elasticity at the cut | Elasticity at the run's own gate |\n|---|---|---|---|---|")
+    for arm in sorted({key[0] for key in by_key}):
+        contexts = arm.rsplit("-b", 1)[1]
+        for k in controller.KS:
+            rows = [r["by_batch_contexts"][contexts] for r in read(arm, k, "read-gate.json")]
+            if rows:
+                mean = lambda key: statistics.fmean(row[key] for row in rows)  # noqa: E731
+                print(f"| {arm} | {k} | {mean('cut_cv'):.1%} | {mean('elasticity_at_cut'):.2f} | {mean('elasticity_at_gate'):.2f} |")
+    print("\nBatchTopK's cut on held-out batches of each size, from the 32-context dictionaries\n\n| k | 8 contexts | 32 | 128 |\n|---|---|---|---|")
+    for k in controller.KS:
+        rows = read("BatchTopK-b32", k, "read-gate.json")
+        print(f"| {k} | " + " | ".join(f"{statistics.fmean(r['by_batch_contexts'][n]['cut_cv'] for r in rows):.1%}" for n in ("8", "32", "128")) + " |")
+    print("\nPrice per latent, about 1.0M tokens that no run trained on (32-context dictionaries)\n")
+    print("| Arm | k | Live latents | 10th percentile | Median | 90th | 90th over 10th, by seed | Rank correlation with firing rate | with mean activation |\n|---|---|---|---|---|---|---|---|---|")
+    ratios = []
+    for arm in ("BatchTopK-b32", "warm-10+bw-0.03-b32"):
+        for k in controller.KS:
+            rows = read(arm, k, "read-price.json")
+            if not rows:
+                continue
+            mean = lambda key: statistics.fmean(row[key] for row in rows)  # noqa: E731
+            ratios += [row["p90_over_p10"] for row in rows]
+            print(f"| {arm} | {k} | {mean('live'):.0f} | {mean('p10'):.3f} | {mean('p50'):.3f} | {mean('p90'):.3f} | "
+                  f"{', '.join(f'{row['p90_over_p10']:.1f}' for row in rows)} | "
+                  f"{mean('rank_correlation_with_firing_rate'):+.2f} | {mean('rank_correlation_with_mean_activation'):+.2f} |")
+    if ratios:
+        print(f"\nRatios from {min(ratios):.1f} to {max(ratios):.1f}; the plan's prediction for stage 3b from the largest: {finetune.predicted(max(ratios))}"
+              f", from the smallest: {finetune.predicted(min(ratios))}.")
+    averaged = Path("reports/data/2026-11-15-averaged-threshold.json")
+    if averaged.exists():
+        again = json.loads(averaged.read_text())
+        print("\nThe new controller's L0 on the test rows: with the threshold as the last step left it, and with its running mean "
+              "(memory of BatchTopK's own inference threshold); nothing trained again\n")
+        print("| Arm | k | Last value, by seed | Furthest from k | Running mean, by seed | Furthest from k | Explained variance, last value | running mean |\n|---|---|---|---|---|---|---|---|")
+        for arm in sorted({key[0] for key in by_key if key[0].startswith("gthr-v2")}):
+            for k in controller.KS:
+                if any(f"c2-{arm}-k{k}-s{seed}" not in again for seed in seeds):
+                    continue  # its checkpoints were on a machine already destroyed
+                last = [by_key[arm, k, seed]["eval"] for seed in seeds]
+                mean = [again[f"c2-{arm}-k{k}-s{seed}"] for seed in seeds]
+                far = lambda values: max(abs(v / k - 1) for v in values)  # noqa: E731
+                print(f"| {arm} | {k} | {', '.join(f'{e['l0']:.2f}' for e in last)} | {far([e['l0'] for e in last]):.1%} | "
+                      f"{', '.join(f'{e['l0']:.2f}' for e in mean)} | {far([e['l0'] for e in mean]):.1%} | "
+                      f"{statistics.fmean(e['explained_variance'] for e in last):.4f} | {statistics.fmean(e['explained_variance'] for e in mean):.4f} |")
+
+
+TABLES = {"controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
           "crosslayer": crosslayer_tables, "controller": controller_tables, "sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
-TEST_OF = {"sweep-reads": "screen-gpu"}  # a table that reads another test's runs
+TEST_OF = {"sweep-reads": "screen-gpu", "controller-reads": "controller"}  # a table that reads another test's runs
 
 
 def main() -> None:

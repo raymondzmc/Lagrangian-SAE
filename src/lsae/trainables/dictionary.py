@@ -63,6 +63,10 @@ class Dictionary(nn.Module):
             if cfg.activation.hand_over is not None:
                 self.register_buffer("log_cut", torch.tensor(float("nan")))  # running mean of the log of the batch's cut
                 self.register_buffer("cut_drift", torch.tensor(0.0))  # its last change, per step
+        if getattr(cfg.activation, "average_from_step", None) is not None:
+            self.register_buffer("log_gate_sum", torch.tensor(0.0, dtype=torch.float64))
+            self.register_buffer("log_gate_count", torch.tensor(0, dtype=torch.long))
+        self.use_last_value = False  # score the threshold's last value where a mean of it would ship; not saved
         self.diagnose = False  # set by the loop on a step it logs: report the batch's cut and the gate's elasticity
         # Multiplies the gate's threshold(s) at inference only; not saved. Evaluation sets it to compare
         # dictionaries at one realised L0 (``evaluation.metrics.solve_gate_scale``).
@@ -148,7 +152,7 @@ class Dictionary(nn.Module):
                 return acts, Count(ste=torch.tanh(act.tanh_scale * acts).sum(-1), hard=ste.detach())
             return acts, Count(ste=ste, hard=ste.detach())
         if act.kind == "hybrid":
-            theta = self.threshold0 * math.exp(float(self.log_scale)) * torch.exp(self.delta)
+            theta = self.threshold0 * math.exp(float(self.log_scale) if training else self._shipped_log()) * torch.exp(self.delta)
             if not training:
                 theta = self._scaled(theta)
             else:
@@ -222,11 +226,34 @@ class Dictionary(nn.Module):
                     self.global_threshold.copy_(r.flatten().topk(act.k * r.shape[0], sorted=False).values.min())
             if training:
                 self._note(r, self.global_threshold)
-            acts = r * (r > (self.global_threshold if training else self._scaled(self.global_threshold)))
+            acts = r * (r > (self.global_threshold if training else self._scaled(self.shipped_threshold())))
             if training:  # the dual step: the threshold is the price an activation must exceed to be kept
                 self._dual_step(r, (acts.detach() != 0).to(r.dtype).sum(-1).mean())
+        if training:
+            self._average(math.log(float(self.global_threshold)))
         hard = (acts.detach() != 0).to(r.dtype).sum(-1)
         return acts, Count(ste=hard, hard=hard)
+
+    @torch.no_grad()
+    def _average(self, log_gate: float) -> None:
+        """Fold the log of the threshold (or of the common scale) as this step leaves it into the mean that ships."""
+        start = getattr(self.cfg.activation, "average_from_step", None)
+        if start is not None and int(self.steps) >= start:
+            self.log_gate_sum += log_gate
+            self.log_gate_count += 1
+
+    def _shipped_log(self) -> float:
+        """The log of the threshold (global) or of the common scale (hybrid) used at inference."""
+        last = math.log(float(self.global_threshold)) if self.cfg.activation.kind == "global_threshold" else float(self.log_scale)
+        if self.use_last_value or not hasattr(self, "log_gate_count") or int(self.log_gate_count) == 0:
+            return last
+        return float(self.log_gate_sum) / int(self.log_gate_count)
+
+    def shipped_threshold(self) -> torch.Tensor:
+        """A global threshold as used at inference: the mean of its log over the last steps where one is kept."""
+        if self.use_last_value or not hasattr(self, "log_gate_count") or int(self.log_gate_count) == 0:
+            return self.global_threshold
+        return torch.exp(self.log_gate_sum / self.log_gate_count).to(self.global_threshold.dtype)
 
     @torch.no_grad()
     def _dual_step(self, r: torch.Tensor, l0: torch.Tensor) -> None:
@@ -432,13 +459,13 @@ class Dictionary(nn.Module):
         """What a pre-activation must exceed to be kept at inference: one value, or one per latent."""
         act = self.cfg.activation
         if act.kind == "global_threshold":
-            return self._scaled(self.global_threshold)
+            return self._scaled(self.shipped_threshold())
         if act.kind == "batchtopk" or self._warming():
             return self._scaled(self.inference_threshold)
         if act.kind == "jumprelu":
             return self._scaled(self.threshold.detach())
         if act.kind == "hybrid":
-            return self._scaled((self.threshold0 * math.exp(float(self.log_scale)) * torch.exp(self.delta)).detach())
+            return self._scaled((self.threshold0 * math.exp(self._shipped_log()) * torch.exp(self.delta)).detach())
         raise ValueError(f"a {act.kind} dictionary has no threshold at inference")
 
     @torch.no_grad()
@@ -465,9 +492,14 @@ class Dictionary(nn.Module):
 
     def log_state(self) -> dict[str, float]:
         act = self.cfg.activation
+        averaged = hasattr(self, "log_gate_count") and int(self.log_gate_count) > 0
+        if act.kind == "global_threshold":
+            return {"shipped_threshold": float(self.shipped_threshold())} if averaged else {}
         if act.kind != "hybrid":
             return {}
         state = {"gate_scale": math.exp(float(self.log_scale))}
+        if averaged:
+            state["shipped_gate_scale"] = math.exp(self._shipped_log())
         if act.free:
             state.update({"gate_multiplier": self.last_gate_multiplier, "offset_sd": float(self.delta.std())})
         return state
@@ -500,6 +532,8 @@ class Dictionary(nn.Module):
             mean = self.delta.mean()  # what the offsets share belongs to the common scale
             self.delta.sub_(mean)
             self.log_scale.add_(mean)
+        if self.cfg.activation.kind == "hybrid":
+            self._average(float(self.log_scale))
         self.steps += 1
         warm = self._warm_start()
         if warm is not None and int(self.steps) == warm.steps:

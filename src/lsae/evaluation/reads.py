@@ -159,3 +159,30 @@ def read_price(run_dir, model, tokens: np.ndarray, min_fires: int = 10, rows_nam
                               cfg.data.drop_first_position, cfg.run.device, min_fires)}
     (Path(run_dir) / "read-price.json").write_text(json.dumps(out, indent=2) + "\n")
     return out
+
+
+def rescore_averaged(run_dir, model=None, share: float = 0.05) -> dict:
+    """Score a finished global-threshold run at the threshold that ships: the geometric mean of the threshold over
+    the last ``share`` of its steps, taken from its per-step log (the value each step left). The run's evaluation
+    is repeated with that threshold and written to ``final.json`` as ``eval_averaged``, beside the first one."""
+    from lsae.run import _evaluate, load_run
+
+    run_dir = Path(run_dir)
+    cfg, store, model, dictionary = load_run(run_dir, model)
+    rows = [json.loads(line) for line in (run_dir / "metrics.jsonl").read_text().splitlines()]
+    steps = cfg.n_steps
+    if [row["step"] for row in rows] != list(range(steps)):
+        raise ValueError(f"{run_dir.name} did not log every step; its threshold's mean over the last steps cannot be taken")
+    start = steps - round(share * steps)
+    mean = sum(math.log(row["global_threshold"]) for row in rows[start:]) / (steps - start)
+    last = float(dictionary.global_threshold)
+    dictionary.gate_scale = math.exp(mean) / last
+    try:
+        scored = _evaluate(cfg, model, dictionary, store)
+    finally:
+        dictionary.gate_scale = 1.0
+    final = json.loads((run_dir / "final.json").read_text())
+    final["eval_averaged"] = scored
+    final["averaged"] = {"share": share, "from_step": start, "steps": steps - start, "threshold": math.exp(mean), "last_threshold": last}
+    (run_dir / "final.json").write_text(json.dumps(final, indent=2) + "\n")
+    return scored

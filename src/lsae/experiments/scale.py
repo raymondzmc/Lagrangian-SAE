@@ -6,7 +6,7 @@ block 8, 24,576 latents, 307M tokens, T1's optimiser settings for every arm).
 
 - ``BatchTopK`` is T1's arm, run again because T1 kept no checkpoint of it and the comparison is at a matched count.
 - ``gthr-v2`` is that config with the gate replaced: the settings stage 2 froze (gain 0.2, hand-over after the first
-  10% of steps, both memories 0.99 a step).
+  10% of steps, both memories 0.99 a step), shipping the mean of its threshold over the last 5% of steps.
 - ``warm-10+bw-0.03`` is T1's ``A-nocal`` with the kernel at 0.03 and BatchTopK's selection for the first 10% of
   steps; the running threshold's memory is T1's for BatchTopK (0.999), as the screen's 0.99 was that value at the
   screen's length.
@@ -58,7 +58,8 @@ def config(arm: str, k: int, seed: int) -> dict:
         if arm == "gthr-v2":
             c["trainable"]["activation"] = {"kind": "global_threshold", "k": k, "initial_threshold": 0.001,
                                             "normalised": {"gain": controller.GAIN},
-                                            "hand_over": {"steps": round(controller.HAND_OVER_SHARE * steps)}}
+                                            "hand_over": {"steps": round(controller.HAND_OVER_SHARE * steps)},
+                                            "average_from_step": controller.average_from(steps)}
         elif arm != "BatchTopK":
             raise ValueError(f"unknown arm {arm!r}")
     c["run"].update({"name": f"s4-{arm}-k{k}-s{seed}", "arm": arm, "test": "scale"})

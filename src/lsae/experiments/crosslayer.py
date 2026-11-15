@@ -54,7 +54,8 @@ def config(arm: str, k: int, seed: int) -> dict:
     elif arm == "CL-gthr-v2":
         c["trainable"]["activation"] = {"kind": "cross_layer_threshold", **schedule, "initial_threshold": 0.001,
                                         "normalised": {"gain": controller.GAIN},
-                                        "hand_over": {"steps": round(controller.HAND_OVER_SHARE * steps)}}
+                                        "hand_over": {"steps": round(controller.HAND_OVER_SHARE * steps)},
+                                        "average_from_step": controller.average_from(steps)}
     else:
         raise ValueError(f"unknown arm {arm!r}")
     c["run"].update({"name": f"s5-{arm}-k{k}-s{seed}", "arm": arm, "test": "crosslayer"})

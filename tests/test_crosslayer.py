@@ -249,3 +249,19 @@ def test_both_batch_level_arms_train_through_the_loop_and_are_scored_with_every_
             assert abs(final["eval"]["l0"] - K) < 0.35 * K          # held near its budget by the dual step, on unseen rows
         again = evaluate_run(tmp_path / "runs" / name, model=tiny_model())
         assert again["l0"] == pytest.approx(final["eval"]["l0"]) and again["fvu"] == pytest.approx(final["eval"]["fvu"])
+
+
+def test_the_cross_layer_threshold_ships_the_mean_of_its_log_over_the_last_steps():
+    m = fitted(activation={**THRESHOLD, "hand_over": {"steps": 1, "decay": 0.5}, "average_from_step": 2})
+    batches = [batch(seed=s) for s in (1, 2, 3, 4)]
+    after = []
+    for b in batches:
+        m.training_step(b)
+        m.after_optimizer_step()
+        after.append(m.score_threshold.item())
+    shipped = math.exp((math.log(after[2]) + math.log(after[3])) / 2)
+    assert m.shipped_threshold().item() == pytest.approx(shipped, rel=1e-5) and shipped != pytest.approx(after[3], rel=1e-4)
+    s = scores(m, batches[0])
+    assert torch.equal(m.reconstruct(batches[0].x_in)[1] != 0, s > m.shipped_threshold())
+    m.use_last_value = True
+    assert torch.equal(m.reconstruct(batches[0].x_in)[1] != 0, s > m.score_threshold)

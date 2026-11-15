@@ -38,6 +38,7 @@ trainable:
       gain: 0.2
     hand_over:
       steps: 2500
+    average_from_step: 23750
   normalise:
     kind: mean_norm_sqrt_d
     batches: 8

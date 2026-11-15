@@ -62,7 +62,8 @@ def test_the_hybrid_arms_start_from_the_warm_start_run_and_differ_in_whether_the
     assert kb["run"]["init_from"] == kc["run"]["init_from"] == "runs/c2-warm-10+bw-0.03-b32-k16-s0"
     assert differing(kb, kc) == {"run.name", "run.arm", "trainable.activation.free", "optim.lr"}
     assert kc["trainable"]["activation"] == {"kind": "hybrid", "k": 16, "bandwidth": 0.03, "initial_threshold": 0.001,
-                                             "normalised": {"gain": controller.GAIN}, "free": True}
+                                             "normalised": {"gain": controller.GAIN}, "free": True,
+                                             "average_from_step": 9250 + 1850 - 92}
     assert kc["objective"]["terms"] == [] and kc["trainable"]["divergence"] == {"kind": "balanced_kl"}
     apart = {path for path in differing(kc, runs["ft-KA-k16-s0"]) if not path.startswith("trainable.activation.")}
     assert apart == {"run.name", "run.arm", "run.init_from", "optim.lr"}   # the gate and where it starts; nothing else

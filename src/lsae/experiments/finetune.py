@@ -72,8 +72,12 @@ def config(arm: str, k: int, seed: int, rate: float, pilot: bool = False) -> dic
     if arm != "K0":
         c["trainable"]["divergence"] = {"kind": "balanced_kl"}
     if arm in ("KB", "KC"):
+        base_steps, steps = controller._steps(_base(arm, k, seed)), (FRESH[1] - FRESH[0]) // c["data"]["batch_contexts"]
         c["trainable"]["activation"] = {"kind": "hybrid", "k": k, "bandwidth": 0.03, "initial_threshold": 0.001,
-                                        "normalised": {"gain": controller.GAIN}, "free": arm == "KC"}
+                                        "normalised": {"gain": controller.GAIN}, "free": arm == "KC",
+                                        # the common scale ships as its mean over the last 5% of the fine-tune's steps,
+                                        # counted from the base run's
+                                        "average_from_step": base_steps + controller.average_from(steps)}
         c["objective"]["terms"] = []
     if pilot:
         c["eval"]["split"] = "val"

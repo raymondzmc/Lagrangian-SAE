@@ -152,6 +152,10 @@ class GlobalThresholdActivation(Strict):
     normalised: NormalisedDualStep | None = None
     hand_over: BatchTopKHandOver | None = None
     start_at_first_cut: bool = False  # the threshold starts at the smallest value BatchTopK would keep on the first batch
+    # The threshold that ships: the geometric mean of the threshold over the training steps from this one on
+    # (counted over the dictionary's whole life), used at inference in place of its last value. Decided by the lead
+    # author on 2026-11-15 after stage 2 of the plan of 2026-11-14; None, and so the last value, before.
+    average_from_step: int | None = None
 
     @model_validator(mode="after")
     def _one_kind_of_step(self):
@@ -181,6 +185,10 @@ class HybridActivation(Strict):
     initial_threshold: float  # theta0 when the run does not start from a checkpoint
     normalised: NormalisedDualStep
     free: bool = True
+    # The threshold that ships: the geometric mean of the thresholds' common scale over the training steps from this one on
+    # (counted over the dictionary's whole life), used at inference in place of its last value. Decided by the lead
+    # author on 2026-11-15 after stage 2 of the plan of 2026-11-14; None, and so the last value, before.
+    average_from_step: int | None = None
 
 
 class ReLUActivation(Strict):
@@ -334,6 +342,10 @@ class CrossLayerThresholdActivation(Strict):
     initial_threshold: float
     normalised: NormalisedDualStep
     hand_over: BatchTopKHandOver
+    # The threshold that ships: the geometric mean of the threshold over the training steps from this one on
+    # (counted over the dictionary's whole life), used at inference in place of its last value. Decided by the lead
+    # author on 2026-11-15 after stage 2 of the plan of 2026-11-14; None, and so the last value, before.
+    average_from_step: int | None = None
 
 
 class PooledAuxK(Strict):

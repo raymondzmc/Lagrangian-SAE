@@ -72,6 +72,10 @@ class CrossLayerTranscoder(nn.Module):
             self.register_buffer("elasticity", torch.tensor(-1.0))  # negative: not measured yet
             self.register_buffer("log_cut", torch.tensor(float("nan")))
             self.register_buffer("cut_drift", torch.tensor(0.0))
+        if getattr(cfg.activation, "average_from_step", None) is not None:
+            self.register_buffer("log_gate_sum", torch.tensor(0.0, dtype=torch.float64))
+            self.register_buffer("log_gate_count", torch.tensor(0, dtype=torch.long))
+        self.use_last_value = False  # score the threshold's last value where a mean of it would ship; not saved
         self.inference_gate = "batch"  # how a cross_layer_batchtopk transcoder is gated at inference; not saved
         self.diagnose = False  # set by the loop on a step it logs
         self._diagnostics: dict[str, float] = {}
@@ -153,6 +157,8 @@ class CrossLayerTranscoder(nn.Module):
         act = self.cfg.activation
         n_tokens = score.shape[0]
         thresholded = act.kind == "cross_layer_threshold"
+        if not training and thresholded:
+            return score > self.shipped_threshold()
         if training and (not thresholded or int(self.steps) < act.hand_over.steps):
             keep, cut = _select(score, self._budget(True) * n_tokens)
             self._note(score, cut, cut)
@@ -165,6 +171,7 @@ class CrossLayerTranscoder(nn.Module):
                     self.log_cut.mul_(act.hand_over.decay).add_((1 - act.hand_over.decay) * math.log(cut))
                     self.cut_drift.fill_(float(self.log_cut) - before)
                 self.score_threshold.fill_(math.exp(float(self.log_cut)))
+                self._average()
             elif int(self.steps) >= act.threshold_from_step:
                 survived = keep & (rectified > 0)
                 smallest = torch.where(survived, rectified, torch.full_like(rectified, float("inf"))).amin(0)
@@ -183,6 +190,7 @@ class CrossLayerTranscoder(nn.Module):
                 l0 = float(keep.sum()) / n_tokens
                 error = max(-1.0, min(1.0, math.log(l0 / self._budget(True)))) if l0 > 0 else -1.0
                 self.score_threshold.mul_(math.exp(step.gain / elastic * error))
+                self._average()
             return keep
         gate = self.inference_gate
         if isinstance(gate, str) and gate == "batch":
@@ -218,6 +226,19 @@ class CrossLayerTranscoder(nn.Module):
         if hasattr(self, "cut_drift"):
             self._diagnostics["cut_drift"] = float(self.cut_drift)
 
+    @torch.no_grad()
+    def _average(self) -> None:
+        start = getattr(self.cfg.activation, "average_from_step", None)
+        if start is not None and int(self.steps) >= start:
+            self.log_gate_sum += math.log(float(self.score_threshold))
+            self.log_gate_count += 1
+
+    def shipped_threshold(self) -> torch.Tensor:
+        """The score threshold used at inference: the mean of its log over the last steps where one is kept."""
+        if self.use_last_value or not hasattr(self, "log_gate_count") or int(self.log_gate_count) == 0:
+            return self.score_threshold
+        return torch.exp(self.log_gate_sum / self.log_gate_count).to(self.score_threshold.dtype)
+
     def latent_thresholds(self) -> torch.Tensor:
         """The paper's per-latent thresholds: each latent's smallest surviving activation, averaged over the training
         batches in which it survived at all; infinite for a latent that never did."""
@@ -227,7 +248,8 @@ class CrossLayerTranscoder(nn.Module):
     def log_state(self) -> dict[str, float]:
         if self.cfg.activation.kind != "cross_layer_threshold":
             return {}
-        return {"score_threshold": float(self.score_threshold), "elasticity_mean": float(self.elasticity)}
+        return {"score_threshold": float(self.score_threshold), "shipped_threshold": float(self.shipped_threshold()),
+                "elasticity_mean": float(self.elasticity)}
 
     def training_step(self, batch: Batch) -> StepOutput:
         self._require_scales()

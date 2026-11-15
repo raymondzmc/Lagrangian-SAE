@@ -55,6 +55,20 @@ After that it is *clean* if it never leaves the band; a *one-sided early excursi
 only and is back for good within the first third of the steps after arriving; *ringing* if it leaves on
 both sides; and "one-sided, not early" otherwise. A trace that never arrives is named so.
 
+Decided by the lead author on 2026-11-15, after stage 2's runs (the stage failed the rule as read above on its
+second clause only: the threshold a run ends with is the last value of a noisy controller, and at 8 and 32 contexts
+it left L0 more than 1% from k in 8 of 12 runs, 4 over and 4 under):
+
+- "The rule should be passed with the threshold you will ship." The threshold that ships is the geometric mean of
+  the threshold over the last 5% of training steps (``AVERAGE_SHARE``), fixed now and used in every later stage.
+  Quality and count are read at that threshold, against BatchTopK as it ships (its own running threshold);
+  ``rule_shipped``. The count-matched comparison is still reported.
+- "Report as-trained and averaged L0 side by side."
+
+The 8- and 32-context runs are scored again at their averaged threshold from their checkpoints and per-step logs
+(``scripts/rescore_averaged.py``; nothing is trained). The 128-context runs' checkpoints were not kept, so those six
+runs are trained again with the average kept by the run itself (``gthr-v2a-b128``); they are the same runs otherwise.
+
 Added on 2026-11-15, after eleven logged rows of one 8-context run of this stage had been looked at and before any
 trace of the stage was labelled: the rule was written for runs of 128 contexts, where a logged step is 16,256 tokens.
 A single step of 8 contexts is 1,016 tokens and its count scatters by several percent from the batch alone, under any
@@ -73,6 +87,8 @@ BATCHES = (8, 32, 128)
 GAIN = 0.2
 OTHER_GAINS = (0.05, 0.5)
 HAND_OVER_SHARE = 0.1
+AVERAGE_SHARE = 0.05  # the threshold that ships is the mean of its log over this last share of the steps
+AVERAGED = "gthr-v2a"  # the candidate with that mean kept by the run itself
 L0_TOLERANCE = 0.01
 MATCH_CONTEXTS = 2000
 TRACE_BAND = 0.05
@@ -107,13 +123,20 @@ def _cells(batches=BATCHES):
     return [(contexts, k, seed) for contexts in batches for k in KS for seed in SEEDS]
 
 
-def _normalised(k: int, seed: int, contexts: int, gain: float = GAIN, hand_over: bool = True) -> dict:
+def average_from(steps: int) -> int:
+    """The first step of the last ``AVERAGE_SHARE`` of ``steps``."""
+    return steps - round(AVERAGE_SHARE * steps)
+
+
+def _normalised(k: int, seed: int, contexts: int, gain: float = GAIN, hand_over: bool = True, averaged: bool = False) -> dict:
     c = _long(REFERENCE, k, seed, contexts)
     activation = {"kind": "global_threshold", "k": k, "initial_threshold": 0.001, "normalised": {"gain": gain}}
     if hand_over:
         activation["hand_over"] = {"steps": round(HAND_OVER_SHARE * _steps(c))}
     else:
         activation["start_at_first_cut"] = True
+    if averaged:
+        activation["average_from_step"] = average_from(_steps(c))
     c["trainable"]["activation"] = activation
     return c
 
@@ -169,6 +192,11 @@ def configs() -> list[dict]:
     return diagnostic_configs() + new_controller_configs() + sensitivity_configs() + reference_configs()
 
 
+def averaged_configs() -> list[dict]:
+    """The 128-context cells again with the averaged threshold kept by the run (their first checkpoints were not kept)."""
+    return [_finish(_normalised(k, seed, contexts, averaged=True), f"{AVERAGED}-b{contexts}", k, seed) for contexts, k, seed in _cells((128,))]
+
+
 HIGH_K = 128
 
 
@@ -178,7 +206,7 @@ def high_l0_configs() -> list[dict]:
     out = []
     for seed in SEEDS:
         for arm, c, every_step in ((f"{REFERENCE}-b32", _long(REFERENCE, HIGH_K, seed, 32), True),
-                                   (f"{CANDIDATE}-b32", _normalised(HIGH_K, seed, 32), True),
+                                   (f"{CANDIDATE}-b32", _normalised(HIGH_K, seed, 32, averaged=True), True),
                                    (f"{WARM}-b32", _long(WARM, HIGH_K, seed, 32), False)):
             c = _finish(c, arm, HIGH_K, seed, log_every_step=every_step)
             c["run"].update({"name": f"c3-{arm}-k{HIGH_K}-s{seed}", "test": "high-l0"})
@@ -193,14 +221,29 @@ def _by_seed(finals: list[dict], arm: str, k: int) -> dict[int, dict]:
     return {f["seed"]: f for f in finals if run_key(f)[:2] == (arm, k)}
 
 
-def against(finals: list[dict], arm: str, reference: str, k: int, seeds=SEEDS) -> dict | None:
-    """``arm`` against ``reference`` at budget k on their count-matched scores; None unless both have every seed."""
+def shipped(final: dict) -> dict:
+    """A run's scores at the gate it ships: at its averaged threshold where it was scored again there
+    (``eval_averaged``), else as the run itself evaluated (which is the averaged threshold when the run kept one)."""
+    return final.get("eval_averaged", final["eval"])
+
+
+def last_value_l0(final: dict) -> float:
+    """L0 at the threshold the last training step left, whatever ships."""
+    if "eval_averaged" in final:
+        return final["eval"]["l0"]
+    return final.get("eval_last_value", final["eval"])["l0"]
+
+
+def against(finals: list[dict], arm: str, reference: str, k: int, seeds=SEEDS, scores: str = "matched") -> dict | None:
+    """``arm`` against ``reference`` at budget k, paired by seed; None unless both have every seed. ``scores`` picks
+    what is compared: "matched", each run with its count matched to k; "shipped", each run at the gate it ships."""
     mine, theirs = _by_seed(finals, arm, k), _by_seed(finals, reference, k)
     if not all(seed in mine and seed in theirs for seed in seeds):
         return None
-    d_ev = [mine[s]["eval_matched"]["explained_variance"] - theirs[s]["eval_matched"]["explained_variance"] for s in seeds]
-    d_loss = [mine[s]["eval_matched"]["ce_delta"] - theirs[s]["eval_matched"]["ce_delta"] for s in seeds]
-    loss_margin = LOSS_MARGIN_SHARE * statistics.fmean(theirs[s]["eval_matched"]["ce_delta"] for s in seeds)
+    pick = shipped if scores == "shipped" else (lambda final: final["eval_matched"])
+    d_ev = [pick(mine[s])["explained_variance"] - pick(theirs[s])["explained_variance"] for s in seeds]
+    d_loss = [pick(mine[s])["ce_delta"] - pick(theirs[s])["ce_delta"] for s in seeds]
+    loss_margin = LOSS_MARGIN_SHARE * statistics.fmean(pick(theirs[s])["ce_delta"] for s in seeds)
     outside = [name for name, is_out in (("explained variance", statistics.fmean(d_ev) < -MARGIN),
                                          ("loss increase", statistics.fmean(d_loss) > loss_margin)) if is_out]
     leads = [name for name, is_lead in (("explained variance", all(d > MARGIN for d in d_ev)),
@@ -211,12 +254,13 @@ def against(finals: list[dict], arm: str, reference: str, k: int, seeds=SEEDS) -
         standing = "leads on " + " and on ".join(leads) + " in every seed"
     else:
         standing = "within both margins"
-    l0 = [mine[s]["eval"]["l0"] for s in seeds]
-    return {"d_ev": statistics.fmean(d_ev), "d_ev_by_seed": d_ev,
+    l0 = [shipped(mine[s])["l0"] if scores == "shipped" else mine[s]["eval"]["l0"] for s in seeds]
+    return {"l0_last_value": [last_value_l0(mine[s]) for s in seeds], "l0_reference": [pick(theirs[s])["l0"] for s in seeds],
+            "d_ev": statistics.fmean(d_ev), "d_ev_by_seed": d_ev,
             "d_loss": statistics.fmean(d_loss), "d_loss_by_seed": d_loss,
             "d_loss_share": statistics.fmean(d_loss) / (loss_margin / LOSS_MARGIN_SHARE),
             "within": not outside, "lead": bool(leads) and not outside, "standing": standing,
-            "l0_as_trained": l0, "l0_matched": [mine[s]["eval_matched"]["l0"] for s in seeds],
+            "l0_as_trained": l0, "l0_matched": [mine[s]["eval_matched"]["l0"] for s in seeds if "eval_matched" in mine[s]],
             "on_target": all(abs(value - k) <= L0_TOLERANCE * k for value in l0)}
 
 
@@ -224,6 +268,23 @@ def rule(finals: list[dict]) -> tuple[bool | None, dict]:
     """The stage's rule over the six cells: (passed, cell -> comparison). Passed is None while a cell lacks seeds."""
     cells = {(contexts, k): against(finals, f"{CANDIDATE}-b{contexts}", f"{REFERENCE}-b{contexts}", k)
              for contexts in BATCHES for k in KS}
+    if any(row is None for row in cells.values()):
+        return None, cells
+    return not failing(cells), cells
+
+
+def rule_shipped(finals: list[dict]) -> tuple[bool | None, dict]:
+    """The rule as the lead author set it on 2026-11-15: the candidate at the threshold it ships (averaged) against
+    BatchTopK as it ships, in the six cells. A cell's candidate is the run that kept its own average where there is
+    one, else the first run scored again at its averaged threshold."""
+    cells = {}
+    for contexts in BATCHES:
+        for k in KS:
+            own = against(finals, f"{AVERAGED}-b{contexts}", f"{REFERENCE}-b{contexts}", k, scores="shipped")
+            first = _by_seed(finals, f"{CANDIDATE}-b{contexts}", k)
+            rescored = all(seed in first and "eval_averaged" in first[seed] for seed in SEEDS)
+            cells[contexts, k] = own if own is not None else (
+                against(finals, f"{CANDIDATE}-b{contexts}", f"{REFERENCE}-b{contexts}", k, scores="shipped") if rescored else None)
     if any(row is None for row in cells.values()):
         return None, cells
     return not failing(cells), cells

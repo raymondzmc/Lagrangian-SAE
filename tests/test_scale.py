@@ -30,7 +30,8 @@ def test_the_new_controller_is_batchtopk_with_its_gate_replaced_and_the_settings
     ours, theirs = RUNS["s4-gthr-v2-k16-s42"], RUNS["s4-BatchTopK-k16-s42"]
     assert {path.split(".activation")[0] for path in differing(ours, theirs)} == {"run.name", "run.arm", "trainable"}
     assert ours["trainable"]["activation"] == {"kind": "global_threshold", "k": 16, "initial_threshold": 0.001,
-                                               "normalised": {"gain": 0.2}, "hand_over": {"steps": 3750}}
+                                               "normalised": {"gain": 0.2}, "hand_over": {"steps": 3750},
+                                               "average_from_step": 37500 - 1875}
 
 
 def test_the_warm_start_is_t1s_method_without_calibration_with_the_wider_kernel_and_a_tenth_of_training_as_batchtopk():

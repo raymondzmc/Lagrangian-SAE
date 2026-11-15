@@ -185,3 +185,13 @@ posted before it is launched). What was decided without the lead author, each be
   scatter of the last threshold, which a different hand-over does not touch (report, section 3). Instead, with
   nothing trained again, the finished runs were scored once more with the threshold's running mean; that is in the
   report as a diagnostic and changes no verdict. Which retry to spend is left to the lead author.
+- 2026-11-15, decided by the lead author on seeing stage 2 (their words): "Re-score quality at the averaged
+  threshold if EV and loss were measured at a re-solved scalar instead. The rule should be passed with the threshold
+  you will ship. Check the sign of the misses in the 8 runs. [...] Fix one averaging rule now (for example, the mean
+  of log theta over the last 5% of steps) and use it in every later stage. Report as-trained and averaged L0 side
+  by side." Done as follows: the threshold that ships is the geometric mean of the threshold over the last 5% of
+  training steps, for the global threshold, the hybrid gate's common scale and the cross-layer threshold alike;
+  stage 2's rule is read at that threshold against BatchTopK as it ships (`controller.rule_shipped`); the 8- and
+  32-context runs are scored again from their checkpoints and logs, and the six 128-context runs, whose checkpoints
+  were not kept, are trained again keeping the average themselves (`configs/controller-averaged/`).
+

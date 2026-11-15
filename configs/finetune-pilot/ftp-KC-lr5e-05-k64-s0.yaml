@@ -38,6 +38,7 @@ trainable:
     normalised:
       gain: 0.2
     free: true
+    average_from_step: 11008
   pre_bias: true
   tied_init: true
   normalise:

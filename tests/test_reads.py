@@ -125,3 +125,33 @@ def test_a_finished_runs_checkpoint_is_read_for_its_gate_at_several_batch_sizes_
     assert json.loads((run_dir / "read-price.json").read_text()) == price
     assert price["tokens"] == 16 * (N_CTX - 2) and price["latents"] == 64 and price["rows"] == "test rows"
     assert price["live"] > 1 and price["p90_over_p10"] >= 1
+
+
+def test_scoring_a_finished_run_again_at_its_averaged_threshold_gives_what_a_run_that_kept_the_average_gives(tmp_path):
+    import json
+
+    from lsae.evaluation.reads import rescore_averaged
+    from lsae.run import execute
+    from test_training import GTHR_V2, make_cfg
+
+    edits = {"trainable__calibration": None, "objective__terms": [], "log__every_steps": 1}
+    first = execute(make_cfg(tmp_path, name="unit-first", trainable__activation=GTHR_V2, **edits), model=tiny_model())
+    kept = execute(make_cfg(tmp_path, name="unit-kept", trainable__activation={**GTHR_V2, "average_from_step": 12}, **edits), model=tiny_model())
+    out = rescore_averaged(tmp_path / "runs" / "unit-first", tiny_model(), share=0.25)       # the last 4 of 16 steps
+    final = json.loads((tmp_path / "runs" / "unit-first" / "final.json").read_text())
+    assert final["eval_averaged"] == out and final["eval"] == first["eval"]                  # the first scores are kept
+    assert final["averaged"]["from_step"] == 12 and final["averaged"]["steps"] == 4
+    for key in ("l0", "explained_variance", "ce_delta", "kl"):
+        assert out[key] == pytest.approx(kept["eval"][key], rel=1e-5), key
+    assert first["eval"]["l0"] == pytest.approx(kept["eval_last_value"]["l0"])
+
+
+def test_a_run_that_did_not_log_every_step_cannot_be_scored_at_an_average_of_its_threshold(tmp_path):
+    from lsae.evaluation.reads import rescore_averaged
+    from lsae.run import execute
+    from test_training import GTHR_V2, make_cfg
+
+    execute(make_cfg(tmp_path, trainable__activation=GTHR_V2, trainable__calibration=None, objective__terms=[], log__every_steps=4),
+            model=tiny_model())
+    with pytest.raises(ValueError, match="every step"):
+        rescore_averaged(tmp_path / "runs" / "unit-A", tiny_model(), share=0.25)

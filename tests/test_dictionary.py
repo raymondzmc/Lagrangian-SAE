@@ -852,3 +852,53 @@ def test_the_pre_activation_loss_pulls_up_what_is_under_its_threshold():
     plain = make(activation={**TANH, "preact_coefficient": None}, calibration=None, aux=None)
     plain.fit_scales([b])
     assert plain.training_step(b).aux_loss.item() == 0.0
+
+
+# ----------------------- the threshold that ships: the mean of its log over the last steps (lead author, 2026-11-15)
+
+AVERAGED = {**NORMALISED, "normalised": {"gain": 0.2, "elasticity_decay": 0.0}, "average_from_step": 2}
+
+
+def test_the_shipped_threshold_is_the_geometric_mean_of_the_threshold_over_the_steps_from_the_one_named():
+    m = make(activation=AVERAGED, calibration=None)
+    batches = [batch(seed=s) for s in (1, 2, 3, 4)]
+    m.fit_scales(batches[:1])
+    after = []
+    for b in batches:
+        out = m.training_step(b)
+        m.after_optimizer_step()
+        after.append(m.global_threshold.item())
+    shipped = math.exp((math.log(after[2]) + math.log(after[3])) / 2)
+    assert m.shipped_threshold().item() == pytest.approx(shipped, rel=1e-5) and shipped != pytest.approx(after[3], rel=1e-3)
+    z = torch.relu(m._pre(batches[0].x_in))
+    _, acts = m.reconstruct(batches[0].x_in)
+    assert torch.equal(acts != 0, z > m.shipped_threshold())            # inference gates with the mean
+    assert float(m.inference_gate()) == pytest.approx(shipped, rel=1e-5)
+    before = m.global_threshold.item()
+    out = m.training_step(batches[0])
+    assert torch.equal(out.acts != 0, (z > before).detach())            # training goes on with the last value
+    m.use_last_value = True
+    _, acts = m.reconstruct(batches[0].x_in)
+    assert torch.equal(acts != 0, z > m.global_threshold)               # and the last value can still be scored
+
+
+def test_before_the_averaging_starts_and_without_it_the_shipped_threshold_is_the_last_value():
+    for activation in (AVERAGED, NORMALISED):
+        m = make(activation=activation, calibration=None)
+        b = batch()
+        m.fit_scales([b])
+        m.training_step(b)
+        m.after_optimizer_step()
+        assert m.shipped_threshold().item() == m.global_threshold.item()
+
+
+def test_the_average_survives_a_save_and_a_load():
+    m = make(activation=AVERAGED, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    for _ in range(4):
+        m.training_step(b)
+        m.after_optimizer_step()
+    again = make(activation=AVERAGED, calibration=None, seed=3)
+    again.load_state_dict(m.state_dict())
+    assert again.shipped_threshold().item() == m.shipped_threshold().item() != m.global_threshold.item()

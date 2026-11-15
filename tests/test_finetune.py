@@ -308,3 +308,21 @@ def test_token_files_are_joined_end_to_end_and_the_result_names_its_parts(tmp_pa
     assert np.array_equal(joined.rows((0, 6)), tiny_tokens(6, seed=1)) and np.array_equal(joined.rows((6, 10)), tiny_tokens(4, seed=2))
     assert manifest["source"]["joined"] == [{"file": "a.npy", "sha256": a["sha256"], "rows": [0, 6]},
                                             {"file": "b.npy", "sha256": b["sha256"], "rows": [6, 10]}]
+
+
+def test_the_hybrid_gates_shipped_scale_is_the_mean_of_its_log_over_the_last_steps():
+    m = spread(make(activation={**HYBRID, "average_from_step": 1}, calibration=None))
+    batches = [batch(seed=s) for s in (1, 2, 3)]
+    m.fit_scales(batches[:1])
+    logs = []
+    for b in batches:
+        m.training_step(b)
+        m.after_optimizer_step()
+        logs.append(float(m.log_scale))
+    mean = (logs[1] + logs[2]) / 2
+    expected = m.threshold0 * math.exp(mean) * torch.exp(m.delta.detach())
+    assert torch.allclose(m.inference_gate(), expected, rtol=1e-5) and abs(mean - logs[2]) > 1e-6
+    z = m._pre(batches[0].x_in)
+    assert torch.equal(m.reconstruct(batches[0].x_in)[1] != 0, z > m.inference_gate())
+    m.use_last_value = True
+    assert torch.allclose(m.inference_gate(), m.threshold0 * math.exp(logs[2]) * torch.exp(m.delta.detach()), rtol=1e-5)

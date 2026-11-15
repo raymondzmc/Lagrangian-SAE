@@ -44,18 +44,19 @@ def _token_store(cfg: RunConfig) -> tuple[TokenStore, str]:
     return store, digest
 
 
-def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore | None) -> dict:
+def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore | None, spliced_loss: bool | None = None) -> dict:
     if cfg.is_toy:
         return evaluate_toy(model, trainable)
+    spliced_loss = cfg.eval.spliced_loss if spliced_loss is None else spliced_loss
     rows = store.rows(getattr(cfg.data, cfg.eval.split))[:cfg.eval.contexts]
     if cfg.trainable.kind == "neuron_mask":
         return evaluate_mask(model, trainable, rows, cfg.eval.batch_contexts, cfg.data.drop_first_position,
                              cfg.run.device)
     if cfg.trainable.kind == "clt":
         return evaluate_clt(model, trainable, rows, cfg.eval.batch_contexts, cfg.data.drop_first_position,
-                            cfg.run.device, spliced_loss=cfg.eval.spliced_loss)
+                            cfg.run.device, spliced_loss=spliced_loss)
     return evaluate(model, trainable, rows, cfg.site, cfg.eval.batch_contexts,
-                    cfg.data.drop_first_position, cfg.eval.spliced_loss, cfg.run.device)
+                    cfg.data.drop_first_position, spliced_loss, cfg.run.device)
 
 
 def _evaluate_matched(cfg: RunConfig, model, trainable, store: TokenStore | None) -> dict | None:
@@ -107,6 +108,15 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
     matched = _evaluate_matched(cfg, model, trainable, store)
     if matched is not None:
         final["eval_matched"] = matched
+    if getattr(trainable, "log_gate_count", None) is not None and int(trainable.log_gate_count) > 0:
+        # the gate ships a mean of its threshold; the last value's count and error are recorded beside it
+        trainable.use_last_value = True
+        try:
+            last = _evaluate(cfg, model, trainable, store, spliced_loss=False)
+        finally:
+            trainable.use_last_value = False
+        quality = "explained_variance" if "explained_variance" in last else "fvu"
+        final["eval_last_value"] = {"l0": last["l0"], quality: last[quality]}
     run.write_final(final)
     return final
 

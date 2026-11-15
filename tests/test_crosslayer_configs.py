@@ -35,7 +35,8 @@ def test_the_threshold_arm_shares_that_budget_schedule_and_hands_over_after_a_te
     ours, theirs = RUNS["s5-CL-gthr-v2-k20-s1"], RUNS["s5-CL-BatchTopK-k20-s1"]
     assert {path.split(".activation")[0] for path in differing(ours, theirs)} == {"run.name", "run.arm", "trainable"}
     assert ours["trainable"]["activation"] == {"kind": "cross_layer_threshold", "k": 240, "warmup_from": 2400, "warmup_steps": 6250,
-                                               "initial_threshold": 0.001, "normalised": {"gain": 0.2}, "hand_over": {"steps": 2500}}
+                                               "initial_threshold": 0.001, "normalised": {"gain": 0.2}, "hand_over": {"steps": 2500},
+                                               "average_from_step": 25000 - 1250}
 
 
 def scores(training, published, quantile, one_threshold, ours):

@@ -2,6 +2,7 @@
 
 import copy
 import json
+import math
 
 import pytest
 import torch
@@ -283,3 +284,16 @@ def test_a_run_can_be_scored_a_second_time_with_its_count_matched_to_the_budget(
     assert matched["gate_scale"] < 1 and matched["solved_on"] == {"split": "val", "contexts": 8, "l0": pytest.approx(6.0, rel=0.02)}
     assert {"explained_variance", "ce_delta", "kl"} <= set(matched)
     assert "eval_matched" not in execute(make_cfg(tmp_path, name="unit-B"), model=tiny_model())
+
+
+def test_a_run_with_an_averaged_threshold_is_scored_as_shipped_and_reports_the_last_value_beside_it(tmp_path):
+    activation = {**GTHR_V2, "average_from_step": 12}
+    cfg = make_cfg(tmp_path, trainable__activation=activation, trainable__calibration=None, objective__terms=[], log__every_steps=1)
+    final = execute(cfg, model=tiny_model())
+    assert final["steps"] == 16 and set(final["eval_last_value"]) == {"l0", "explained_variance"}
+    assert final["eval_last_value"]["l0"] != final["eval"]["l0"]
+    logged = rows(tmp_path, "unit-A")
+    mean = sum(math.log(row["global_threshold"]) for row in logged[12:]) / 4
+    assert logged[-1]["shipped_threshold"] == pytest.approx(math.exp(mean), rel=1e-5) and "shipped_threshold" not in logged[11]
+    assert "eval_last_value" not in execute(make_cfg(tmp_path, name="unit-B", trainable__activation=GTHR_V2, trainable__calibration=None,
+                                                     objective__terms=[]), model=tiny_model())

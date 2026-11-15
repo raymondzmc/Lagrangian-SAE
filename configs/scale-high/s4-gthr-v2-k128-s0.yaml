@@ -36,6 +36,7 @@ trainable:
       gain: 0.2
     hand_over:
       steps: 3750
+    average_from_step: 35625
   pre_bias: true
   tied_init: true
   normalise:

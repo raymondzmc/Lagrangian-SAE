@@ -230,7 +230,7 @@ def test_stage_3a_is_the_three_arms_at_k_128_at_32_contexts_under_their_own_name
         twin = ALL[name.replace("c3-", "c2-").replace("k128", "k64")]
         apart = differing(c, twin)
         assert apart <= {"run.name", "run.test", "trainable.activation.k", "trainable.activation.warm_start.k",
-                         "objective.terms", "eval.matched.target_l0"}, name
+                         "trainable.activation.average_from_step", "objective.terms", "eval.matched.target_l0"}, name
         assert c["run"]["test"] == "high-l0" and c["eval"]["matched"]["target_l0"] == 128.0
 
 
@@ -242,3 +242,60 @@ def test_a_trace_is_read_at_the_resolution_of_one_128_context_batch_whatever_the
     assert [row["step"] for row in pooled] == [15, 31, 47, 63] and all(abs(row["l0"] - 16.0) < 0.2 for row in pooled)
     assert controller.label_trace(pooled, 16) == "clean"
     assert controller.pooled(rows, contexts=128) == [{"step": row["step"], "l0": row["l0"]} for row in rows]
+
+
+# ------------------------------------------------------ the rule at the threshold that ships (2026-11-15)
+
+
+def test_the_128_context_cells_are_run_again_keeping_the_mean_of_the_threshold_over_the_last_5_percent_of_steps():
+    again = by_name(controller.averaged_configs())
+    assert sorted(again) == sorted(f"c2-gthr-v2a-b128-k{k}-s{seed}" for k in (16, 64) for seed in (42, 0, 1))
+    c = again["c2-gthr-v2a-b128-k16-s0"]
+    assert differing(c, ALL["c2-gthr-v2-b128-k16-s0"]) == {"run.name", "run.arm", "trainable.activation.average_from_step"}
+    assert c["trainable"]["activation"]["average_from_step"] == 2312 - 116 and controller.average_from(37000) == 35150
+
+
+def shipped_cell(arm, k, l0s, last=None, ev=0.83, loss=0.30, rescored=True):
+    out = []
+    for seed, l0, final_l0 in zip((42, 0, 1), l0s, last or l0s):
+        scored = {"explained_variance": ev, "ce_delta": loss, "l0": l0}
+        f = {"run": f"c2-{arm}-k{k}-s{seed}", "arm": arm, "seed": seed, "test": "controller"}
+        if arm.startswith("BatchTopK") or not rescored:
+            f.update({"eval": scored, "eval_last_value": {"l0": final_l0, "explained_variance": ev}} if not arm.startswith("BatchTopK") else {"eval": scored})
+        else:
+            f.update({"eval": {**scored, "l0": final_l0}, "eval_averaged": scored})
+        f["eval_matched"] = scored
+        out.append(f)
+    return out
+
+
+def shipped_finals(b8_l0=(15.9, 15.9, 15.9)):
+    finals = []
+    for contexts in controller.BATCHES:
+        for k in controller.KS:
+            finals += shipped_cell(f"BatchTopK-b{contexts}", k, [k * 0.995] * 3)
+            if contexts == 128:   # trained again, the run keeps its own average
+                finals += shipped_cell(f"gthr-v2a-b{contexts}", k, [k * 0.996] * 3, last=[k * 1.004] * 3, rescored=False)
+            else:                 # the first runs, scored again at the averaged threshold
+                l0s = list(b8_l0) if (contexts, k) == (8, 16) else [k * 0.995] * 3
+                finals += shipped_cell(f"gthr-v2-b{contexts}", k, l0s, last=[k * 1.02, k * 0.98, k * 1.015])
+    return finals
+
+
+def test_the_rule_is_read_at_the_threshold_that_ships_with_the_last_value_reported_beside_it():
+    passed, cells = controller.rule_shipped(shipped_finals())
+    assert passed is True
+    row = cells[32, 64]
+    assert row["l0_as_trained"] == pytest.approx([63.68] * 3) and row["l0_last_value"] == pytest.approx([65.28, 62.72, 64.96])
+    assert row["on_target"] and row["within"]
+    assert cells[128, 16]["l0_last_value"] == pytest.approx([16.064] * 3) and cells[128, 16]["l0_as_trained"] == pytest.approx([15.936] * 3)
+
+
+def test_a_shipped_count_off_target_in_one_seed_still_fails_the_cell():
+    passed, cells = controller.rule_shipped(shipped_finals(b8_l0=(15.9, 15.9, 16.3)))
+    assert passed is False and controller.failing(cells) == [(8, 16)]
+
+
+def test_the_shipped_rule_is_not_judged_until_every_cell_has_a_run_at_its_averaged_threshold():
+    finals = [f for f in shipped_finals() if "gthr-v2a" not in f["run"]]
+    assert controller.rule_shipped(finals)[0] is None

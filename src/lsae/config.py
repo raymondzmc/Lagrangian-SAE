@@ -306,6 +306,32 @@ class CrossLayerTopKActivation(Strict):
     warmup_steps: int
 
 
+class CrossLayerBatchTopKActivation(Strict):
+    """Cross-layer BatchTopK (arXiv 2611.09233, section 4.2): one budget of k per token spent over all layers and all
+    tokens of the batch, ranked by the same score. From ``threshold_from_step`` on, each latent's smallest surviving
+    activation is averaged over batches: the per-latent threshold the paper uses at inference."""
+
+    kind: Literal["cross_layer_batchtopk"]
+    k: int
+    warmup_from: int | None
+    warmup_steps: int
+    threshold_from_step: int
+
+
+class CrossLayerThresholdActivation(Strict):
+    """One threshold on that score for every latent of every layer, in training and at inference: the normalised dual
+    step on the total count, started from cross-layer BatchTopK's cut (plan of 2026-11-14, stage 5). While the
+    budget is scheduled, the count it is held to is the scheduled one."""
+
+    kind: Literal["cross_layer_threshold"]
+    k: int
+    warmup_from: int | None
+    warmup_steps: int
+    initial_threshold: float
+    normalised: NormalisedDualStep
+    hand_over: BatchTopKHandOver
+
+
 class PooledAuxK(Strict):
     """Dead latents, chosen by one top-k over all layers, reconstruct the error left by the live ones."""
 
@@ -329,7 +355,8 @@ class CLTSection(Strict):
     n_latents: int  # per layer
     cross_layer: bool  # False: a latent writes to its own layer only (per-layer transcoders, trained jointly)
     bias: bool
-    activation: Annotated[JumpReLUActivation | LayerTopKActivation | CrossLayerTopKActivation,
+    activation: Annotated[JumpReLUActivation | LayerTopKActivation | CrossLayerTopKActivation
+                          | CrossLayerBatchTopKActivation | CrossLayerThresholdActivation,
                           Field(discriminator="kind")]
     normalise: NormaliseSection  # one scale per layer for inputs and one for targets
     aux: Annotated[PooledAuxK | PreActivationAux, Field(discriminator="kind")] | None

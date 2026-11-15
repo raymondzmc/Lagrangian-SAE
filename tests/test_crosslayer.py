@@ -1,0 +1,146 @@
+"""Stage 5 of the plan of 2026-11-14: cross-layer BatchTopK, one threshold on its score, and how each is scored."""
+
+import math
+
+import pytest
+import torch
+
+from test_clt import L, N_LATENTS, N_TOKENS, batch, fitted
+
+K = 6
+BATCHTOPK = {"kind": "cross_layer_batchtopk", "k": K, "warmup_from": None, "warmup_steps": 0, "threshold_from_step": 0}
+THRESHOLD = {"kind": "cross_layer_threshold", "k": K, "warmup_from": None, "warmup_steps": 0, "initial_threshold": 0.01,
+             "normalised": {"gain": 0.2, "elasticity_decay": 0.5}, "hand_over": {"steps": 2, "decay": 0.5}}
+
+
+def scores(m, b):
+    return torch.relu(m._pre(b.x_in)) * m.decoder_norms()
+
+
+def test_cross_layer_batchtopk_spends_one_budget_over_all_tokens_and_layers_of_the_batch():
+    m = fitted(activation=BATCHTOPK)
+    b = batch()
+    out = m.training_step(b)
+    s = scores(m, b)
+    cut = s.flatten().topk(K * N_TOKENS).values.min()
+    assert torch.equal(out.acts != 0, s >= cut)
+    per_token = out.counts["l0"].hard
+    assert per_token.mean().item() == pytest.approx(K) and per_token.min() < per_token.max()
+    assert torch.equal(out.acts[out.acts != 0], torch.relu(m._pre(b.x_in))[out.acts != 0])   # ranked by score, kept as activation
+
+
+def test_its_budget_follows_the_same_schedule_as_cross_layer_topk():
+    m = fitted(activation={**BATCHTOPK, "warmup_from": 3 * K, "warmup_steps": 4})
+    b = batch()
+    kept = []
+    for _ in range(5):
+        kept.append(m.training_step(b).counts["l0"].hard.mean().item())
+        m.after_optimizer_step()
+    assert kept == pytest.approx([18, 15, 12, 9, 6])
+
+
+def test_the_published_threshold_of_a_latent_is_the_mean_over_batches_of_its_smallest_surviving_activation():
+    m = fitted(activation={**BATCHTOPK, "threshold_from_step": 1})
+    batches = [batch(seed=s) for s in (1, 2, 3)]
+    smallest, fired = torch.zeros(L, N_LATENTS), torch.zeros(L, N_LATENTS)
+    for index, b in enumerate(batches):
+        acts = m.training_step(b).acts
+        m.after_optimizer_step()
+        if index >= 1:   # batches before threshold_from_step are left out
+            on = (acts != 0).any(0)
+            smallest += torch.where(acts != 0, acts, torch.full_like(acts, float("inf"))).amin(0).nan_to_num(posinf=0.0) * on
+            fired += on
+    theta = m.latent_thresholds()
+    assert torch.allclose(theta[fired > 0], (smallest / fired)[fired > 0], rtol=1e-5)
+    assert torch.isinf(theta[fired == 0]).all() and (fired == 0).any()     # a latent that never survived has none: it never fires
+
+
+def test_a_batchtopk_transcoder_can_be_gated_four_ways_at_inference():
+    m = fitted(activation=BATCHTOPK)
+    b = batch()
+    m.training_step(b)
+    m.after_optimizer_step()
+    z, s = torch.relu(m._pre(b.x_in)), scores(m, b)
+    _, by_batch = m.reconstruct(b.x_in)                      # the default: the selection it was trained with
+    assert torch.equal(by_batch != 0, s >= s.flatten().topk(K * N_TOKENS).values.min())
+    m.inference_gate = "per_latent"
+    _, per_latent = m.reconstruct(b.x_in)
+    assert torch.equal(per_latent != 0, z > m.latent_thresholds())
+    m.inference_gate = torch.full((L, N_LATENTS), 0.2)       # thresholds on the activation, one per latent
+    assert torch.equal(m.reconstruct(b.x_in)[1] != 0, z > 0.2)
+    m.inference_gate = 0.3                                    # one threshold on the score
+    assert torch.equal(m.reconstruct(b.x_in)[1] != 0, s > 0.3)
+
+
+def _train(m, batches):
+    optimizer = torch.optim.Adam(m.parameters(), lr=1e-2)
+    outs = []
+    for b in batches:
+        out = m.training_step(b)
+        optimizer.zero_grad()
+        (out.task_loss + out.aux_loss).backward()
+        optimizer.step()
+        m.after_optimizer_step()
+        outs.append(out)
+    return outs
+
+
+def test_before_its_hand_over_the_threshold_gate_is_bit_identical_to_cross_layer_batchtopk():
+    batches = [batch(seed=s) for s in (1, 2)]
+    weights = []
+    for activation in (BATCHTOPK, THRESHOLD):
+        m = fitted(activation=activation)
+        outs = _train(m, batches)
+        weights.append([outs[-1].acts, m.W_enc.detach().clone()] + [w.detach().clone() for w in m.W_dec])
+    for ours, theirs in zip(weights[1], weights[0]):
+        assert torch.equal(ours, theirs)
+
+
+def test_during_the_hand_over_the_threshold_follows_the_smallest_score_kept():
+    m = fitted(activation=THRESHOLD)
+    batches = [batch(seed=s) for s in (1, 2)]
+    cuts = []
+    for b in batches:
+        cuts.append(scores(m, b).flatten().topk(K * N_TOKENS).values.min().item())
+        _train(m, [b])
+    assert m.score_threshold.item() == pytest.approx(math.exp(0.5 * math.log(cuts[0]) + 0.5 * math.log(cuts[1])), rel=1e-5)
+    assert m.elasticity.item() > 0
+
+
+def test_after_the_hand_over_one_threshold_on_the_score_gates_training_and_inference_and_takes_the_dual_step():
+    m = fitted(activation=THRESHOLD)
+    batches = [batch(seed=s) for s in (1, 2, 3)]
+    _train(m, batches[:2])
+    theta, before = m.score_threshold.item(), m.elasticity.item()
+    s = scores(m, batches[2])
+    _, at_inference = m.reconstruct(batches[2].x_in)
+    out = m.training_step(batches[2])
+    assert torch.equal(out.acts != 0, s > theta) and torch.equal(at_inference != 0, s > theta)
+    l0 = out.counts["l0"].hard.mean().item()
+    count = lambda scale: (s > theta * scale).float().sum().item()  # noqa: E731
+    blended = 0.5 * before + 0.5 * (count(1 / 1.05) - count(1.05)) / (2 * math.log(1.05) * count(1.0))
+    expected = theta * math.exp(0.2 / max(0.5, min(50.0, blended)) * max(-1.0, min(1.0, math.log(l0 / K))))
+    assert m.score_threshold.item() == pytest.approx(expected, rel=1e-5)
+
+
+def test_the_threshold_gate_chases_the_scheduled_budget_not_the_final_one():
+    m = fitted(activation={**THRESHOLD, "warmup_from": 3 * K, "warmup_steps": 100, "hand_over": {"steps": 1, "decay": 0.5}})
+    b = batch()
+    first = m.training_step(b)
+    assert first.counts["l0"].hard.mean().item() == pytest.approx(3 * K)      # the hand-over selects the scheduled budget
+    m.after_optimizer_step()
+    theta = m.score_threshold.item()
+    l0 = m.training_step(b).counts["l0"].hard.mean().item()
+    budget = round(3 * K + (1 / 100) * (K - 3 * K))
+    assert (m.score_threshold.item() > theta) == (l0 > budget)               # it moves towards 18 - 0.12, not towards 6
+
+
+def test_on_a_logged_step_both_gates_report_the_cut_and_the_elasticity():
+    for activation in (BATCHTOPK, THRESHOLD):
+        m = fitted(activation=activation)
+        b = batch()
+        assert "cut" not in m.training_step(b).metrics
+        m.diagnose = True
+        metrics = m.training_step(b).metrics
+        assert metrics["cut"] == pytest.approx(scores(m, b).flatten().topk(K * N_TOKENS).values.min().item(), rel=1e-5)
+        assert metrics["elasticity"] > 0

@@ -16,6 +16,12 @@ Activations:
 - ``jumprelu``: one learned threshold per latent, with the estimators of the dictionary.
 - ``layer_topk``: in each layer, the k latents with the best score.
 - ``cross_layer_topk``: per token, the K latents with the best score over all layers.
+- ``cross_layer_batchtopk``: the K * tokens best scores of the whole batch (the paper's section 4.2). At inference it
+  is gated as ``inference_gate`` says: by the same selection over the batch given ("batch", the default), by the
+  paper's per-latent thresholds ("per_latent"), by thresholds on the activation given as a tensor, or by one
+  threshold on the score given as a number.
+- ``cross_layer_threshold``: one threshold on the score, held to the budget by a normalised dual step after a start
+  that selects like cross-layer BatchTopK; the same gate in training and at inference.
 
 A latent's score is its rectified pre-activation times the norm of all its decoder
 weights joined together. Top-k budgets can start high and fall linearly.
@@ -35,7 +41,7 @@ from lsae.config import CLTSection
 from lsae.objectives.estimators import jumprelu, step
 from lsae.objectives.objective import Count
 from lsae.trainables.base import Batch, StepOutput
-from lsae.trainables.dictionary import _scale
+from lsae.trainables.dictionary import _scale, elasticity
 
 
 class CrossLayerTranscoder(nn.Module):
@@ -58,6 +64,17 @@ class CrossLayerTranscoder(nn.Module):
         self.register_buffer("scales_fitted", torch.tensor(False))
         self.register_buffer("steps", torch.tensor(0, dtype=torch.long))
         self.register_buffer("tokens_since_fired", torch.zeros(n_layers, self.n, dtype=torch.long))
+        if cfg.activation.kind == "cross_layer_batchtopk":
+            self.register_buffer("threshold_sum", torch.zeros(n_layers, self.n))
+            self.register_buffer("threshold_count", torch.zeros(n_layers, self.n))
+        if cfg.activation.kind == "cross_layer_threshold":
+            self.register_buffer("score_threshold", torch.tensor(float(cfg.activation.initial_threshold)))
+            self.register_buffer("elasticity", torch.tensor(-1.0))  # negative: not measured yet
+            self.register_buffer("log_cut", torch.tensor(float("nan")))
+            self.register_buffer("cut_drift", torch.tensor(0.0))
+        self.inference_gate = "batch"  # how a cross_layer_batchtopk transcoder is gated at inference; not saved
+        self.diagnose = False  # set by the loop on a step it logs
+        self._diagnostics: dict[str, float] = {}
 
     def _targets(self, layer: int) -> int:
         """How many layers a latent of ``layer`` writes to."""
@@ -118,7 +135,9 @@ class CrossLayerTranscoder(nn.Module):
         rectified = torch.relu(z)
         score = (rectified * self.decoder_norms()).detach()
         budget = self._budget(training)
-        if act.kind == "layer_topk":
+        if act.kind in ("cross_layer_batchtopk", "cross_layer_threshold"):
+            keep = self._batch_gate(rectified, score, training)
+        elif act.kind == "layer_topk":
             chosen = score.topk(budget, dim=-1).indices
             keep = torch.zeros_like(score, dtype=torch.bool).scatter_(-1, chosen, True)
         else:
@@ -128,9 +147,92 @@ class CrossLayerTranscoder(nn.Module):
         hard = (acts.detach() != 0).sum(-1).to(z.dtype)
         return acts, [Count(ste=hard[:, layer], hard=hard[:, layer]) for layer in range(self.n_layers)]
 
+    @torch.no_grad()
+    def _batch_gate(self, rectified: torch.Tensor, score: torch.Tensor, training: bool) -> torch.Tensor:
+        """Which activations the two batch-level gates keep, [tokens, layers, latents]."""
+        act = self.cfg.activation
+        n_tokens = score.shape[0]
+        thresholded = act.kind == "cross_layer_threshold"
+        if training and (not thresholded or int(self.steps) < act.hand_over.steps):
+            keep, cut = _select(score, self._budget(True) * n_tokens)
+            self._note(score, cut, cut)
+            if thresholded:  # the hand-over: the threshold follows the running geometric mean of the cut
+                self._measure_elasticity(score, cut)
+                if bool(torch.isnan(self.log_cut)):
+                    self.log_cut.fill_(math.log(cut))
+                else:
+                    before = float(self.log_cut)
+                    self.log_cut.mul_(act.hand_over.decay).add_((1 - act.hand_over.decay) * math.log(cut))
+                    self.cut_drift.fill_(float(self.log_cut) - before)
+                self.score_threshold.fill_(math.exp(float(self.log_cut)))
+            elif int(self.steps) >= act.threshold_from_step:
+                survived = keep & (rectified > 0)
+                smallest = torch.where(survived, rectified, torch.full_like(rectified, float("inf"))).amin(0)
+                fired = torch.isfinite(smallest)
+                self.threshold_sum += torch.where(fired, smallest, torch.zeros_like(smallest))
+                self.threshold_count += fired
+            return keep
+        if thresholded:
+            keep = score > self.score_threshold
+            if training:  # the dual step, towards the budget as scheduled for this step
+                self._note(score, self.score_threshold)
+                self._measure_elasticity(score, self.score_threshold)
+                step = act.normalised
+                low, high = step.elasticity_clamp
+                elastic = float(self.elasticity.clamp(low, high)) if self.elasticity > 0 else 1.0
+                l0 = float(keep.sum()) / n_tokens
+                error = max(-1.0, min(1.0, math.log(l0 / self._budget(True)))) if l0 > 0 else -1.0
+                self.score_threshold.mul_(math.exp(step.gain / elastic * error))
+            return keep
+        gate = self.inference_gate
+        if isinstance(gate, str) and gate == "batch":
+            return _select(score, act.k * n_tokens)[0]
+        if isinstance(gate, str) and gate == "per_latent":
+            return rectified > self.latent_thresholds()
+        if isinstance(gate, torch.Tensor):
+            return rectified > gate.to(rectified.device)
+        return score > float(gate)
+
+    @torch.no_grad()
+    def _measure_elasticity(self, score: torch.Tensor, theta) -> None:
+        step = self.cfg.activation.normalised
+        value = elasticity(score, theta, step.probe)
+        if value is None:
+            return
+        if self.elasticity < 0:
+            self.elasticity.fill_(value)
+        else:
+            self.elasticity.mul_(step.elasticity_decay).add_((1 - step.elasticity_decay) * value)
+
+    @torch.no_grad()
+    def _note(self, score: torch.Tensor, theta, cut: float | None = None) -> None:
+        """On a logged step: the smallest score cross-layer BatchTopK would keep, and the elasticity at the gate."""
+        if not self.diagnose:
+            return
+        if cut is None:
+            cut = _select(score, self._budget(True) * score.shape[0])[1]
+        self._diagnostics = {"cut": cut}
+        value = elasticity(score, theta)
+        if value is not None:
+            self._diagnostics["elasticity"] = value
+        if hasattr(self, "cut_drift"):
+            self._diagnostics["cut_drift"] = float(self.cut_drift)
+
+    def latent_thresholds(self) -> torch.Tensor:
+        """The paper's per-latent thresholds: each latent's smallest surviving activation, averaged over the training
+        batches in which it survived at all; infinite for a latent that never did."""
+        return torch.where(self.threshold_count > 0, self.threshold_sum / self.threshold_count.clamp(min=1),
+                           torch.full_like(self.threshold_sum, float("inf")))
+
+    def log_state(self) -> dict[str, float]:
+        if self.cfg.activation.kind != "cross_layer_threshold":
+            return {}
+        return {"score_threshold": float(self.score_threshold), "elasticity_mean": float(self.elasticity)}
+
     def training_step(self, batch: Batch) -> StepOutput:
         self._require_scales()
         z = self._pre(batch.x_in)
+        self._diagnostics = {}
         acts, per_layer = self._activate(z, training=True)
         y = batch.x_tgt / self.out_scale[None, :, None]
         y_hat = self.decode(acts)
@@ -155,7 +257,7 @@ class CrossLayerTranscoder(nn.Module):
             self.tokens_since_fired[fired.any(0)] = 0
             variance = (y - y.mean(0)).pow(2).sum(-1).mean(0)  # per layer
             fvu = sse.mean(0) / variance
-            metrics = {"fvu": float(fvu.mean()), "l0": float(counts["l0"].hard.mean())}
+            metrics = {"fvu": float(fvu.mean()), "l0": float(counts["l0"].hard.mean()), **self._diagnostics}
             for layer in range(self.n_layers):
                 metrics[f"fvu_l{layer}"] = float(fvu[layer])
                 metrics[f"l0_l{layer}"] = float(per_layer[layer].hard.mean())
@@ -201,3 +303,11 @@ class CrossLayerTranscoder(nn.Module):
     def pop_window_stats(self) -> dict[str, float]:
         dead = self.tokens_since_fired >= self.cfg.dead_tokens
         return {"dead_frac": dead.float().mean().item()}
+
+
+def _select(score: torch.Tensor, budget: int) -> tuple[torch.Tensor, float]:
+    """The ``budget`` best scores of the whole batch: which they are, and the smallest of them."""
+    flat = score.flatten()
+    values, indices = flat.topk(budget, sorted=False)
+    keep = torch.zeros_like(flat, dtype=torch.bool).scatter_(0, indices, True).view_as(score)
+    return keep, float(values.min())

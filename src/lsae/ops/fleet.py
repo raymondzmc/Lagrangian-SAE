@@ -109,6 +109,10 @@ def pinned_token_files() -> dict[str, str]:
     pinned = {GPT2_TOKEN_FILE: T1_TOKEN_SHA256, Path(screen.TOKEN_FILE).name: screen.TOKEN_SHA256}
     if t3.QWEN.token_sha256 is not None:
         pinned[Path(t3.QWEN.token_file).name] = t3.QWEN.token_sha256
+    from lsae.experiments import finetune
+
+    if finetune.TOKEN_SHA256 is not None:
+        pinned[Path(finetune.TOKEN_FILE).name] = finetune.TOKEN_SHA256
     return pinned
 
 

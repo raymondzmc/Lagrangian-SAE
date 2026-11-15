@@ -328,6 +328,35 @@ def controller_tables(finals: list[dict], runs: Path) -> None:
     else:
         failed = controller.failing(cells)
         print(f"\nStage 2: FAILS in {', '.join(f'{n} contexts at k = {k}' for n, k in failed)}; {controller.after_failure(failed)}")
+    shipped_passed, shipped_cells = controller.rule_shipped(finals)
+    if any(row is not None for row in shipped_cells.values()):
+        print("\nThe rule at the threshold that ships (the mean of its log over the last 5% of steps), against BatchTopK as it ships\n")
+        print(f"| Contexts a step | k | EV difference, seeds {', '.join(map(str, seeds))} | Mean | Loss increase difference, share of BatchTopK's | "
+              "L0 at the last value, by seed | L0 as shipped, by seed | BatchTopK's L0 as shipped | Shipped L0 within 1% of k | Standing |\n"
+              "|---|---|---|---|---|---|---|---|---|---|")
+        for (contexts, k), r in sorted(shipped_cells.items()):
+            if r is None:
+                print(f"| {contexts} | {k} | not scored at the averaged threshold yet | | | | | | | |")
+                continue
+            listed = lambda values: ", ".join(f"{v:.2f}" for v in values)  # noqa: E731
+            print(f"| {contexts} | {k} | {', '.join(f'{d:+.4f}' for d in r['d_ev_by_seed'])} | {r['d_ev']:+.4f} | {r['d_loss_share']:+.1%} | "
+                  f"{listed(r['l0_last_value'])} | {listed(r['l0_as_trained'])} | {listed(r['l0_reference'])} | {'yes' if r['on_target'] else 'no'} | {r['standing']} |")
+        if shipped_passed is None:
+            print("\nStage 2 at the shipped threshold: not judged yet, a cell is not scored")
+        elif shipped_passed:
+            print("\nStage 2 at the shipped threshold: PASSES. Frozen: gain 0.2, hand-over after 10% of steps, the threshold averaged over the last 5%.")
+        else:
+            failed = controller.failing(shipped_cells)
+            print(f"\nStage 2 at the shipped threshold: FAILS in {', '.join(f'{n} contexts at k = {k}' for n, k in failed)}")
+        rows = [(gain, k, controller.against(finals, f"gthr-v2-c{gain}-b32", "BatchTopK-b32", k, scores="shipped"))
+                for gain in controller.OTHER_GAINS for k in controller.KS
+                if all("eval_averaged" in f for f in finals if f["arm"] == f"gthr-v2-c{gain}-b32")]
+        if rows and all(r is not None for _, _, r in rows):
+            print("\nThe other gains at the shipped threshold, 32 contexts\n\n| Gain | k | Mean EV difference | Loss increase difference | "
+                  "L0 at the last value, by seed | L0 as shipped, by seed |\n|---|---|---|---|---|---|")
+            for gain, k, r in rows:
+                print(f"| {gain} | {k} | {r['d_ev']:+.4f} | {r['d_loss_share']:+.1%} | {', '.join(f'{v:.2f}' for v in r['l0_last_value'])} | "
+                      f"{', '.join(f'{v:.2f}' for v in r['l0_as_trained'])} |")
     versus("Sensitivity to the gain, 32 contexts (reported, not judged)",
            [(f"gthr-v2-c{gain}-b32", "BatchTopK-b32") for gain in controller.OTHER_GAINS] + [("gthr-v2-b32", "BatchTopK-b32")])
     versus("Why the fixed step lost at 128 contexts: the diagnostics",

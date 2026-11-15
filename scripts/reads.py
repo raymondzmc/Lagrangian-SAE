@@ -27,6 +27,8 @@ def main() -> None:
     parser.add_argument("--token-file", type=Path, help="price: the token file to read rows from")
     parser.add_argument("--rows", type=int, nargs=2, metavar=("START", "STOP"), help="price: the rows of that file")
     parser.add_argument("--min-fires", type=int, default=10)
+    parser.add_argument("--batch-sizes", type=int, nargs="+", default=[8, 32, 128],
+                        help="gate: contexts per held-out batch (at T1's scale one batch of 8 is all a GPU holds)")
     args = parser.parse_args()
     if args.read == "price" and (args.token_file is None or args.rows is None):
         parser.error("price needs --token-file and --rows")
@@ -45,7 +47,7 @@ def main() -> None:
         if key not in models:
             models[key] = load_model(*key)
         if args.read == "gate":
-            out = read_gate(run_dir, models[key])
+            out = read_gate(run_dir, models[key], batch_sizes=tuple(args.batch_sizes))
             line = {contexts: {k: round(v, 4) for k, v in row.items() if k in ("cut_cv", "elasticity_at_cut", "elasticity_at_gate")}
                     for contexts, row in out["by_batch_contexts"].items()}
         else:

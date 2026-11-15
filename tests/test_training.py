@@ -297,3 +297,18 @@ def test_a_run_with_an_averaged_threshold_is_scored_as_shipped_and_reports_the_l
     assert logged[-1]["shipped_threshold"] == pytest.approx(math.exp(mean), rel=1e-5) and "shipped_threshold" not in logged[11]
     assert "eval_last_value" not in execute(make_cfg(tmp_path, name="unit-B", trainable__activation=GTHR_V2, trainable__calibration=None,
                                                      objective__terms=[]), model=tiny_model())
+
+
+def test_the_tanh_penalty_recipe_trains_through_the_loop_under_a_coefficient_that_ramps_up(tmp_path):
+    from lsae.experiments import scale
+
+    recipe = scale.tanh_config(0.25, 0)
+    edits = {"trainable__activation": recipe["trainable"]["activation"], "trainable__normalise": {"kind": "mean_norm_sqrt_d", "batches": 2},
+             "trainable__recon": recipe["trainable"]["recon"], "trainable__aux": None, "trainable__calibration": None,
+             "objective__terms": [{**recipe["objective"]["terms"][0], "controller": {"kind": "ramp", "value": 0.25, "warmup_steps": 16}}],
+             "log__every_steps": 1}
+    final = execute(make_cfg(tmp_path, **edits), model=tiny_model())
+    logged = rows(tmp_path, "unit-A")
+    assert logged[0]["l0/coef"] < logged[8]["l0/coef"] < logged[-1]["l0/coef"] <= 0.25
+    assert all(row["penalty"] >= 0 and math.isfinite(row["loss"]) for row in logged) and logged[-1]["penalty"] > 0
+    assert final["eval"]["l0"] > 0 and "eval_matched" not in final

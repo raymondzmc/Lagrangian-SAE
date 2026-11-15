@@ -326,3 +326,15 @@ def test_the_hybrid_gates_shipped_scale_is_the_mean_of_its_log_over_the_last_ste
     assert torch.equal(m.reconstruct(batches[0].x_in)[1] != 0, z > m.inference_gate())
     m.use_last_value = True
     assert torch.allclose(m.inference_gate(), m.threshold0 * math.exp(logs[2]) * torch.exp(m.delta.detach()), rtol=1e-5)
+
+
+def test_a_hybrid_gate_that_ships_an_averaged_scale_still_starts_from_a_jumprelu_checkpoint():
+    source = make(activation={"kind": "jumprelu", "bandwidth": 0.3, "initial_threshold": 0.3,
+                              "warm_start": {"k": 5, "steps": 1, "threshold_momentum": 0.9}}, calibration=None)
+    b = batch()
+    source.fit_scales([b])
+    source.training_step(b)
+    source.after_optimizer_step()          # as the base runs are: a warm start behind them, a running threshold in the state
+    m = make(activation={**HYBRID, "average_from_step": 3}, calibration=None, seed=7)
+    m.load_from(source.state_dict())
+    assert torch.equal(m.threshold0, source.threshold) and int(m.steps) == 1 and int(m.log_gate_count) == 0

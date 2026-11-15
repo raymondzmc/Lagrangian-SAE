@@ -511,7 +511,7 @@ class Dictionary(nn.Module):
         own = self.state_dict()
         missing, unexpected = set(own) - set(state), set(state) - set(own)
         if self.cfg.activation.kind == "hybrid" and "threshold" in state:
-            own_only = {"threshold0", "delta", "log_scale", "elasticity"}
+            own_only = {"threshold0", "delta", "log_scale", "elasticity", "log_gate_sum", "log_gate_count"}
             if unexpected - {"threshold", "inference_threshold"} or missing - own_only:
                 raise ValueError(f"cannot start from that checkpoint: it lacks {sorted(missing - own_only)} and has "
                                  f"{sorted(unexpected - {'threshold', 'inference_threshold'})} besides its thresholds")

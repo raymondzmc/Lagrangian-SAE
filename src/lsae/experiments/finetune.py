@@ -43,7 +43,14 @@ SEEDS = controller.SEEDS
 PILOT_K, PILOT_SEED = 64, 0
 
 TOKEN_FILE = "data/tokens/openwebtext-pythia-c128-s42-joined372k.npy"
-TOKEN_SHA256 = None  # set when the file has been built; a config without it is refused by ``configs``
+# scripts/build_tokens.py --join <the screen's file> <its extension>; built 2026-11-15. The extension is
+# openwebtext-pythia-c128-s42-ext70k.npy (sha256 1952ed40...), tokenised from rows 303,000 to 373,000 of the GPT-2
+# stream (openwebtext-gpt2-s42-ext70k.npy, sha256 2ac76f94...), whose first 303,000 rows were checked to be T1's file.
+TOKEN_SHA256 = "054c35a5a325ceb5b0eafc603be423882fee8b5798137fbad213c5dfb0192a3f"
+EXTENSION_FILE = "data/tokens/openwebtext-pythia-c128-s42-ext70k.npy"
+EXTENSION_SHA256 = "1952ed404692d2a40099778d9bde1a5434338ed0da04239de11167015c17328a"
+GPT2_EXTENSION_FILE = "data/tokens/openwebtext-gpt2-s42-ext70k.npy"
+GPT2_EXTENSION_SHA256 = "2ac76f94a28158fc1a1be07b5384a443e2e059a50125ed4b9d8aa669846d7d6c"
 FRESH = (302000, 361200)  # 20% of the base runs' 296,000 contexts
 PRICE_ROWS = (362000, 370000)  # stage 1's price read: about a million tokens that nothing trains on
 BASE = {"K0": controller.REFERENCE, "KA": controller.REFERENCE, "KB": controller.WARM, "KC": controller.WARM}

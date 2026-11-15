@@ -287,7 +287,68 @@ def sweep_reads(finals: list[dict], runs: Path) -> None:
                   f"{outside[-1] if outside else 'none'} | {statistics.fmean(abs(e) for _, e in tail):.1%} |")
 
 
-TABLES = {"sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
+def _pm(values: list[float], digits: int = 4) -> str:
+    return fmt(statistics.fmean(values), statistics.stdev(values) if len(values) > 1 else None, digits)
+
+
+def controller_tables(finals: list[dict], runs: Path) -> None:
+    """Stage 2 of the plan of 2026-11-14: every arm, the rule over the six cells, and what the diagnostics say."""
+    seeds = controller.SEEDS
+    groups: dict = {}
+    for f in finals:
+        arm, k, _ = reading.run_key(f)
+        groups.setdefault((arm, k), []).append(f)
+    print("Scores are count-matched (the gate's common scale solved on validation rows so that L0 = k); L0 as trained is beside them.\n")
+    print("| Arm | k | Seeds | L0 as trained | L0 matched | Explained variance | Loss increase | KL | Dead | Dense |\n|---|---|---|---|---|---|---|---|---|---|")
+    for (arm, k), members in sorted(groups.items()):
+        m = [f["eval_matched"] for f in members]
+        print(f"| {arm} | {k} | {len(members)} | {_pm([f['eval']['l0'] for f in members], 2)} | {_pm([e['l0'] for e in m], 2)} | "
+              f"{_pm([e['explained_variance'] for e in m])} | {_pm([e['ce_delta'] for e in m])} | {_pm([e['kl'] for e in m])} | "
+              f"{percent(statistics.fmean(e['dead_frac'] for e in m))} | {percent(statistics.fmean(e['dense_frac'] for e in m))} |")
+
+    def versus(title: str, pairs: list[tuple[str, str]]) -> None:
+        rows = [(arm, ref, k, controller.against(finals, arm, ref, k)) for arm, ref in pairs for k in controller.KS]
+        rows = [row for row in rows if row[3] is not None]
+        if not rows:
+            return
+        print(f"\n{title}\n")
+        print(f"| Arm | Against | k | EV difference, seeds {', '.join(map(str, seeds))} | Mean | Loss increase difference, share of the reference's | "
+              "L0 as trained, by seed | Within 1% of k | Standing |\n|---|---|---|---|---|---|---|---|---|")
+        for arm, ref, k, r in rows:
+            print(f"| {arm} | {ref} | {k} | {', '.join(f'{d:+.4f}' for d in r['d_ev_by_seed'])} | {r['d_ev']:+.4f} | {r['d_loss_share']:+.1%} | "
+                  f"{', '.join(f'{v:.2f}' for v in r['l0_as_trained'])} | {'yes' if r['on_target'] else 'no'} | {r['standing']} |")
+
+    b = controller.BATCHES
+    versus("The rule: the new controller against BatchTopK in the six cells", [(f"gthr-v2-b{n}", f"BatchTopK-b{n}") for n in b])
+    passed, cells = controller.rule(finals)
+    if passed is None:
+        print("\nStage 2: not judged yet, a cell lacks seeds")
+    elif passed:
+        print("\nStage 2: PASSES. Frozen: gain 0.2, hand-over after 10% of steps.")
+    else:
+        failed = controller.failing(cells)
+        print(f"\nStage 2: FAILS in {', '.join(f'{n} contexts at k = {k}' for n, k in failed)}; {controller.after_failure(failed)}")
+    versus("Sensitivity to the gain, 32 contexts (reported, not judged)",
+           [(f"gthr-v2-c{gain}-b32", "BatchTopK-b32") for gain in controller.OTHER_GAINS] + [("gthr-v2-b32", "BatchTopK-b32")])
+    versus("Why the fixed step lost at 128 contexts: the diagnostics",
+           [("gthr-0.03-perstep-b128", "BatchTopK-b128"), ("gthr-A-cut-b128", "BatchTopK-b128"),
+            ("gthr-0.03-short-b8", "BatchTopK-short-b8"), ("gthr-0.03-short-b32", "BatchTopK-short-b32")])
+    versus("The warm start with per-latent thresholds at each batch size", [(f"warm-10+bw-0.03-b{n}", f"BatchTopK-b{n}") for n in b])
+
+    labels: dict = {}
+    for f in finals:
+        arm, k, _ = reading.run_key(f)
+        if arm.startswith("gthr"):
+            rows = _trace(runs, f["run"])
+            start = next((row["step"] for row in rows if "cut_drift" not in row), 0) if "v2" in arm else 0
+            labels.setdefault((arm, k), []).append(controller.label_trace([row for row in rows if row["step"] >= start], k))
+    if labels:
+        print("\nThe count's trace, from the hand-over on where there is one (band 5%)\n\n| Arm | k | Labels, one per seed |\n|---|---|---|")
+        for (arm, k), found in sorted(labels.items()):
+            print(f"| {arm} | {k} | {'; '.join(found)} |")
+
+
+TABLES = {"controller": controller_tables, "sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 

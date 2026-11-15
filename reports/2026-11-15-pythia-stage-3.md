@@ -129,8 +129,9 @@ with a rank-2 adapter is not called for.
 
 ### What the numbers say
 
-- A fine-tune on 20% more tokens against the model's output buys a third of the loss increase and costs about 0.012
-  to 0.017 of explained variance, for every gate alike.
+- A fine-tune on 20% more tokens against the model's output takes BatchTopK's loss increase from 0.312 to 0.181 at
+  k = 16 and from 0.153 to 0.098 at k = 64 (36% to 42% lower than before the fine-tune, 32% to 39% lower than the same
+  fine-tune on the error alone) and its explained variance down by 0.009 to 0.013. The other gates move alike.
 - Per-latent thresholds add little to it. With the offsets frozen (KB) the warm-start dictionary ends where
   BatchTopK does (within 2%); with them free (KC) it ends 0.9% to 8.8% under BatchTopK, and the only cell past 5%
   against KA is one seed at k = 64.

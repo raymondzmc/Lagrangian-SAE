@@ -9,6 +9,7 @@ One line per test. Outcomes go in `reports/`.
 | T3 neuron-basis pilot | done | A clear gain (rule 3) on GPT-2 small and on Qwen2.5-0.5B: learned thresholds lower KL against uniform top-k by 74% to 86% and by 41% to 61%. A fixed coefficient matches the multiplier at equal sparsity. `reports/2026-11-12-t3.md` |
 | T4 reproduce a published miss | done | Mixed: the JumpReLU baseline ends 3% to 27% over its target depending on coefficient and budget, the multiplier within 0.8%; cross-layer TopK is on target at equal or lower error. `reports/2026-11-12-t4.md` |
 | T5 toy faithfulness | done | Negative: a floor on second-layer L0 recovers the two-step circuit in 2 of 10 seeds. `reports/2026-11-12-t5.md` |
+| Threshold controller, free gate under KL, cross-layer gate (plan of 2026-11-14) | running | Stage 1 and 2 on Pythia-70M launched 2026-11-15 07:30 UTC. `plans/2026-11-14-threshold-controller-and-free-gate.md` |
 | Small-scale screen (not in the plan) | done | Three ways to keep the Lagrangian formulation match BatchTopK on a Pythia-70M testbed (three seeds, 38M tokens); none beats it by the margin. Best: BatchTopK warm start, then thresholds under the multiplier, kernel 0.03 (+0.001 to +0.0016 explained variance). `reports/2026-11-13-screen.md` |
 
 Week-1 decision: `reports/2026-11-12-week1-decision.md`. The outcomes select the
@@ -136,3 +137,46 @@ The same six runs took 194 ms a step for arm A before the activation reader was 
   that, stop it and rent some cheap GPUs", after an estimate of at most 3 GPU-hours and a
   cap of $3; it cost $1.22). The screen's own departures from its reading rule are listed in
   its report, section 5.
+
+## The plan of 2026-11-14: deviations
+
+The plan is `plans/2026-11-14-threshold-controller-and-free-gate.md`, as received. The lead author approved its
+spending on 2026-11-14 ("All stages, plan's caps": $15 Pythia, $40 T1 scale, $45 cross-layer, each stage's estimate
+posted before it is launched). What was decided without the lead author, each before the runs it governs:
+
+- Stage 1 is "reads, no training", but no rented-GPU run of the screen or the sweep kept a checkpoint, and neither
+  did T1's BatchTopK runs or any T4 run. The reads that need a trained dictionary (the cut's noise, the elasticity,
+  the price per latent) are made on stage 2's own runs. For that, stage 2 also trains BatchTopK again in all six
+  cells and the warm start at 32 contexts: 24 runs beyond the plan's 78.
+- The elasticity at T1's scale is not read in stage 1 (no BatchTopK checkpoint at that scale); stage 4a logs it.
+- Stage 2: the gain (0.2) and the two memories (0.99) are per optimiser step at every batch size, as the plan
+  states them; the hand-over is 10% of the steps. Lengths the older arms state per step keep their length in
+  tokens, as in the sweep.
+- "Within both margins" is read on the mean paired difference; "a lead" needs every seed past the margin. All
+  comparisons are on count-matched scores (the gate's common scale solved on 2,000 validation contexts); "realised
+  L0 within 1% of k" is read as a condition on the new controller's L0 as trained, in every seed. The reading is
+  written out in `src/lsae/experiments/controller.py`.
+- The label of a count's trace (ringing, one-sided early excursion, clean) had no definition; one is in the same
+  file, fixed after seeing five logged rows of one run.
+- KL at evaluation is averaged over every replaced position, the last included (which has no next-token loss).
+- Fresh contexts for the fine-tunes did not exist: every row of both token files is train, validation or test
+  for some run. 70,000 further rows of the same OpenWebText stream were built on a rented machine (the first
+  303,000 rows of that build were checked to hash to T1's file) and tokenised for Pythia. The two Pythia files were
+  put end to end on the laptop, which is a file copy; everything else ran on rented machines.
+- The price per latent is read on 8,000 of the new contexts (1.0M tokens): the base runs' own held-out rows hold
+  0.76M, under the plan's 1M.
+- Stage 3b's learning rate: the plan says "picked per arm ... on seed 0 at k = 64" without saying by what. By the
+  lowest count-matched loss increase on the validation rows; the rate picked at k = 64 is used at k = 16.
+- "Decoder-projection score (2508.16560)": the paper's first version defines the Nth decoder projection score and
+  its later versions replace it by the decoder pairwise cosine similarity. Both are reported.
+- Sparse probing is a small implementation of SAEBench's procedure on two public sets (AG News, Bias in Bios), not
+  SAEBench itself.
+- Stage 4b's tanh-penalty JumpReLU follows the published recipe except where this pipeline differs (unit-norm
+  decoder rows, T1's optimiser as the plan asks); its four coefficients are a guess made before any run
+  (`src/lsae/experiments/scale.py`).
+- Stage 5: "the published per-latent estimate" averages each latent's smallest surviving activation over training
+  batches; the paper does not say which, and the last tenth of training is used. The loss "with all layers
+  replaced" replaces every MLP's output by its reconstruction from the clean run's inputs; the reconstructions are
+  not fed forward, because a gate that selects across layers cannot be applied layer by layer.
+- `scripts/fleet.py status` counted finished runs in a window of the log and stopped short on long queues; it now
+  reads every line.

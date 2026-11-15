@@ -6,6 +6,9 @@ plan says to stop: stages 3 to 5 have not been started.
 
 ## 1. Outcome
 
+Update, 2026-11-15 18:10 UTC: read at the threshold that ships, as the lead author directed after seeing what
+follows, stage 2 passes in all six cells (addendum at the end). The first reading is kept below as it was written.
+
 Stage 2 fails by its rule as it was fixed before the runs, on one of the rule's two clauses.
 
 - "gthr-v2 is within both margins of BatchTopK in all six cells": met. At 8, 32 and 128 contexts a step and at both
@@ -352,3 +355,61 @@ The lead author's decision on stage 2, then stages 3 to 5 as the plan orders the
 Two RTX 4090s for 1.30 and 2.41 hours: $1.70 at listed prices, $1.71 by the account's balance ($280.81 to
 $279.10), against the plan's cap of $15 for the Pythia stages. Both machines were destroyed and the account lists
 no instance (09:53 UTC).
+
+## Addendum, 2026-11-15: the rule at the threshold that ships
+
+The lead author, on the report above: "Re-score quality at the averaged threshold if EV and loss were measured at a
+re-solved scalar instead. The rule should be passed with the threshold you will ship. Check the sign of the misses in
+the 8 runs. Mixed signs mean noise, which averaging handles. One sign means lag behind a drifting cut, and the
+averaging window will matter at other step counts. Fix one averaging rule now (for example, the mean of log theta over
+the last 5% of steps) and use it in every later stage. Report as-trained and averaged L0 side by side."
+
+- The sign. Of the eight runs more than 1% off, four are over and four under. The sign follows the seed (42 under, 0
+  and 1 over, at every batch size, down to the 128-context runs' 0.4%): a seed's last contexts are the same at every
+  batch size. The slope of the log threshold over the last tenth of training is at most 1e-5 a step, which is a lag
+  of at most 0.006% in L0 at gain 0.2. It is noise, not lag. A mean over the last 5% of steps trails the end value
+  by half its window times that slope: 0.2% of the threshold at most here.
+- The rule fixed. The threshold that ships is the geometric mean of the threshold over the last 5% of training
+  steps; training goes on with the last value. The same rule is in the hybrid gate (its common scale) and in the
+  cross-layer threshold, and in the configs of every later stage (commit e85f0e6).
+- What was scored. The 8- and 32-context runs, and the two other gains, were scored again at that threshold from
+  their checkpoints and per-step logs (`scripts/rescore_averaged.py`; a test shows this equals a run that keeps the
+  mean itself). The six 128-context runs were trained again keeping the mean (`configs/controller-averaged/`),
+  because their checkpoints had not been kept; their last-value L0 is the first runs' to the last digit. One rented
+  RTX 4090, 0.48 hours, $0.21 at its listed price.
+- The comparison is with BatchTopK as it ships, at its own running threshold, not count-matched.
+
+The rule at the threshold that ships (the mean of its log over the last 5% of steps), against BatchTopK as it ships
+
+| Contexts a step | k | EV difference, seeds 42, 0, 1 | Mean | Loss increase difference, share of BatchTopK's | L0 at the last value, by seed | L0 as shipped, by seed | BatchTopK's L0 as shipped | Shipped L0 within 1% of k | Standing |
+|---|---|---|---|---|---|---|---|---|---|
+| 8 | 16 | +0.0002, -0.0001, -0.0001 | +0.0000 | +2.6% | 15.70, 16.20, 16.33 | 15.93, 15.91, 15.91 | 15.90, 15.91, 15.90 | yes | within both margins |
+| 8 | 64 | +0.0001, +0.0001, +0.0001 | +0.0001 | -1.4% | 62.33, 64.99, 65.21 | 63.75, 63.93, 63.87 | 63.55, 63.83, 63.77 | yes | within both margins |
+| 32 | 16 | +0.0001, -0.0000, +0.0001 | +0.0001 | +0.5% | 15.83, 16.06, 16.15 | 15.95, 15.90, 15.88 | 15.92, 15.90, 15.88 | yes | within both margins |
+| 32 | 64 | +0.0001, +0.0000, +0.0002 | +0.0001 | -0.4% | 63.27, 64.29, 64.52 | 63.70, 63.60, 63.59 | 63.63, 63.62, 63.52 | yes | within both margins |
+| 128 | 16 | +0.0001, -0.0002, -0.0002 | -0.0001 | -0.2% | 15.94, 16.00, 16.04 | 15.96, 15.96, 15.93 | 15.94, 15.95, 15.94 | yes | within both margins |
+| 128 | 64 | +0.0001, +0.0003, +0.0001 | +0.0002 | -0.4% | 63.75, 63.91, 64.21 | 63.86, 63.77, 63.80 | 63.65, 63.58, 63.84 | yes | within both margins |
+
+Stage 2 at the shipped threshold: PASSES. Frozen: gain 0.2, hand-over after 10% of steps, the threshold averaged over the last 5%.
+
+The other gains at the shipped threshold, 32 contexts
+
+| Gain | k | Mean EV difference | Loss increase difference | L0 at the last value, by seed | L0 as shipped, by seed |
+|---|---|---|---|---|---|
+| 0.05 | 16 | +0.0001 | -0.4% | 15.88, 15.98, 16.02 | 15.96, 15.91, 15.90 |
+| 0.05 | 64 | +0.0001 | -0.6% | 63.46, 63.97, 64.11 | 63.68, 63.64, 63.66 |
+| 0.5 | 16 | +0.0000 | +0.9% | 15.68, 16.11, 16.22 | 15.95, 15.87, 15.88 |
+| 0.5 | 64 | +0.0001 | -0.6% | 62.43, 64.35, 64.37 | 63.72, 63.59, 63.53 |
+
+At every batch size and both budgets the shipped threshold is within 0.8% of k in every seed, within 0.3 of
+BatchTopK's own shipped count, and level with BatchTopK in explained variance to 0.0002. The gain no longer shows in
+the count: at 0.05 and at 0.5 the shipped L0 is within 0.8% of k as well (`python scripts/tables.py controller`).
+
+What it costs the claim: the gate used at inference is not the gate of the last training step but its mean; the two
+differ by the threshold's scatter, 0.3% at 128 contexts, about 1% at 32 and 1.6% to 2.5% at 8.
+
+Frozen for the later stages: gain 0.2, hand-over after 10% of the steps, both memories 0.99 a step, the threshold
+averaged over the last 5% of steps. Stages 3, 4a, 4b and 5a start.
+
+Spend on the plan so far: $1.91 by the account's balance ($280.81 to $278.90). No instance on the account (18:09 UTC).
+

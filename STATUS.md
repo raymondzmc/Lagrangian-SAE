@@ -9,14 +9,14 @@ One line per test. Outcomes go in `reports/`.
 | T3 neuron-basis pilot | done | A clear gain (rule 3) on GPT-2 small and on Qwen2.5-0.5B: learned thresholds lower KL against uniform top-k by 74% to 86% and by 41% to 61%. A fixed coefficient matches the multiplier at equal sparsity. `reports/2026-11-12-t3.md` |
 | T4 reproduce a published miss | done | Mixed: the JumpReLU baseline ends 3% to 27% over its target depending on coefficient and budget, the multiplier within 0.8%; cross-layer TopK is on target at equal or lower error. `reports/2026-11-12-t4.md` |
 | T5 toy faithfulness | done | Negative: a floor on second-layer L0 recovers the two-step circuit in 2 of 10 seeds. `reports/2026-11-12-t5.md` |
-| Threshold controller, free gate under KL, cross-layer gate (plan of 2026-11-14) | stopped at stage 2, as the plan says | Stage 2 fails its rule on one clause: the new controller matches BatchTopK in all six cells (explained variance within 0.0001), but its L0 as trained is more than 1% from k in 8 of 12 runs at 8 and 32 contexts. The cause is the last threshold's scatter; a running mean removes it. Stages 3 to 5 wait for the lead author. `reports/2026-11-15-controller-stages-1-2.md` |
+| Threshold controller, free gate under KL, cross-layer gate (plan of 2026-11-14) | stage 2 passed; stages 3, 4a, 4b, 5a next | Stage 2: the global threshold under a normalised dual step with a BatchTopK hand-over matches BatchTopK at 8, 32 and 128 contexts (explained variance within 0.0002). Its last value left L0 over 1% off in 8 of 12 small-batch runs, from noise; at the threshold that ships (mean over the last 5% of steps, the lead author's rule of 2026-11-15) every run is within 0.8% of k and the stage passes. `reports/2026-11-15-controller-stages-1-2.md` |
 | Small-scale screen (not in the plan) | done | Three ways to keep the Lagrangian formulation match BatchTopK on a Pythia-70M testbed (three seeds, 38M tokens); none beats it by the margin. Best: BatchTopK warm start, then thresholds under the multiplier, kernel 0.03 (+0.001 to +0.0016 explained variance). `reports/2026-11-13-screen.md` |
 
 Week-1 decision: `reports/2026-11-12-week1-decision.md`. The outcomes select the
 neuron-basis branch; the report recommends one test at 2B to 4B scale before choosing a
-venue. The lead author decides. Spent on vast.ai: $188.31 of $467.41 ($184.77 in week 1, $1.83 on the
-screen and its two addenda, $1.71 on stages 1 and 2 of the plan of 2026-11-14); credit $279.10; no machine is
-running (checked 2026-11-15 09:53 UTC).
+venue. The lead author decides. Spent on vast.ai: $188.51 of $467.41 ($184.77 in week 1, $1.83 on the
+screen and its two addenda, $1.91 on stages 1 and 2 of the plan of 2026-11-14); credit $278.90; no machine is
+running (checked 2026-11-15 18:09 UTC).
 
 ## Changes to the plan
 

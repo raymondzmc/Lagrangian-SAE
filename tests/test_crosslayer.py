@@ -144,3 +144,86 @@ def test_on_a_logged_step_both_gates_report_the_cut_and_the_elasticity():
         metrics = m.training_step(b).metrics
         assert metrics["cut"] == pytest.approx(scores(m, b).flatten().topk(K * N_TOKENS).values.min().item(), rel=1e-5)
         assert metrics["elasticity"] > 0
+
+
+# ----------------------------------------------------------------- scoring on a model
+
+
+def on_model(activation, n_latents=32, seed=0):
+    from lsae.config import CLTSection
+    from lsae.data.activations import MultiSiteSource
+    from lsae.trainables.clt import CrossLayerTranscoder
+    from helpers import D_MODEL, tiny_model, tiny_tokens, unsettled
+
+    model, rows = unsettled(tiny_model()), tiny_tokens(16, seed=5)
+    section = {"kind": "clt", "n_latents": n_latents, "cross_layer": True, "bias": False, "activation": activation,
+               "normalise": {"kind": "mean_norm_sqrt_d", "batches": 1}, "aux": None, "tanh_scale": None, "dead_tokens": 1000}
+    torch.manual_seed(seed)
+    clt = CrossLayerTranscoder(CLTSection.model_validate(section), n_layers=2, d_in=D_MODEL, d_out=D_MODEL)
+    batches = list(MultiSiteSource(model, rows, batch_contexts=8, drop_first_position=True, device="cpu"))
+    clt.fit_scales(batches[:1])
+    return model, clt, rows, batches
+
+
+class Exact:
+    """Stands in for a transcoder whose reconstruction is the target itself, or nothing."""
+
+    n_layers = 2
+
+    def __init__(self, model, zero=False):
+        self.model, self.zero = model, zero
+
+    def reconstruct(self, x_in):
+        raise NotImplementedError
+
+    def reconstruct_targets(self, batch):
+        y = batch.x_tgt
+        return (torch.zeros_like(y) if self.zero else y.clone()), torch.ones(y.shape[0], 2, 3)
+
+
+def test_the_loss_with_every_mlp_replaced_is_the_models_own_when_the_reconstruction_is_exact():
+    from lsae.evaluation.clt import evaluate_clt
+
+    model, clt, rows, _ = on_model({"kind": "cross_layer_topk", "k": 6, "warmup_from": None, "warmup_steps": 0})
+    plain = evaluate_clt(model, clt, rows, batch_contexts=8, drop_first_position=True, device="cpu")
+    assert "ce_delta" not in plain
+    scored = evaluate_clt(model, clt, rows, batch_contexts=8, drop_first_position=True, device="cpu", spliced_loss=True)
+    assert scored["ce_delta"] > 0 and scored["kl"] > 0 and scored["fvu"] == plain["fvu"]
+    exact = evaluate_clt(model, Exact(model), rows, batch_contexts=8, drop_first_position=True, device="cpu", spliced_loss=True)
+    assert exact["ce_delta"] == pytest.approx(0.0, abs=1e-5) and exact["kl"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_zero_reconstruction_is_the_ablation_of_every_mlp_from_the_second_position_on():
+    import numpy as np
+    from lsae.evaluation.clt import evaluate_clt
+
+    model, _, rows, _ = on_model({"kind": "cross_layer_topk", "k": 6, "warmup_from": None, "warmup_steps": 0})
+    scored = evaluate_clt(model, Exact(model, zero=True), rows, batch_contexts=8, drop_first_position=True, device="cpu", spliced_loss=True)
+
+    def ablate(value, hook):
+        value[:, 1:] = 0.0
+        return value
+
+    tokens = torch.from_numpy(rows.astype(np.int64))
+    with torch.no_grad():
+        clean = model(tokens, return_type="loss", loss_per_token=True)[:, 1:].mean().item()
+        ablated = model.run_with_hooks(tokens, return_type="loss", loss_per_token=True,
+                                       fwd_hooks=[(f"blocks.{layer}.hook_mlp_out", ablate) for layer in range(2)])[:, 1:].mean().item()
+    assert scored["ce_clean"] == pytest.approx(clean, rel=1e-5) and scored["ce_spliced"] == pytest.approx(ablated, rel=1e-5)
+
+
+def test_calibrated_gates_reproduce_batch_selections_counts_latent_by_latent_or_in_total():
+    from lsae.evaluation.clt import calibrate_gates
+
+    model, clt, rows, batches = on_model({**BATCHTOPK, "k": 8}, n_latents=32)
+    gates = calibrate_gates(clt, batches)
+    tokens = sum(b.x_in.shape[0] for b in batches)
+    by_batch = sum((clt.reconstruct(b.x_in)[1] != 0).sum(0) for b in batches)           # under the trained selection
+    clt.inference_gate = gates["quantile"]
+    matched = sum((clt.reconstruct(b.x_in)[1] != 0).sum(0) for b in batches)
+    assert (matched - by_batch).abs().max() <= 1 + 0.03 * by_batch.max()                 # each latent fires as often
+    assert torch.isinf(gates["quantile"][by_batch == 0]).all()                           # and one that never did, never does
+    clt.inference_gate = gates["global"]
+    total = sum(int((clt.reconstruct(b.x_in)[1] != 0).sum()) for b in batches)
+    assert abs(total / tokens - 8) < 0.02 * 8                                            # the total is the budget
+    assert gates["tokens"] == tokens

@@ -53,7 +53,7 @@ def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore | None) -> dic
                              cfg.run.device)
     if cfg.trainable.kind == "clt":
         return evaluate_clt(model, trainable, rows, cfg.eval.batch_contexts, cfg.data.drop_first_position,
-                            cfg.run.device)
+                            cfg.run.device, spliced_loss=cfg.eval.spliced_loss)
     return evaluate(model, trainable, rows, cfg.site, cfg.eval.batch_contexts,
                     cfg.data.drop_first_position, cfg.eval.spliced_loss, cfg.run.device)
 

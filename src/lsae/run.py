@@ -111,8 +111,8 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
     return final
 
 
-def evaluate_run(run_dir: str | Path, model=None) -> dict:
-    """Score a finished run's checkpoint again with the evaluation settings in its config."""
+def load_run(run_dir: str | Path, model=None):
+    """A finished run's config, its token file, the model and the trained object from its checkpoint."""
     run_dir = Path(run_dir)
     cfg = RunConfig.model_validate(yaml.safe_load((run_dir / "config.yaml").read_text()))
     store = None if cfg.is_toy else _token_store(cfg)[0]
@@ -120,6 +120,12 @@ def evaluate_run(run_dir: str | Path, model=None) -> dict:
     state = torch.load(run_dir / "checkpoint.pt", map_location=cfg.run.device, weights_only=True)
     trainable = build_trainable(cfg, model).to(cfg.run.device)
     trainable.load_state_dict(state["trainable"])
+    return cfg, store, model, trainable
+
+
+def evaluate_run(run_dir: str | Path, model=None) -> dict:
+    """Score a finished run's checkpoint again with the evaluation settings in its config."""
+    cfg, store, model, trainable = load_run(run_dir, model)
     return _evaluate(cfg, model, trainable, store)
 
 

@@ -13,6 +13,14 @@ For a model with another tokenizer, the same text is tokenised again from that f
 Each row of the source file is decoded to text and encoded with the other tokenizer, and
 its first ``--context-length`` tokens are one context; rows are taken in file order until
 there are ``--contexts`` of them. Both tokenizers are fetched at a pinned revision.
+
+Rows that no existing file holds come from further down the same stream:
+
+    python scripts/build_tokens.py --skip 303000 --prefix-sha256 <hash of the 303,000-row file> \
+        --contexts 70000 --out data/tokens/openwebtext-gpt2-s42-ext70k.npy
+
+The first ``--skip`` rows are read too and must hash, as a file of their own, to ``--prefix-sha256``;
+only then are the next ``--contexts`` rows written.
 """
 
 import argparse
@@ -23,7 +31,7 @@ from pathlib import Path
 import datasets
 import numpy as np
 
-from lsae.data.tokens import save_token_file
+from lsae.data.tokens import rows_after, save_token_file
 
 DATASET = "apollo-research/Skylion007-openwebtext-tokenizer-gpt2"
 REVISION = "f02886b54795e8acabceb637ca119f9ae8f19d3f"  # the dataset's only revision since 2024-03-06
@@ -78,7 +86,11 @@ def main() -> None:
     parser.add_argument("--from-file", type=Path, help="tokenise the text of this token file again instead of streaming")
     parser.add_argument("--tokenizer", choices=sorted(TOKENIZERS), help="with --from-file: the tokenizer to encode with")
     parser.add_argument("--source-tokenizer", choices=sorted(TOKENIZERS), default="gpt2")
+    parser.add_argument("--skip", type=int, default=0, help="write only the rows after the first N of the stream")
+    parser.add_argument("--prefix-sha256", help="with --skip: the hash those first N rows must have as a token file")
     args = parser.parse_args()
+    if (args.skip > 0) != (args.prefix_sha256 is not None):
+        parser.error("--skip and --prefix-sha256 go together")
     if args.from_file is not None:
         if args.tokenizer is None:
             parser.error("--from-file needs --tokenizer")
@@ -87,8 +99,8 @@ def main() -> None:
 
     stream = datasets.load_dataset(DATASET, revision=REVISION, split="train", streaming=True)
     stream = stream.shuffle(seed=args.seed, buffer_size=args.buffer)
-    tokens = np.empty((args.contexts, args.context_length), dtype=np.int32)
-    for row, example in enumerate(stream.take(args.contexts)):
+    tokens = np.empty((args.skip + args.contexts, args.context_length), dtype=np.int32)
+    for row, example in enumerate(stream.take(args.skip + args.contexts)):
         ids = example["input_ids"]
         if len(ids) != args.context_length:
             raise ValueError(f"row {row} has {len(ids)} tokens, expected {args.context_length}")
@@ -97,6 +109,9 @@ def main() -> None:
             print(f"{row + 1} contexts", flush=True)
     source = {"dataset": DATASET, "revision": REVISION, "split": "train", "seed": args.seed,
               "shuffle_buffer": args.buffer, "datasets_version": datasets.__version__}
+    if args.skip:
+        tokens = rows_after(tokens, args.skip, args.prefix_sha256, args.out.with_suffix(".prefix-check.npy"))
+        source.update({"rows_skipped": args.skip, "skipped_rows_sha256": args.prefix_sha256})
     manifest = save_token_file(args.out, tokens, source)
     print(manifest)
     sys.stdout.flush()

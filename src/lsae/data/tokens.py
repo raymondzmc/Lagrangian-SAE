@@ -58,6 +58,23 @@ def context_order(n_contexts: int, seed: int | None) -> np.ndarray:
     return np.random.default_rng(seed).permutation(n_contexts)
 
 
+def rows_after(tokens: np.ndarray, skip: int, prefix_sha256: str, scratch: str | Path) -> np.ndarray:
+    """``tokens[skip:]``, once ``tokens[:skip]`` has been shown to be the token file with that hash.
+
+    Used to extend a token file with rows of the same stream that it does not hold. ``scratch`` is where the
+    first rows are written to be hashed as a file; it is removed again.
+    """
+    scratch = Path(scratch)
+    try:
+        found = save_token_file(scratch, tokens[:skip], source={})["sha256"]
+    finally:
+        scratch.unlink(missing_ok=True)
+        scratch.with_suffix(".json").unlink(missing_ok=True)
+    if found != prefix_sha256:
+        raise ValueError(f"the first {skip} rows are not the file with sha256 {prefix_sha256} (theirs is {found})")
+    return tokens[skip:]
+
+
 class TokenStore:
     def __init__(self, path: str | Path):
         self.path = Path(path)

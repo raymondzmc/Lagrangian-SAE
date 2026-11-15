@@ -244,3 +244,16 @@ def test_a_cache_holds_one_site_so_a_transcoder_cannot_read_it(tmp_path):
     with pytest.raises(ValueError, match="one site"):
         ActivationSource(model, TRANSCODER_SITE, tokens, batch_contexts=4, drop_first_position=False, device="cpu",
                          cache=cached(tmp_path, model, tokens))
+
+
+def test_rows_past_those_another_file_holds_are_kept_only_if_the_rows_before_them_are_that_file(tmp_path):
+    from lsae.data.tokens import rows_after, save_token_file
+
+    stream = np.arange(40, dtype=np.int32).reshape(10, 4)
+    held = save_token_file(tmp_path / "held.npy", stream[:6], source={})["sha256"]
+    assert np.array_equal(rows_after(stream, 6, held, tmp_path / "scratch.npy"), stream[6:])
+    assert not (tmp_path / "scratch.npy").exists() and not (tmp_path / "scratch.json").exists()
+    other = stream.copy()
+    other[2, 1] += 1
+    with pytest.raises(ValueError, match="are not the file"):
+        rows_after(other, 6, held, tmp_path / "scratch.npy")

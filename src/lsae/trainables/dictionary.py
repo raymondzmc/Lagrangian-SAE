@@ -367,6 +367,17 @@ class Dictionary(nn.Module):
         acts, _ = self._activate(self._pre(x_in), training=False)
         return (acts @ self._rows() + self.b_dec) * self.out_scale, acts
 
+    def inference_gate(self) -> torch.Tensor:
+        """What a pre-activation must exceed to be kept at inference: one value, or one per latent."""
+        act = self.cfg.activation
+        if act.kind == "global_threshold":
+            return self._scaled(self.global_threshold)
+        if act.kind == "batchtopk" or self._warming():
+            return self._scaled(self.inference_threshold)
+        if act.kind == "jumprelu":
+            return self._scaled(self.threshold.detach())
+        raise ValueError(f"a {act.kind} dictionary has no threshold at inference")
+
     @torch.no_grad()
     def inference_count(self, x_in: torch.Tensor) -> float:
         """How many activations the inference gate keeps on these tokens, in all."""

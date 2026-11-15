@@ -8,6 +8,7 @@ step; then the objective updates its coefficients from the same batch's hard cou
 import itertools
 import math
 import time
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -48,13 +49,22 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
     elif section.kind == "dictionary":
         source = ActivationSource(model, cfg.site, train_tokens, cfg.data.batch_contexts,
                                   cfg.data.drop_first_position, device, order=order,
-                                  cache=cfg.data.activation_cache)
-        n_scale = section.normalise.batches if section.normalise.kind != "none" else 0
-        n_calibrate = section.calibration.batches if section.calibration is not None else 0
-        first = list(itertools.islice(iter(source), max(n_scale, n_calibrate)))
-        trainable.fit_scales(first[:n_scale])
-        trainable.calibrate(first[:n_calibrate])
-        del first
+                                  cache=cfg.data.activation_cache, with_tokens=section.divergence is not None)
+        if section.divergence is not None:
+            trainable.attach_model(model, cfg.site, first=1 if cfg.data.drop_first_position else 0)
+        if cfg.run.init_from is not None:
+            # another run's dictionary, scales and thresholds included: nothing is fitted again
+            state = torch.load(Path(cfg.run.init_from) / "checkpoint.pt", map_location=device, weights_only=True)
+            trainable.load_from(state["trainable"])
+        else:
+            n_scale = section.normalise.batches if section.normalise.kind != "none" else 0
+            n_calibrate = section.calibration.batches if section.calibration is not None else 0
+            first = list(itertools.islice(iter(source), max(n_scale, n_calibrate)))
+            trainable.fit_scales(first[:n_scale])
+            trainable.calibrate(first[:n_calibrate])
+            del first
+    elif cfg.run.init_from is not None:
+        raise ValueError("run.init_from starts a dictionary from a checkpoint; other trainables cannot use it")
     elif section.kind == "clt":
         source = MultiSiteSource(model, train_tokens, cfg.data.batch_contexts, cfg.data.drop_first_position,
                                  device, order=order)
@@ -78,7 +88,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
     started = time.time()
 
     for step, batch in enumerate(source):
-        lr = optim.lr * lr_factor(step, n_steps, optim.warmup_steps, optim.min_lr_factor)
+        constant = optim.schedule == "constant"
+        lr = optim.lr * (1.0 if constant else lr_factor(step, n_steps, optim.warmup_steps, optim.min_lr_factor))
         for group in optimizer.param_groups:
             group["lr"] = lr
 
@@ -90,6 +101,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
         loss = out.task_loss + penalty + out.aux_loss
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
+        if hasattr(trainable, "before_optimizer_step"):
+            trainable.before_optimizer_step()  # a gradient the trainable corrects itself (the hybrid gate's projection)
         grad_norm = torch.nn.utils.clip_grad_norm_(trainable.parameters(), max_norm)
         optimizer.step()
         trainable.after_optimizer_step()
@@ -120,6 +133,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
                 row["global_threshold"] = float(trainable.global_threshold)
             if hasattr(trainable, "inference_threshold"):
                 row["inference_threshold"] = float(trainable.inference_threshold)
+            if hasattr(trainable, "log_state"):
+                row.update(trainable.log_state())
             run.log(row)
         every = cfg.log.checkpoint_every_steps
         if every is not None and (step + 1) % every == 0:

@@ -2,7 +2,7 @@
 
     x' = x_in / in_scale                       (scalar scale, fitted once before training)
     z  = W_enc (x' - b_dec) + b_enc            (the bias subtraction only when pre_bias)
-    a  = activation(z)                         (jumprelu | topk | batchtopk | hard_concrete | relu)
+    a  = activation(z)                         (jumprelu | topk | batchtopk | hard_concrete | relu | global_threshold | hybrid)
     y' = a W_dec + b_dec                       (decoder rows kept at unit norm)
 
 The decoder is used through ``F.normalize``, so its gradient never has a component
@@ -51,8 +51,15 @@ class Dictionary(nn.Module):
 
         if cfg.activation.kind == "global_threshold":
             self.register_buffer("global_threshold", torch.tensor(float(cfg.activation.initial_threshold)))
-            if cfg.activation.normalised is not None:
-                self.register_buffer("elasticity", torch.tensor(-1.0))  # negative: not measured yet
+        if cfg.activation.kind == "hybrid":
+            self.register_buffer("threshold0", torch.full((self.n,), float(cfg.activation.initial_threshold)))
+            self.delta = nn.Parameter(torch.zeros(self.n), requires_grad=cfg.activation.free)
+            self.register_buffer("log_scale", torch.tensor(0.0))
+            self.last_gate_multiplier = 0.0
+            self._count_gradient = None
+        if getattr(cfg.activation, "normalised", None) is not None:
+            self.register_buffer("elasticity", torch.tensor(-1.0))  # negative: not measured yet
+        if cfg.activation.kind == "global_threshold":
             if cfg.activation.hand_over is not None:
                 self.register_buffer("log_cut", torch.tensor(float("nan")))  # running mean of the log of the batch's cut
                 self.register_buffer("cut_drift", torch.tensor(0.0))  # its last change, per step
@@ -60,6 +67,7 @@ class Dictionary(nn.Module):
         # Multiplies the gate's threshold(s) at inference only; not saved. Evaluation sets it to compare
         # dictionaries at one realised L0 (``evaluation.metrics.solve_gate_scale``).
         self.gate_scale = 1.0
+        self._splice = None  # (model, site, first position), for a loss that also runs the model; never saved or trained
         self._diagnostics: dict[str, float] = {}
 
         self.register_buffer("in_scale", torch.tensor(1.0))
@@ -137,6 +145,20 @@ class Dictionary(nn.Module):
             acts = jumprelu(z, theta, act.bandwidth, act.pre_gradient)
             ste = step(z, theta, act.bandwidth, act.pre_gradient).sum(-1)
             return acts, Count(ste=ste, hard=ste.detach())
+        if act.kind == "hybrid":
+            theta = self.threshold0 * math.exp(float(self.log_scale)) * torch.exp(self.delta)
+            if not training:
+                theta = self._scaled(theta)
+            else:
+                self._note(z, theta.detach())
+            acts = jumprelu(z, theta, act.bandwidth)
+            ste = step(z, theta, act.bandwidth).sum(-1)
+            if training:
+                if act.free:  # how the count answers to each offset, kept for the projection of the offsets' gradient
+                    self._count_gradient = torch.autograd.grad(ste.mean(), self.delta, retain_graph=True)[0]
+                with torch.no_grad():
+                    self.log_scale.add_(self._normalised_log_step(z, theta.detach(), ste.detach().mean()))
+            return acts, Count(ste=ste, hard=ste.detach())
         if act.kind == "hard_concrete":
             return self._hard_concrete(z, training)
         r = torch.relu(z)
@@ -211,12 +233,17 @@ class Dictionary(nn.Module):
             violation = ((l0 - act.k) / act.k).clamp(-1.0, 1.0)
             self.global_threshold.mul_(torch.exp(act.step_size * violation))
             return
-        step = act.normalised
-        self._measure_elasticity(r, self.global_threshold)
+        self.global_threshold.mul_(math.exp(self._normalised_log_step(r, self.global_threshold, l0)))
+
+    @torch.no_grad()
+    def _normalised_log_step(self, r: torch.Tensor, theta, l0: torch.Tensor) -> float:
+        """Component A: how far the log of the threshold (or of the thresholds' common scale) moves on this batch."""
+        step = self.cfg.activation.normalised
+        self._measure_elasticity(r, theta)
         low, high = step.elasticity_clamp
         elasticity = float(self.elasticity.clamp(low, high)) if self.elasticity > 0 else 1.0
-        error = max(-1.0, min(1.0, math.log(float(l0) / act.k))) if l0 > 0 else -1.0
-        self.global_threshold.mul_(math.exp(step.gain / elasticity * error))
+        error = max(-1.0, min(1.0, math.log(float(l0) / self.cfg.activation.k))) if l0 > 0 else -1.0
+        return step.gain / elasticity * error
 
     @torch.no_grad()
     def _measure_elasticity(self, r: torch.Tensor, theta) -> None:
@@ -308,6 +335,11 @@ class Dictionary(nn.Module):
         if self.cfg.recon.space == "raw":
             per_token = per_token * self.out_scale**2
         task_loss = self.cfg.recon.scale * per_token.mean()
+        divergence = None
+        if self.cfg.divergence is not None:
+            divergence = self._divergence(batch.tokens, y_hat)
+            error_loss = task_loss
+            task_loss = 0.5 * (error_loss + (error_loss / (divergence + 1e-8)).detach() * divergence)
 
         with torch.no_grad():
             fired = acts != 0
@@ -326,6 +358,8 @@ class Dictionary(nn.Module):
             }
             if self.diagnose and hasattr(self, "elasticity"):
                 metrics["elasticity_mean"] = float(self.elasticity)
+            if divergence is not None:
+                metrics.update({"kl": float(divergence), "error_loss": float(error_loss)})
         # the batch's unexplained variance, for an objective term whose controller follows it
         counts = {"l0": count, "fvu": Count(ste=fvu, hard=fvu)}
         aux_loss = torch.zeros((), device=z.device, dtype=z.dtype)
@@ -338,6 +372,28 @@ class Dictionary(nn.Module):
             counts["dead"] = Count(ste=error.reshape(1), hard=dead_share.reshape(1))
         return StepOutput(task_loss=task_loss, aux_loss=aux_loss, counts=counts,
                           acts=acts.detach(), metrics=metrics)
+
+    def attach_model(self, model, site, first: int) -> None:
+        """Give the dictionary the model its reconstruction is spliced into; held in a list, so not a submodule."""
+        self._splice = ([model], site, first)
+
+    def _divergence(self, tokens: torch.Tensor | None, y_hat: torch.Tensor) -> torch.Tensor:
+        """KL(model || model with this reconstruction at the site), averaged over every replaced position.
+        The gradient reaches the dictionary through the model's later layers; the model's weights are frozen."""
+        if self._splice is None:
+            raise RuntimeError("a loss against the model's output needs the model: attach_model was not called")
+        if tokens is None:
+            raise RuntimeError("a loss against the model's output needs the batch's tokens")
+        (model,), site, first = self._splice
+        replacement = (y_hat * self.out_scale).reshape(tokens.shape[0], tokens.shape[1] - first, -1)
+
+        def splice(value, hook):
+            return torch.cat([value[:, :first], replacement.to(value.dtype)], dim=1)
+
+        with torch.no_grad():
+            clean = model(tokens, return_type="logits")[:, first:].log_softmax(-1)
+        spliced = model.run_with_hooks(tokens, return_type="logits", fwd_hooks=[(site.target, splice)])[:, first:].log_softmax(-1)
+        return (clean.exp() * (clean - spliced)).sum(-1).mean()
 
     def _aux_error(self, z: torch.Tensor, y: torch.Tensor, y_hat: torch.Tensor) -> torch.Tensor:
         """Dead latents reconstruct the main reconstruction's residual; unweighted.
@@ -376,6 +432,8 @@ class Dictionary(nn.Module):
             return self._scaled(self.inference_threshold)
         if act.kind == "jumprelu":
             return self._scaled(self.threshold.detach())
+        if act.kind == "hybrid":
+            return self._scaled((self.threshold0 * math.exp(float(self.log_scale)) * torch.exp(self.delta)).detach())
         raise ValueError(f"a {act.kind} dictionary has no threshold at inference")
 
     @torch.no_grad()
@@ -388,10 +446,55 @@ class Dictionary(nn.Module):
     # ------------------------------------------------------- around the optimiser
 
     @torch.no_grad()
+    def before_optimizer_step(self) -> None:
+        """The hybrid gate's projection: add to the offsets' gradient the multiple of the count's gradient that
+        keeps a step along it from adding activations. The multiple is the multiplier of the budget constraint."""
+        act = self.cfg.activation
+        if act.kind != "hybrid" or not act.free or self.delta.grad is None or self._count_gradient is None:
+            return
+        g, c = self.delta.grad, self._count_gradient
+        norm = float(c @ c)
+        self.last_gate_multiplier = max(0.0, -float(g @ c) / norm) if norm > 0 else 0.0
+        if self.last_gate_multiplier > 0:
+            g.add_(self.last_gate_multiplier * c)
+
+    def log_state(self) -> dict[str, float]:
+        act = self.cfg.activation
+        if act.kind != "hybrid":
+            return {}
+        state = {"gate_scale": math.exp(float(self.log_scale))}
+        if act.free:
+            state.update({"gate_multiplier": self.last_gate_multiplier, "offset_sd": float(self.delta.std())})
+        return state
+
+    @torch.no_grad()
+    def load_from(self, state: dict[str, torch.Tensor]) -> None:
+        """Start from another dictionary's saved state. Same kind of gate: everything is taken. A hybrid gate from
+        a jumprelu dictionary: its thresholds become theta0, the offsets start at zero and the scale at one."""
+        own = self.state_dict()
+        missing, unexpected = set(own) - set(state), set(state) - set(own)
+        if self.cfg.activation.kind == "hybrid" and "threshold" in state:
+            own_only = {"threshold0", "delta", "log_scale", "elasticity"}
+            if unexpected - {"threshold", "inference_threshold"} or missing - own_only:
+                raise ValueError(f"cannot start from that checkpoint: it lacks {sorted(missing - own_only)} and has "
+                                 f"{sorted(unexpected - {'threshold', 'inference_threshold'})} besides its thresholds")
+            self.load_state_dict({key: value for key, value in state.items() if key in own}, strict=False)
+            self.threshold0.copy_(state["threshold"])
+            return
+        if missing or unexpected:
+            raise ValueError(f"cannot start from that checkpoint: it lacks {sorted(missing)} and has {sorted(unexpected)} "
+                             "that this dictionary does not")
+        self.load_state_dict(state)
+
+    @torch.no_grad()
     def after_optimizer_step(self) -> None:
         self.W_dec.data = F.normalize(self.W_dec.data, dim=1)
         if self.cfg.activation.kind in ("jumprelu", "hard_concrete"):
             self.threshold.clamp_(min=0.0)  # below zero the gate would pass negative pre-activations
+        if self.cfg.activation.kind == "hybrid" and self.cfg.activation.free:
+            mean = self.delta.mean()  # what the offsets share belongs to the common scale
+            self.delta.sub_(mean)
+            self.log_scale.add_(mean)
         self.steps += 1
         warm = self._warm_start()
         if warm is not None and int(self.steps) == warm.steps:

@@ -19,6 +19,10 @@ Rows that no existing file holds come from further down the same stream:
     python scripts/build_tokens.py --skip 303000 --prefix-sha256 <hash of the 303,000-row file> \
         --contexts 70000 --out data/tokens/openwebtext-gpt2-s42-ext70k.npy
 
+Files are put end to end, so that one run can train on rows of one and be scored on rows of another:
+
+    python scripts/build_tokens.py --join data/tokens/a.npy data/tokens/b.npy --out data/tokens/joined.npy
+
 The first ``--skip`` rows are read too and must hash, as a file of their own, to ``--prefix-sha256``;
 only then are the next ``--contexts`` rows written.
 """
@@ -31,7 +35,7 @@ from pathlib import Path
 import datasets
 import numpy as np
 
-from lsae.data.tokens import rows_after, save_token_file
+from lsae.data.tokens import join_token_files, rows_after, save_token_file
 
 DATASET = "apollo-research/Skylion007-openwebtext-tokenizer-gpt2"
 REVISION = "f02886b54795e8acabceb637ca119f9ae8f19d3f"  # the dataset's only revision since 2024-03-06
@@ -78,7 +82,8 @@ def retokenize_file(args) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--contexts", type=int, required=True)
+    parser.add_argument("--contexts", type=int)
+    parser.add_argument("--join", type=Path, nargs="+", help="write these token files end to end instead of building one")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--buffer", type=int, default=1000)
@@ -91,6 +96,11 @@ def main() -> None:
     args = parser.parse_args()
     if (args.skip > 0) != (args.prefix_sha256 is not None):
         parser.error("--skip and --prefix-sha256 go together")
+    if args.join:
+        print(join_token_files(args.join, args.out))
+        return
+    if args.contexts is None:
+        parser.error("--contexts is required")
     if args.from_file is not None:
         if args.tokenizer is None:
             parser.error("--from-file needs --tokenizer")

@@ -13,6 +13,7 @@ class Batch:
 
     x_in: torch.Tensor
     x_tgt: torch.Tensor
+    tokens: torch.Tensor | None = None  # [contexts, positions], for a trainable that also runs the model on them
 
 
 @dataclass

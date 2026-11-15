@@ -58,6 +58,17 @@ def context_order(n_contexts: int, seed: int | None) -> np.ndarray:
     return np.random.default_rng(seed).permutation(n_contexts)
 
 
+def join_token_files(paths: list[str | Path], out: str | Path) -> dict:
+    """The files' rows end to end as one file, whose manifest names each part, its hash and the rows it became."""
+    parts, joined, start = [], [], 0
+    for path in paths:
+        tokens = np.load(path, mmap_mode="r")
+        parts.append(tokens)
+        joined.append({"file": Path(path).name, "sha256": _sha256(Path(path)), "rows": [start, start + tokens.shape[0]]})
+        start += tokens.shape[0]
+    return save_token_file(out, np.concatenate(parts), {"joined": joined})
+
+
 def rows_after(tokens: np.ndarray, skip: int, prefix_sha256: str, scratch: str | Path) -> np.ndarray:
     """``tokens[skip:]``, once ``tokens[:skip]`` has been shown to be the token file with that hash.
 

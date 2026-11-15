@@ -25,6 +25,9 @@ class RunSection(Strict):
     seed: int
     out_dir: str
     device: Literal["cpu", "cuda", "mps"]
+    # A finished run's directory: its checkpoint's dictionary is where this run starts, scales included,
+    # and nothing is fitted or calibrated again. Added for the plan of 2026-11-14; absent before.
+    init_from: str | None = None
 
 
 class ModelSection(Strict):
@@ -155,6 +158,27 @@ class GlobalThresholdActivation(Strict):
         return self
 
 
+class HybridActivation(Strict):
+    """Per-latent thresholds free to move while the budget is held (plan of 2026-11-14, component C).
+
+        theta_i = scale * theta0_i * exp(delta_i)        theta0 from the checkpoint the run starts from
+        g = d loss / d delta,  c = d L0 / d delta        both through the JumpReLU estimator, on the same batch
+        multiplier = max(0, -(g . c) / (c . c))
+        delta <- optimiser step on g + multiplier * c    so that a step along it cannot add activations
+        delta <- delta - mean(delta), and the mean goes into log(scale)
+        log(scale) <- the normalised dual step, with L0 under the full gate
+
+    With ``free`` false the offsets stay at zero and only the common scale moves.
+    """
+
+    kind: Literal["hybrid"]
+    k: int
+    bandwidth: float
+    initial_threshold: float  # theta0 when the run does not start from a checkpoint
+    normalised: NormalisedDualStep
+    free: bool = True
+
+
 class ReLUActivation(Strict):
     """No gate: the penalty acts on a surrogate of the count, the sum of activations or of their tanh."""
 
@@ -177,7 +201,7 @@ class BatchTopKActivation(Strict):
 
 Activation = Annotated[
     JumpReLUActivation | TopKActivation | BatchTopKActivation | HardConcreteActivation | ReLUActivation
-    | GlobalThresholdActivation,
+    | GlobalThresholdActivation | HybridActivation,
     Field(discriminator="kind"),
 ]
 
@@ -194,6 +218,19 @@ class ReconSection(Strict):
     # A constant the loss is multiplied by. A multiplier's step and cap are in units of the loss, so
     # the small-scale screen uses this to give another model's loss the scale T1's had. Absent before it.
     scale: float = 1.0
+
+
+class DivergenceSection(Strict):
+    """Train against the model's own output as well as the activation (plan of 2026-11-14, component D):
+
+        loss = 0.5 * (error + alpha * KL),   alpha = stopgrad(error / (KL + 1e-8))
+
+    with ``error`` the reconstruction loss as configured and KL(model || model with the reconstruction spliced in
+    at the site) of the next-token distribution, averaged over every replaced position. The balance per batch is
+    that of arXiv 2503.17272.
+    """
+
+    kind: Literal["balanced_kl"]
 
 
 class CalibrationSection(Strict):
@@ -222,6 +259,7 @@ class DictionarySection(Strict):
     # (normalised) targets in the batches the scales are fitted on. Added after T1's first
     # runs; the default is what every run before it did.
     bias_init: Literal["zeros", "mean"] = "zeros"
+    divergence: DivergenceSection | None = None  # added for the plan of 2026-11-14; absent before
 
     @model_validator(mode="after")
     def _calibration_needs_thresholds(self):
@@ -404,7 +442,7 @@ class OptimSection(Strict):
     lr: float
     betas: tuple[float, float]
     eps: float
-    schedule: Literal["cosine"]
+    schedule: Literal["cosine", "constant"]  # constant: optim.lr at every step, no warm-up (added 2026-11-14)
     warmup_steps: int
     min_lr_factor: float
     max_grad_norm: float | None

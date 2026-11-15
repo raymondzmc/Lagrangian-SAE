@@ -130,8 +130,9 @@ def write_activation_cache(model, hook: str, tokens: np.ndarray, path: str | Pat
 class ActivationSource:
     def __init__(self, model, site: SiteSection, tokens: np.ndarray, batch_contexts: int,
                  drop_first_position: bool, device: str, order: np.ndarray | None = None,
-                 cache: str | Path | None = None):
+                 cache: str | Path | None = None, with_tokens: bool = False):
         _check_hooks(model, site)
+        self.with_tokens = with_tokens  # each batch also carries the tokens its activations were read from
         self.model, self.site, self.tokens = model, site, tokens
         self.order = np.arange(tokens.shape[0]) if order is None else np.asarray(order)
         self.batch_contexts = batch_contexts
@@ -177,16 +178,18 @@ class ActivationSource:
             for index in range(len(self)):
                 x = self._cached(index)
                 flat = x[:, self.first:].reshape(-1, x.shape[-1])
-                yield Batch(x_in=flat, x_tgt=flat)
+                yield Batch(x_in=flat, x_tgt=flat, tokens=self.token_batch(index) if self.with_tokens else None)
             return
         read = read_site_fused if self.reader == "fused" else read_site
         for index in range(len(self)):
-            x_in, x_tgt = read(self.model, self.site, self.token_batch(index))
+            tokens = self.token_batch(index)
+            x_in, x_tgt = read(self.model, self.site, tokens)
             flat_in = x_in[:, self.first:].reshape(-1, x_in.shape[-1])
+            kept = tokens if self.with_tokens else None
             if self.site.input == self.site.target:
-                yield Batch(x_in=flat_in, x_tgt=flat_in)
+                yield Batch(x_in=flat_in, x_tgt=flat_in, tokens=kept)
             else:
-                yield Batch(x_in=flat_in, x_tgt=x_tgt[:, self.first:].reshape(-1, x_tgt.shape[-1]))
+                yield Batch(x_in=flat_in, x_tgt=x_tgt[:, self.first:].reshape(-1, x_tgt.shape[-1]), tokens=kept)
 
 
 class TokenSource:

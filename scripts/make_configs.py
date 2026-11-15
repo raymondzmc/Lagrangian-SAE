@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 
 from lsae.config import RunConfig
-from lsae.experiments import controller, finetune, scale, screen, t1, t2, t3, t4, t5
+from lsae.experiments import controller, crosslayer, finetune, scale, screen, t1, t2, t3, t4, t5
 
 GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.timing_configs,
               "t2": t2.configs, "t1s": t1.supplement_configs, "t1-followup": lambda: t1.followup_configs() + t1.c_extension_configs(), "t3": t3.static_configs,
@@ -20,7 +20,7 @@ GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.t
               "t4-timing": t4.timing_configs, "t5": t5.static_configs,
               "screen-ref": screen.reference_configs, "screen-1": screen.stage1_configs,
               "screen-ref-long": screen.long_reference_configs, "screen-1b": screen.stage1b_configs, "screen-1c": screen.stage1c_configs, "screen-gthr": screen.global_threshold_configs,
-              "screen-batch": screen.batch_configs, "controller": controller.configs, "finetune-pilot": finetune.pilot_configs, "high-l0": controller.high_l0_configs, "scale": scale.configs}
+              "screen-batch": screen.batch_configs, "controller": controller.configs, "finetune-pilot": finetune.pilot_configs, "high-l0": controller.high_l0_configs, "scale": scale.configs, "crosslayer": crosslayer.configs}
 
 
 def write(config: dict, directory: Path) -> Path:

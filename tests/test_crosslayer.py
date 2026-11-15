@@ -227,3 +227,25 @@ def test_calibrated_gates_reproduce_batch_selections_counts_latent_by_latent_or_
     total = sum(int((clt.reconstruct(b.x_in)[1] != 0).sum()) for b in batches)
     assert abs(total / tokens - 8) < 0.02 * 8                                            # the total is the budget
     assert gates["tokens"] == tokens
+
+
+def test_both_batch_level_arms_train_through_the_loop_and_are_scored_with_every_mlp_replaced(tmp_path):
+    import json
+    from lsae.run import evaluate_run, execute
+    from helpers import tiny_model
+    from test_clt_run import clt_cfg
+
+    for name, activation in (("unit-bt", {**BATCHTOPK, "threshold_from_step": 20}),
+                             ("unit-thr", {**THRESHOLD, "normalised": {"gain": 0.2}, "hand_over": {"steps": 8}})):
+        cfg = clt_cfg(tmp_path, name=name, activation=activation)
+        d = cfg.to_dict()
+        d["eval"]["spliced_loss"] = True
+        final = execute(type(cfg).model_validate(d), model=tiny_model())
+        assert final["eval"]["ce_delta"] > 0 and final["eval"]["kl"] > 0
+        logged = [json.loads(line) for line in (tmp_path / "runs" / name / "metrics.jsonl").read_text().splitlines()]
+        assert all(row["cut"] > 0 for row in logged)
+        if name == "unit-thr":
+            assert logged[-1]["score_threshold"] != logged[8]["score_threshold"]
+            assert abs(final["eval"]["l0"] - K) < 0.35 * K          # held near its budget by the dual step, on unseen rows
+        again = evaluate_run(tmp_path / "runs" / name, model=tiny_model())
+        assert again["l0"] == pytest.approx(final["eval"]["l0"]) and again["fvu"] == pytest.approx(final["eval"]["fvu"])

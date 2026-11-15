@@ -163,6 +163,23 @@ def configs() -> list[dict]:
     return diagnostic_configs() + new_controller_configs() + sensitivity_configs() + reference_configs()
 
 
+HIGH_K = 128
+
+
+def high_l0_configs() -> list[dict]:
+    """Stage 3a: BatchTopK, the new controller and the warm start at k = 128, 32 contexts a step, three seeds.
+    Exploratory by the plan: a difference is reported only if it holds in every seed. Runs are named ``c3-``."""
+    out = []
+    for seed in SEEDS:
+        for arm, c, every_step in ((f"{REFERENCE}-b32", _long(REFERENCE, HIGH_K, seed, 32), True),
+                                   (f"{CANDIDATE}-b32", _normalised(HIGH_K, seed, 32), True),
+                                   (f"{WARM}-b32", _long(WARM, HIGH_K, seed, 32), False)):
+            c = _finish(c, arm, HIGH_K, seed, log_every_step=every_step)
+            c["run"].update({"name": f"c3-{arm}-k{HIGH_K}-s{seed}", "test": "high-l0"})
+            out.append(c)
+    return out
+
+
 # ----------------------------------------------------------------------------------- reading
 
 

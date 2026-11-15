@@ -217,3 +217,18 @@ def test_a_trace_that_stays_out_on_one_side_late_is_named_as_neither():
     values = [2000, 300, 16.4] + [16.0] * 100 + [18.5] * 100
     assert controller.label_trace(trace(values), 16) == "one-sided, not early"
     assert controller.label_trace(trace([2000, 900, 500]), 16) == "never arrives"
+
+
+# ------------------------------------------------------------------------------- stage 3a: a higher budget
+
+
+def test_stage_3a_is_the_three_arms_at_k_128_at_32_contexts_under_their_own_names():
+    high = by_name(controller.high_l0_configs())
+    assert sorted(high) == sorted(f"c3-{arm}-b32-k128-s{seed}" for arm in ("BatchTopK", "gthr-v2", "warm-10+bw-0.03") for seed in (42, 0, 1))
+    for name, c in high.items():
+        RunConfig.model_validate(c)
+        twin = ALL[name.replace("c3-", "c2-").replace("k128", "k64")]
+        apart = differing(c, twin)
+        assert apart <= {"run.name", "run.test", "trainable.activation.k", "trainable.activation.warm_start.k",
+                         "objective.terms", "eval.matched.target_l0"}, name
+        assert c["run"]["test"] == "high-l0" and c["eval"]["matched"]["target_l0"] == 128.0

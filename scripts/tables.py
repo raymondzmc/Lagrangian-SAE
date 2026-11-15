@@ -20,7 +20,7 @@ import json
 import statistics
 from pathlib import Path
 
-from lsae.experiments import controller, reading, screen, t3, t4, t4_derive, t5
+from lsae.experiments import controller, crosslayer, finetune, reading, screen, t3, t4, t4_derive, t5
 from lsae.experiments.reading import (LOSS_MARGIN_SHARE, compare, decisive, family_value, run_key, summarise,
                                       t1_outcome)
 
@@ -348,7 +348,136 @@ def controller_tables(finals: list[dict], runs: Path) -> None:
             print(f"| {arm} | {k} | {'; '.join(found)} |")
 
 
-TABLES = {"controller": controller_tables, "sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
+def _matched_summary(finals: list[dict]) -> None:
+    groups: dict = {}
+    for f in finals:
+        arm, k, _ = reading.run_key(f)
+        groups.setdefault((arm, k), []).append(f)
+    print("| Arm | k | Seeds | L0 as trained | L0 matched | Explained variance | Loss increase | KL | Dead | Dense |\n|---|---|---|---|---|---|---|---|---|---|")
+    for (arm, k), members in sorted(groups.items()):
+        m = [f["eval_matched"] for f in members]
+        print(f"| {arm} | {k} | {len(members)} | {_pm([f['eval']['l0'] for f in members], 2)} | {_pm([e['l0'] for e in m], 2)} | "
+              f"{_pm([e['explained_variance'] for e in m])} | {_pm([e['ce_delta'] for e in m])} | {_pm([e['kl'] for e in m])} | "
+              f"{percent(statistics.fmean(e['dead_frac'] for e in m))} | {percent(statistics.fmean(e['dense_frac'] for e in m))} |")
+
+
+def _versus(finals: list[dict], title: str, pairs: list[tuple[str, str]], ks, seeds) -> None:
+    rows = [(arm, ref, k, controller.against(finals, arm, ref, k, seeds)) for arm, ref in pairs for k in ks]
+    rows = [row for row in rows if row[3] is not None]
+    if not rows:
+        return
+    print(f"\n{title}\n")
+    print(f"| Arm | Against | k | EV difference, seeds {', '.join(map(str, seeds))} | Mean | Loss increase difference, share of the reference's | "
+          "L0 as trained, by seed | Within 1% of k | Standing |\n|---|---|---|---|---|---|---|---|---|")
+    for arm, ref, k, r in rows:
+        print(f"| {arm} | {ref} | {k} | {', '.join(f'{d:+.4f}' for d in r['d_ev_by_seed'])} | {r['d_ev']:+.4f} | {r['d_loss_share']:+.1%} | "
+              f"{', '.join(f'{v:.2f}' for v in r['l0_as_trained'])} | {'yes' if r['on_target'] else 'no'} | {r['standing']} |")
+
+
+def _readouts(finals: list[dict], runs: Path) -> None:
+    rows = []
+    for f in sorted(finals, key=lambda f: f["run"]):
+        path = runs / f["run"] / "readouts.json"
+        if path.exists():
+            rows.append((f, json.loads(path.read_text())))
+    if not rows:
+        return
+    print("\nReadouts (decoder scores of arXiv 2508.16560, lower is better; sparse probing accuracy, mean over tasks)\n")
+    print("| Run | Pairwise cosine | Projection score, n = latents / 8 | n = latents / 2 | Probe on 1 latent | 2 | 5 | Probe on the site |\n|---|---|---|---|---|---|---|---|")
+    for f, r in rows:
+        projection = list(r["decoder_projection_score"].values())
+        probe = r.get("probing", {}).get("mean", {})
+        cells = " | ".join(f"{probe[key]:.3f}" if key in probe else "n/a" for key in ("top1", "top2", "top5", "site"))
+        print(f"| {f['run']} | {r['decoder_pairwise_cosine']:.5f} | {projection[0]:.4f} | {projection[1]:.4f} | {cells} |")
+
+
+def high_l0_tables(finals: list[dict], runs: Path) -> None:
+    """Stage 3a: exploratory; a difference is reported only if it holds in every seed."""
+    _matched_summary(finals)
+    _versus(finals, "Against BatchTopK at k = 128", [("gthr-v2-b32", "BatchTopK-b32"), ("warm-10+bw-0.03-b32", "BatchTopK-b32")],
+            (controller.HIGH_K,), controller.SEEDS)
+    _readouts(finals, runs)
+
+
+def scale_tables(finals: list[dict], runs: Path) -> None:
+    """Stage 4: a tie if both candidates are within both margins at both budgets; a lead only past the margin in every seed."""
+    _matched_summary(finals)
+    ks = sorted({reading.run_key(f)[1] for f in finals})
+    seeds = [seed for seed in controller.SEEDS if any(f["seed"] == seed for f in finals)]
+    for k_group, label in (([k for k in ks if k <= 64], "4a"), ([k for k in ks if k > 64], "4b")):
+        group_seeds = [s for s in seeds if all(any(reading.run_key(f)[1:] == (k, s) for f in finals) for k in k_group)] if k_group else []
+        if group_seeds:
+            _versus(finals, f"Stage {label}: against BatchTopK", [("gthr-v2", "BatchTopK"), ("warm-10+bw-0.03", "BatchTopK")], k_group, group_seeds)
+    _readouts(finals, runs)
+
+
+def finetune_tables(finals: list[dict], runs: Path) -> None:
+    """Stage 3b: the four fine-tune arms and the rule."""
+    _matched_summary(finals)
+    verdict = finetune.rule(finals)
+    print(f"\nImplementation check: {verdict['check']}")
+    if verdict["cells"]:
+        print("\n| k | Seed | KC's loss increase against KA's | against KB's | More than 5% under both |\n|---|---|---|---|---|")
+        for (k, seed), cell in sorted(verdict["cells"].items()):
+            print(f"| {k} | {seed} | {cell['vs_KA']:+.1%} | {cell['vs_KB']:+.1%} | {'yes' if cell['ok'] else 'no'} |")
+    outcome = {True: "PASSES", False: "FAILS", None: "is not judged"}[verdict["passed"]]
+    print(f"\nStage 3b {outcome}.")
+    if verdict["dense"]:
+        print("KC has a larger dense share than KA at " + ", ".join(f"k={k} seed {s}" for k, s in verdict["dense"])
+              + ": the plan calls for the rerun with a rank-2 adapter, and the rule then applies to those runs.")
+
+
+def pilot_tables(finals: list[dict], runs: Path) -> None:
+    print("| Pilot | L0 as trained | Matched loss increase (validation rows) | Matched explained variance | KL |\n|---|---|---|---|---|")
+    for f in sorted(finals, key=lambda f: f["run"]):
+        m = f["eval_matched"]
+        print(f"| {f['run']} | {f['eval']['l0']:.2f} | {m['ce_delta']:.4f} | {m['explained_variance']:.4f} | {m['kl']:.4f} |")
+    try:
+        print(f"\nRates chosen: {finetune.chosen_rates(finals)}")
+    except ValueError as error:
+        print(f"\nRates not chosen yet: {error}")
+
+
+def crosslayer_tables(finals: list[dict], runs: Path) -> None:
+    """Stage 5a: BatchTopK under its four gates beside the threshold arm, per budget, and the rule."""
+    by_key = {reading.run_key(f): f for f in finals}
+    seeds = crosslayer.SEEDS
+    for k in crosslayer.KS:
+        target = t4.N_LAYERS * k
+        cell: dict = {name: [] for name in ("training", *crosslayer.DEPLOYABLE, "gthr-v2")}
+        for seed in seeds:
+            scores = runs / f"s5-CL-BatchTopK-k{k}-s{seed}" / "scores.json"
+            ours = by_key.get(("CL-gthr-v2", k, seed))
+            if not scores.exists() or ours is None:
+                cell = None
+                break
+            scored = json.loads(scores.read_text())["scores"]
+            for name in ("training", *crosslayer.DEPLOYABLE):
+                cell[name].append(scored[name])
+            cell["gthr-v2"].append(ours["eval"])
+        print(f"\nTotal budget {target}\n")
+        if cell is None:
+            print("not every seed is scored yet")
+            continue
+        print("| Gate | L0, by seed | FVU | Loss increase, all MLPs replaced | KL | Never fire | Largest per-layer L0 gap from BatchTopK in training |\n|---|---|---|---|---|---|---|")
+        for name, label in (("training", "BatchTopK, its training selection"), ("published", "BatchTopK, the paper's per-latent thresholds"),
+                            ("quantile", "BatchTopK, quantile-matched thresholds"), ("global", "BatchTopK, one calibrated threshold"),
+                            ("gthr-v2", "One threshold, as trained")):
+            rows = cell[name]
+            gap = max(abs(a - b) for e, r in zip(rows, cell["training"]) for a, b in zip(e["l0_per_layer"], r["l0_per_layer"]))
+            print(f"| {label} | {', '.join(f'{e['l0']:.1f}' for e in rows)} | {_pm([e['fvu'] for e in rows])} | "
+                  f"{_pm([e['ce_delta'] for e in rows])} | {_pm([e['kl'] for e in rows])} | {percent(statistics.fmean(e['dead_frac'] for e in rows))} | {gap:.1f} |")
+        verdict = crosslayer.rule(cell, target)
+        d_fvu, d_loss = verdict["ours_deficit"]
+        print(f"\nThe threshold arm: within 1% of the target in every seed: {'yes' if verdict['ours_on_target'] else 'no'}; "
+              f"against BatchTopK in training: FVU {d_fvu:+.4f}, loss increase {d_loss:+.4f}; within both margins: {'yes' if verdict['ours_within'] else 'no'}.")
+        for gate, text in verdict["deployable"].items():
+            print(f"- BatchTopK, {gate}: {text}")
+        print(f"Claim at this budget: {'yes' if verdict['claim'] else 'no'}")
+
+
+TABLES = {"high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
+          "crosslayer": crosslayer_tables, "controller": controller_tables, "sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 

@@ -329,20 +329,34 @@ def batch_configs() -> list[dict]:
         for contexts in BATCH_CONTEXTS_SWEEP:
             for k in KS:
                 for seed in SEEDS:
-                    c = scaled(config(arm, k, seed), tokens=LONG)
-                    ratio = BATCH_CONTEXTS / contexts  # steps per step of the testbed
-                    c["data"]["batch_contexts"] = contexts
-                    c["optim"]["warmup_steps"] = round(c["optim"]["warmup_steps"] * ratio)
-                    c["log"]["every_steps"] = max(1, round(c["log"]["every_steps"] * ratio))
-                    activation = c["trainable"]["activation"]
-                    if arm == "BatchTopK":
-                        activation["threshold_start_step"] = round(activation["threshold_start_step"] * ratio)
-                        activation["threshold_momentum"] = activation["threshold_momentum"] ** (1 / ratio)
-                    else:
-                        activation["step_size"] = activation["step_size"] / ratio
+                    c = at_batch(scaled(config(arm, k, seed), tokens=LONG), contexts)
                     c["run"]["arm"] = f"{arm}-b{contexts}"
                     out.append(_on_gpu(c, f"scG-{arm}-b{contexts}-k{k}-s{seed}", "screen-gpu"))
     return out
+
+
+def at_batch(c: dict, contexts: int) -> dict:
+    """A config at another batch size and the same tokens: whatever it states per step keeps its length in tokens."""
+    c = copy.deepcopy(c)
+    ratio = c["data"]["batch_contexts"] / contexts  # steps per step of the config given
+    c["data"]["batch_contexts"] = contexts
+    c["optim"]["warmup_steps"] = round(c["optim"]["warmup_steps"] * ratio)
+    c["log"]["every_steps"] = max(1, round(c["log"]["every_steps"] * ratio))
+    activation = c["trainable"]["activation"]
+    if activation["kind"] == "batchtopk":
+        activation["threshold_start_step"] = round(activation["threshold_start_step"] * ratio)
+        activation["threshold_momentum"] = activation["threshold_momentum"] ** (1 / ratio)
+    elif activation["kind"] == "global_threshold" and activation.get("step_size") is not None:
+        activation["step_size"] = activation["step_size"] / ratio
+    if activation.get("warm_start"):
+        activation["warm_start"]["steps"] = round(activation["warm_start"]["steps"] * ratio)
+        activation["warm_start"]["threshold_momentum"] = activation["warm_start"]["threshold_momentum"] ** (1 / ratio)
+    for term in c["objective"]["terms"]:
+        if term["controller"]["kind"] != "dual_ascent" or term.get("target_warmup"):
+            raise ValueError("only the paper's multiplier, without a budget schedule, has been given a rule for another batch size")
+        term["controller"]["step_size"] = term["controller"]["step_size"] / ratio
+        term["controller"]["ema_momentum"] = term["controller"]["ema_momentum"] ** (1 / ratio)
+    return c
 
 
 def stage1c_configs() -> list[dict]:

@@ -269,8 +269,10 @@ def cmd_launch(args) -> None:
 # ----------------------------------------------------------------------------- status
 
 
+# Every event line, not a window of the last few: with a window of 80 a queue of more than about 38 runs
+# lost its early "done" lines and the count of finished runs stopped short of the total (seen 2026-11-13).
 REPORT = (f"cd {WORKDIR} 2> /dev/null || exit 3; grep -E ' (stage|start|done|FAILED|queue finished|preflight finished)' "
-          "logs/preflight.log | tail -80; r=$(ls -t runs 2> /dev/null | head -1); "
+          "logs/preflight.log; r=$(ls -t runs 2> /dev/null | head -1); "
           "[ -n \"$r\" ] && echo \"LAST $r $(tail -1 runs/$r/metrics.jsonl 2> /dev/null | "
           "sed -E 's/.[a-z0-9]+_l[0-9]+.: [-0-9.e+]+, //g' | cut -c1-600)\"; true")  # without the per-layer entries
 

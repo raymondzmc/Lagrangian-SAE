@@ -85,6 +85,10 @@ class JumpReLUActivation(Strict):
     # The two below were added for the small-scale screen and are absent in every run before it.
     pre_gradient: bool = False  # the gate's kernel gradient also goes to the pre-activations
     warm_start: BatchTopKWarmStart | None = None
+    # The two below make the tanh-penalty recipe (Conerly et al., "Dictionary learning optimization techniques",
+    # Circuits Updates January 2025) and were added for the plan of 2026-11-14; absent before.
+    tanh_scale: float | None = None  # the count the penalty sees is sum_i tanh(tanh_scale * a_i); decoder rows have unit norm here
+    preact_coefficient: float | None = None  # adds coefficient * sum_i relu(theta_i - z_i), averaged over tokens, to the loss
 
 
 class HardConcreteActivation(Strict):
@@ -366,8 +370,10 @@ class CLTSection(Strict):
     @model_validator(mode="after")
     def _the_screen_variants_are_for_one_dictionary(self):
         act = self.activation
-        if act.kind == "jumprelu" and (act.pre_gradient or act.warm_start is not None):
-            raise ValueError("pre_gradient and warm_start are implemented for a single dictionary only")
+        if act.kind == "jumprelu" and (act.pre_gradient or act.warm_start is not None or act.tanh_scale is not None
+                                       or act.preact_coefficient is not None):
+            raise ValueError("pre_gradient, warm_start, tanh_scale and preact_coefficient are for a single dictionary; "
+                             "a transcoder has its own tanh measures and pre-activation loss")
         return self
 
 

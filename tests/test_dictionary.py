@@ -819,3 +819,36 @@ def test_a_gate_scale_multiplies_the_threshold_at_inference_and_leaves_training_
     m2.fit_scales([b])
     m2.gate_scale = 1.5
     assert torch.equal(m2.training_step(b).acts, trained.acts)
+
+
+# ------------------------------------------------ the tanh penalty and the pre-activation loss (stage 4b's baseline)
+
+TANH = {"kind": "jumprelu", "bandwidth": 2.0, "initial_threshold": 0.1, "tanh_scale": 4.0, "preact_coefficient": 0.5}
+
+
+def test_with_a_tanh_scale_the_count_the_penalty_sees_is_the_summed_tanh_of_the_activations():
+    m = make(activation=TANH, calibration=None, aux=None)
+    b = batch()
+    m.fit_scales([b])
+    out = m.training_step(b)
+    count = out.counts["l0"]
+    assert torch.allclose(count.ste, torch.tanh(4.0 * out.acts).sum(-1).to(count.ste.dtype), atol=1e-6)
+    assert torch.equal(count.hard, (out.acts != 0).sum(-1).float())
+    count.ste.sum().backward()
+    assert torch.count_nonzero(m.W_enc.grad) > 0 and torch.count_nonzero(m.threshold.grad) > 0   # it shrinks activations and moves thresholds
+
+
+def test_the_pre_activation_loss_pulls_up_what_is_under_its_threshold():
+    m = make(activation=TANH, calibration=None, aux=None)
+    b = batch()
+    m.fit_scales([b])
+    with torch.no_grad():
+        m.threshold.fill_(0.4)
+    out = m.training_step(b)
+    shortfall = torch.relu(0.4 - m._pre(b.x_in)).sum(-1).mean()
+    assert out.aux_loss.item() == pytest.approx(0.5 * shortfall.item(), rel=1e-5) and out.aux_loss.item() > 0
+    out.aux_loss.backward()
+    assert torch.count_nonzero(m.W_enc.grad) > 0
+    plain = make(activation={**TANH, "preact_coefficient": None}, calibration=None, aux=None)
+    plain.fit_scales([b])
+    assert plain.training_step(b).aux_loss.item() == 0.0

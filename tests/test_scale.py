@@ -39,3 +39,30 @@ def test_the_warm_start_is_t1s_method_without_calibration_with_the_wider_kernel_
     assert apart == {"run.name", "run.arm", "run.test", "trainable.activation.bandwidth", "trainable.activation.warm_start", "eval.matched"}
     assert ours["trainable"]["activation"]["bandwidth"] == 0.03
     assert ours["trainable"]["activation"]["warm_start"] == {"k": 64, "steps": 3750, "threshold_momentum": 0.999}
+
+
+# ----------------------------------------------------------------------------- stage 4b: higher budgets
+
+
+def test_stage_4b_is_the_three_arms_at_128_and_256_on_two_seeds_and_a_tanh_penalty_sweep():
+    high = by_name(scale.high_configs())
+    assert len(high) == 3 * 2 * 2 + 4 * 2
+    assert "s4-gthr-v2-k256-s0" in high and "s4-BatchTopK-k128-s42" in high and "s4-warm-10+bw-0.03-k128-s1" not in high
+    for c in high.values():
+        RunConfig.model_validate(c)
+
+
+def test_the_tanh_penalty_arm_is_the_published_recipe_on_t1s_data_and_optimiser():
+    high = by_name(scale.high_configs())
+    c = high["s4-J-tanh-x0.1-k0-s42"]
+    reference = t1.config("A-nocal", 16, 42)
+    assert c["optim"] == reference["optim"] and c["data"] == reference["data"] and c["site"] == reference["site"]
+    trainable = c["trainable"]
+    assert trainable["activation"] == {"kind": "jumprelu", "bandwidth": 2.0, "initial_threshold": 0.1, "tanh_scale": 4.0,
+                                       "preact_coefficient": 3e-6}
+    assert trainable["normalise"]["kind"] == "mean_norm_sqrt_d" and trainable["recon"] == {"space": "normalised", "reduction": "sum"}
+    assert trainable["aux"] is None and trainable["calibration"] is None
+    term, = c["objective"]["terms"]
+    assert term["penalty"] == {"kind": "linear"} and term["controller"] == {"kind": "ramp", "value": 0.1, "warmup_steps": 37500}
+    assert "matched" not in c["eval"]   # read by interpolation between coefficients, not by re-solving a gate
+    assert sorted(float(name.split("-x")[1].split("-")[0]) for name in high if "J-tanh" in name and name.endswith("s0")) == [0.04, 0.1, 0.25, 0.6]

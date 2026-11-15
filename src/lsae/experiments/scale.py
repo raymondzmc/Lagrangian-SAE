@@ -15,9 +15,24 @@ Every run is scored a second time with its count matched on 400 validation conte
 
 "Rule for 4a: report a tie if both candidates are within both margins at both budgets, and a lead only beyond the
 margin in every seed." Read by ``controller.against`` (count-matched scores, paired by seed).
+
+4b: the same three at k = 128 and 256 on two seeds, and a JumpReLU dictionary under the tanh penalty of Conerly et
+al. ("Dictionary learning optimization techniques", Circuits Updates, January 2025) at four coefficients on two seeds,
+read at L0 = 128 and 256 by interpolation between coefficients. The recipe as far as this pipeline has it: inputs
+scaled to a mean norm of sqrt(d), squared error summed over dimensions, tanh(4 a) summed over latents under a
+coefficient that rises linearly over the whole run, thresholds started at 0.1 with a kernel of width 2, and the
+pre-activation loss at 3e-6. Not as published: the decoder's rows are kept at unit norm (so the penalty's decoder-norm
+factor is 1), the encoder bias starts at zero, and the optimiser and its schedule are T1's, as the plan asks for every
+arm. The four coefficients are a guess, made before any run, from the threshold-as-price reading (a kept activation
+must be worth about the square root of the coefficient): 0.04, 0.1, 0.25 and 0.6. If they do not bracket both
+budgets the report says so.
 """
 
 from lsae.experiments import controller, t1
+
+HIGH_KS = (128, 256)
+HIGH_SEEDS = (42, 0)
+TANH_COEFFICIENTS = (0.04, 0.1, 0.25, 0.6)
 
 KS = (16, 64)
 SEEDS = (42, 0, 1)
@@ -53,3 +68,22 @@ def config(arm: str, k: int, seed: int) -> dict:
 
 def configs(ks=KS, seeds=SEEDS) -> list[dict]:
     return [config(arm, k, seed) for arm in ARMS for k in ks for seed in seeds]
+
+
+def tanh_config(coefficient: float, seed: int) -> dict:
+    c = t1.config("A-nocal", 16, seed)
+    steps = c["optim"]["train_contexts"] // c["data"]["batch_contexts"]
+    c["trainable"].update({
+        "activation": {"kind": "jumprelu", "bandwidth": 2.0, "initial_threshold": 0.1, "tanh_scale": 4.0, "preact_coefficient": 3e-6},
+        "normalise": {"kind": "mean_norm_sqrt_d", "batches": c["trainable"]["normalise"]["batches"]},
+        "recon": {"space": "normalised", "reduction": "sum"},
+        "aux": None,
+    })
+    c["objective"]["terms"] = [{"count": "l0", "target": 1.0, "sense": "upper", "penalty": {"kind": "linear"},
+                                "controller": {"kind": "ramp", "value": coefficient, "warmup_steps": steps}}]
+    c["run"].update({"name": f"s4-J-tanh-x{coefficient:g}-k0-s{seed}", "arm": f"J-tanh-x{coefficient:g}", "test": "scale"})
+    return c
+
+
+def high_configs() -> list[dict]:
+    return configs(HIGH_KS, HIGH_SEEDS) + [tanh_config(coefficient, seed) for coefficient in TANH_COEFFICIENTS for seed in HIGH_SEEDS]

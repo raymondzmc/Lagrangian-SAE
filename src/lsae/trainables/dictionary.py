@@ -144,6 +144,8 @@ class Dictionary(nn.Module):
             theta = self.threshold if training else self._scaled(self.threshold)
             acts = jumprelu(z, theta, act.bandwidth, act.pre_gradient)
             ste = step(z, theta, act.bandwidth, act.pre_gradient).sum(-1)
+            if act.tanh_scale is not None:  # the penalty then acts on magnitudes, and reaches the encoder through them
+                return acts, Count(ste=torch.tanh(act.tanh_scale * acts).sum(-1), hard=ste.detach())
             return acts, Count(ste=ste, hard=ste.detach())
         if act.kind == "hybrid":
             theta = self.threshold0 * math.exp(float(self.log_scale)) * torch.exp(self.delta)
@@ -370,6 +372,9 @@ class Dictionary(nn.Module):
             # can put the auxiliary loss under a multiplier (its coefficient here is then zero).
             dead_share = (self.tokens_since_fired >= self.cfg.aux.dead_tokens).to(z.dtype).mean()
             counts["dead"] = Count(ste=error.reshape(1), hard=dead_share.reshape(1))
+        preact = getattr(self.cfg.activation, "preact_coefficient", None)
+        if preact is not None and not self._warming():
+            aux_loss = aux_loss + preact * torch.relu(self.threshold - z).sum(-1).mean()
         return StepOutput(task_loss=task_loss, aux_loss=aux_loss, counts=counts,
                           acts=acts.detach(), metrics=metrics)
 

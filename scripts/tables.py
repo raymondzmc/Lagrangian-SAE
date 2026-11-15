@@ -20,7 +20,7 @@ import json
 import statistics
 from pathlib import Path
 
-from lsae.experiments import screen, t3, t4, t4_derive, t5
+from lsae.experiments import controller, reading, screen, t3, t4, t4_derive, t5
 from lsae.experiments.reading import (LOSS_MARGIN_SHARE, compare, decisive, family_value, run_key, summarise,
                                       t1_outcome)
 
@@ -243,8 +243,55 @@ def screen_tables(finals: list[dict], runs: Path) -> None:
         print(f"\nCandidates (rule 5): {', '.join(r['arm'] for r in ranked if r['candidate'])[:10**6] or 'none'}")
 
 
-TABLES = {"screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
+def _trace(runs: Path, name: str) -> list[dict]:
+    return [json.loads(line) for line in (runs / name / "metrics.jsonl").read_text().splitlines()]
+
+
+def sweep_reads(finals: list[dict], runs: Path) -> None:
+    """Stage 1 of the plan of 2026-11-14, the part read from the batch-size sweep's own runs."""
+    seeds = controller.SEEDS
+    arms = {8: ("BatchTopK-b8", "gthr-0.03-b8"), 32: ("BatchTopK", "gthr-0.03"), 128: ("BatchTopK-b128", "gthr-0.03-b128")}
+    by_key = {reading.run_key(f): f for f in finals}
+    print("Realised L0 on the test rows, as trained\n")
+    print(f"| Contexts a step | k | Arm | Seeds {', '.join(map(str, seeds))} | Mean | Furthest from k |\n|---|---|---|---|---|---|")
+    for contexts, pair in arms.items():
+        for k in controller.KS:
+            for arm in pair:
+                l0 = [by_key[arm, k, seed]["eval"]["l0"] for seed in seeds if (arm, k, seed) in by_key]
+                if not l0:
+                    continue
+                print(f"| {contexts} | {k} | {arm} | {', '.join(f'{v:.2f}' for v in l0)} | {statistics.fmean(l0):.2f} | "
+                      f"{max(abs(v / k - 1) for v in l0):.1%} |")
+    print("\nExplained variance at 8 contexts a step, seed by seed\n")
+    print(f"| k | Arm | Seeds {', '.join(map(str, seeds))} | Global threshold minus BatchTopK |\n|---|---|---|---|")
+    for k in controller.KS:
+        ev = {arm: [by_key[arm, k, seed]["eval"]["explained_variance"] for seed in seeds] for arm in arms[8]}
+        for arm in arms[8]:
+            diff = ", ".join(f"{a - b:+.4f}" for a, b in zip(ev[arms[8][1]], ev[arms[8][0]])) if arm == arms[8][1] else ""
+            print(f"| {k} | {arm} | {', '.join(f'{v:.4f}' for v in ev[arm])} | {diff} |")
+    print(f"\nThe count's trace in the 128-context runs of the global threshold (band {controller.TRACE_BAND:.0%}; "
+          "logged every 5 steps of 2,312)\n")
+    print("| Run | Label | Arrives at step | Largest excess after arriving | Largest shortfall after arriving | "
+          "Last step outside the band | Mean of |L0/k - 1| over the last tenth |\n|---|---|---|---|---|---|---|")
+    for k in controller.KS:
+        for seed in seeds:
+            name = f"scG-gthr-0.03-b128-k{k}-s{seed}"
+            rows = _trace(runs, name)
+            errors = [(row["step"], row["l0"] / k - 1) for row in rows]
+            arrived = next((i for i, (_, e) in enumerate(errors) if abs(e) <= controller.TRACE_BAND), None)
+            after = errors[arrived:] if arrived is not None else []
+            outside = [step for step, e in after if abs(e) > controller.TRACE_BAND]
+            tail = errors[-max(1, len(errors) // 10):]
+            print(f"| {name} | {controller.label_trace(rows, k)} | {after[0][0] if after else 'never'} | "
+                  f"{max((e for _, e in after), default=float('nan')):+.1%} | {min((e for _, e in after), default=float('nan')):+.1%} | "
+                  f"{outside[-1] if outside else 'none'} | {statistics.fmean(abs(e) for _, e in tail):.1%} |")
+
+
+TABLES = {"sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
+
+
+TEST_OF = {"sweep-reads": "screen-gpu"}  # a table that reads another test's runs
 
 
 def main() -> None:
@@ -253,7 +300,7 @@ def main() -> None:
     parser.add_argument("--runs", type=Path, default=Path("runs"))
     args = parser.parse_args()
     finals = [json.loads(p.read_text()) for p in sorted(args.runs.glob("*/final.json"))]
-    finals = [f for f in finals if f.get("test") == args.test]
+    finals = [f for f in finals if f.get("test") == TEST_OF.get(args.test, args.test)]
     if not finals:
         print(f"no finished {args.test} runs in {args.runs}")
         return

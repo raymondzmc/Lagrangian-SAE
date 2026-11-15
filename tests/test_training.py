@@ -242,3 +242,44 @@ def test_a_batchtopk_run_logs_its_running_threshold(tmp_path):
     execute(cfg, model=tiny_model())
     logged = [row["inference_threshold"] for row in rows(tmp_path, "unit-A")]
     assert all(value > 0 for value in logged) and len(set(logged)) > 1
+
+
+GTHR_V2 = {"kind": "global_threshold", "k": 4, "initial_threshold": 0.001,
+           "normalised": {"gain": 0.2}, "hand_over": {"steps": 5}}
+
+
+def test_logged_rows_carry_the_batchs_cut_the_gates_elasticity_and_the_hand_overs_drift(tmp_path):
+    cfg = make_cfg(tmp_path, trainable__activation=GTHR_V2, trainable__calibration=None, objective__terms=[],
+                   log__every_steps=1)
+    execute(cfg, model=tiny_model())
+    logged = rows(tmp_path, "unit-A")
+    assert all(row["cut"] > 0 and row["elasticity"] > 0 and row["elasticity_mean"] > 0 for row in logged)
+    assert all("cut_drift" in row for row in logged[:5]) and all("cut_drift" not in row for row in logged[5:])
+    assert all("predicted_l0_error" in row for row in logged[1:5])
+    assert logged[4]["global_threshold"] != logged[6]["global_threshold"]   # the dual step has taken over
+
+
+def test_only_logged_steps_pay_for_the_cut(tmp_path, monkeypatch):
+    from lsae.trainables import dictionary
+
+    noted = []
+    original = dictionary.Dictionary._note
+    monkeypatch.setattr(dictionary.Dictionary, "_note",
+                        lambda self, *args, **kwargs: (noted.append(self.diagnose), original(self, *args, **kwargs))[1])
+    cfg = make_cfg(tmp_path, trainable__activation={**GTHR_V2, "hand_over": None}, trainable__calibration=None,
+                   objective__terms=[], log__every_steps=4)
+    final = execute(cfg, model=tiny_model())
+    assert sum(noted) == len(rows(tmp_path, "unit-A")) < final["steps"]
+
+
+def test_a_run_can_be_scored_a_second_time_with_its_count_matched_to_the_budget(tmp_path):
+    edits = {"trainable__activation": {"kind": "batchtopk", "k": 4, "threshold_momentum": 0.9, "threshold_start_step": 0},
+             "trainable__calibration": None, "objective__terms": [],
+             "eval__matched": {"target_l0": 6.0, "split": "val", "contexts": 8, "tolerance": 0.02}}
+    final = execute(make_cfg(tmp_path, **edits), model=tiny_model())
+    matched = final["eval_matched"]
+    assert abs(final["eval"]["l0"] - 6.0) > 0.5          # as trained, the budget was 4
+    assert abs(matched["l0"] - 6.0) < abs(final["eval"]["l0"] - 6.0) / 2   # scale solved on other rows, scored on the test rows
+    assert matched["gate_scale"] < 1 and matched["solved_on"] == {"split": "val", "contexts": 8, "l0": pytest.approx(6.0, rel=0.02)}
+    assert {"explained_variance", "ce_delta", "kl"} <= set(matched)
+    assert "eval_matched" not in execute(make_cfg(tmp_path, name="unit-B"), model=tiny_model())

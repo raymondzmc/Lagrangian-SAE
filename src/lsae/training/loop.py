@@ -82,6 +82,9 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
         for group in optimizer.param_groups:
             group["lr"] = lr
 
+        logged = step % cfg.log.every_steps == 0 or step == n_steps - 1
+        if hasattr(trainable, "diagnose"):
+            trainable.diagnose = logged  # what is only worth computing for the log
         out = trainable.training_step(batch)
         penalty = objective.loss(out.counts).to(out.task_loss.device)
         loss = out.task_loss + penalty + out.aux_loss
@@ -96,7 +99,7 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
         if step >= tail_start:
             for term in objective.terms:
                 tail[term.count].append(term.controller.value)
-        if step % cfg.log.every_steps == 0 or step == n_steps - 1:
+        if logged:
             row = {
                 "step": step,
                 "tokens": tokens_seen,

@@ -587,3 +587,235 @@ def test_the_global_threshold_gets_no_gradient_and_the_loss_is_reconstruction_on
     m.fit_scales([b])
     m.training_step(b).task_loss.backward()
     assert torch.count_nonzero(m.W_enc.grad) > 0 and not m.global_threshold.requires_grad
+
+
+# ------------------------------------- the normalised dual step and the hand-over (plan of 2026-11-14, A and B)
+
+NORMALISED = {"kind": "global_threshold", "k": 5, "initial_threshold": 0.05,
+              "normalised": {"gain": 1.0, "elasticity_decay": 0.0}}
+BATCHTOPK = {"kind": "batchtopk", "k": 5, "threshold_momentum": 0.9, "threshold_start_step": 0}
+
+
+def exact_cut(m, b, k=5):
+    """The smallest activation BatchTopK would keep on this batch."""
+    r = torch.relu(m._pre(b.x_in))
+    return r.flatten().topk(k * r.shape[0]).values.min().item()
+
+
+def direct_elasticity(m, b, theta, probe=1.05):
+    r = torch.relu(m._pre(b.x_in))
+    l0 = lambda t: (r > t).float().sum().item() / r.shape[0]  # noqa: E731
+    return (l0(theta / probe) - l0(theta * probe)) / (2 * math.log(probe) * l0(theta))
+
+
+@pytest.mark.parametrize("off_by", [0.9, 1.1])
+def test_one_normalised_step_at_full_gain_lands_within_3_percent_of_the_batchs_exact_cut(off_by):
+    m = make(activation=NORMALISED, calibration=None)
+    b = batch(n_tokens=2000)
+    m.fit_scales([b])
+    cut = exact_cut(m, b)
+    m.global_threshold.fill_(off_by * cut)
+    m.training_step(b)
+    assert abs(m.global_threshold.item() / cut - 1) < 0.03
+    assert abs(off_by - 1) > 0.03   # it started outside the band it lands in
+
+
+def test_the_normalised_step_is_the_gain_over_the_elasticity_times_the_clipped_log_ratio():
+    m = make(activation={**NORMALISED, "normalised": {"gain": 0.2, "elasticity_decay": 0.0}}, calibration=None)
+    b = batch(n_tokens=2000)
+    m.fit_scales([b])
+    theta = 0.8 * exact_cut(m, b)   # near the cut, where the elasticity is inside its clamp and the error is not clipped
+    m.global_threshold.fill_(theta)
+    theta = m.global_threshold.item()
+    elasticity = direct_elasticity(m, b, theta)
+    l0 = m.training_step(b).counts["l0"].hard.mean().item()
+    error = math.log(l0 / 5)
+    assert 0.5 < elasticity < 50 and 0 < error < 1
+    assert m.global_threshold.item() == pytest.approx(theta * math.exp(0.2 / elasticity * error), rel=1e-5)
+    assert m.elasticity.item() == pytest.approx(elasticity, rel=1e-5)
+    before = m.global_threshold.item()
+    m.reconstruct(b.x_in)
+    assert m.global_threshold.item() == before   # inference does not move it
+
+
+def test_the_elasticity_is_a_running_mean_that_starts_at_its_first_value_and_is_clamped_when_used():
+    section = {**NORMALISED, "normalised": {"gain": 0.2, "elasticity_decay": 0.75, "elasticity_clamp": [3.0, 50.0]}}
+    m = make(activation=section, calibration=None)
+    b = batch(n_tokens=2000)
+    m.fit_scales([b])
+    first = direct_elasticity(m, b, 0.05)
+    l0 = m.training_step(b).counts["l0"].hard.mean().item()
+    assert m.elasticity.item() == pytest.approx(first, rel=1e-5) and first < 3.0
+    # under the clamp's floor, the step is taken as if the elasticity were at the floor
+    assert m.global_threshold.item() == pytest.approx(0.05 * math.exp(0.2 / 3.0 * max(-1.0, min(1.0, math.log(l0 / 5)))), rel=1e-5)
+    theta = m.global_threshold.item()
+    second = direct_elasticity(m, b, theta)
+    m.training_step(b)
+    assert m.elasticity.item() == pytest.approx(0.75 * first + 0.25 * second, rel=1e-5)
+
+
+def test_with_nothing_active_the_normalised_step_lowers_the_threshold_and_stays_finite():
+    m = make(activation={**NORMALISED, "initial_threshold": 1e6}, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    out = m.training_step(b)
+    assert out.counts["l0"].hard.sum() == 0
+    assert m.global_threshold.item() == pytest.approx(1e6 * math.exp(-1.0), rel=1e-5)   # gain 1, elasticity taken as 1
+    assert m.elasticity.item() < 0   # still unmeasured
+
+
+def test_a_global_threshold_has_a_fixed_step_or_a_normalised_one_not_both_or_neither():
+    for activation in ({"kind": "global_threshold", "k": 5, "initial_threshold": 0.05},
+                       {**NORMALISED, "step_size": 0.1}):
+        with pytest.raises(ValueError, match="step"):
+            make(activation=activation, calibration=None)
+
+
+HAND_OVER = {**NORMALISED, "normalised": {"gain": 0.2, "elasticity_decay": 0.5}, "hand_over": {"steps": 3, "decay": 0.5}}
+
+
+def _train(m, batches):
+    optimizer = torch.optim.Adam(m.parameters(), lr=1e-2)
+    outs = []
+    for b in batches:
+        out = m.training_step(b)
+        optimizer.zero_grad()
+        (out.task_loss + out.aux_loss).backward()
+        optimizer.step()
+        m.after_optimizer_step()
+        outs.append(out)
+    return outs
+
+
+def test_before_the_hand_over_the_run_is_bit_identical_to_batchtopk():
+    batches = [batch(seed=s) for s in (1, 2, 3)]
+    weights = []
+    for activation in (BATCHTOPK, HAND_OVER):
+        m = make(activation=activation, calibration=None)
+        m.fit_scales(batches[:1])
+        outs = _train(m, batches)
+        weights.append([outs[-1].acts, outs[-1].task_loss.detach()] + [p.detach().clone() for p in (m.W_enc, m.W_dec, m.b_enc, m.b_dec)])
+    for ours, theirs in zip(weights[1], weights[0]):
+        assert torch.equal(ours, theirs)
+
+
+def test_during_the_hand_over_the_threshold_is_the_running_geometric_mean_of_the_batchs_cut():
+    m = make(activation=HAND_OVER, calibration=None)
+    batches = [batch(seed=s) for s in (1, 2)]
+    m.fit_scales(batches[:1])
+    cuts = []
+    for b in batches:
+        cuts.append(exact_cut(m, b))
+        _train(m, [b])
+    log_mean = 0.5 * math.log(cuts[0]) + 0.5 * math.log(cuts[1])   # the first value is taken as it is
+    assert m.global_threshold.item() == pytest.approx(math.exp(log_mean), rel=1e-5)
+    assert m.cut_drift.item() == pytest.approx(log_mean - math.log(cuts[0]), rel=1e-3, abs=1e-7)
+    _, acts = m.reconstruct(batches[0].x_in)   # inference gates with that threshold throughout
+    assert torch.equal(acts != 0, torch.relu(m._pre(batches[0].x_in)) > m.global_threshold)
+
+
+def test_after_the_hand_over_the_gate_is_the_threshold_and_the_dual_step_moves_it():
+    m = make(activation=HAND_OVER, calibration=None)
+    batches = [batch(seed=s) for s in (1, 2, 3, 4)]
+    m.fit_scales(batches[:1])
+    _train(m, batches[:3])
+    handed = m.global_threshold.item()
+    elasticity = m.elasticity.item()
+    assert elasticity > 0   # measured at the cut while BatchTopK was selecting, so the first dual step has one
+    r = torch.relu(m._pre(batches[3].x_in))
+    out = m.training_step(batches[3])
+    assert torch.equal(out.acts != 0, (r > handed).detach())
+    l0 = out.counts["l0"].hard.mean().item()
+    blended = 0.5 * elasticity + 0.5 * direct_elasticity(m, batches[3], handed)
+    expected = handed * math.exp(0.2 / max(0.5, min(50.0, blended)) * max(-1.0, min(1.0, math.log(l0 / 5))))
+    assert m.global_threshold.item() == pytest.approx(expected, rel=1e-5)
+
+
+def test_a_threshold_can_start_at_the_first_batchs_exact_cut():
+    m = make(activation={**NORMALISED, "normalised": {"gain": 0.2}, "start_at_first_cut": True}, calibration=None)
+    b = batch(n_tokens=2000)
+    m.fit_scales([b])
+    cut = exact_cut(m, b)
+    out = m.training_step(b)
+    kept = int((out.acts != 0).sum())
+    assert kept == 5 * 2000 - 1   # everything BatchTopK would keep but the value that set the cut
+    assert abs(m.global_threshold.item() / cut - 1) < 1e-3   # and the first dual step barely moves it
+    m.after_optimizer_step()
+    m.global_threshold.fill_(2 * cut)
+    m.training_step(b)
+    assert m.global_threshold.item() < 2 * cut and m.global_threshold.item() > 1.2 * cut   # later steps are dual steps, not resets
+
+
+def test_a_hand_over_and_a_start_at_the_first_cut_are_not_combined():
+    with pytest.raises(ValueError, match="hand"):
+        make(activation={**HAND_OVER, "start_at_first_cut": True}, calibration=None)
+
+
+# ------------------------------------------------------------------ what is logged about the gate
+
+
+@pytest.mark.parametrize("activation", [BATCHTOPK, NORMALISED, GLOBAL, HAND_OVER, WARM])
+def test_on_a_logged_step_the_batchs_cut_and_the_gates_elasticity_are_reported(activation):
+    m = make(activation=activation, calibration=None)
+    b = batch(n_tokens=2000)
+    m.fit_scales([b])
+    cut = exact_cut(m, b)
+    quiet = m.training_step(b).metrics
+    assert "cut" not in quiet and "elasticity" not in quiet
+    m = make(activation=activation, calibration=None)
+    m.fit_scales([b])
+    m.diagnose = True
+    selecting = activation.get("kind") == "batchtopk" or "hand_over" in activation or "warm_start" in activation
+    at = cut if selecting else activation["initial_threshold"]
+    metrics = m.training_step(b).metrics
+    assert metrics["cut"] == pytest.approx(cut, rel=1e-6)
+    assert metrics["elasticity"] == pytest.approx(direct_elasticity(m, b, at), rel=1e-4)
+
+
+def test_a_jumprelu_gate_reports_its_elasticity_to_a_common_scale_of_its_thresholds():
+    m = make(activation={**JUMP, "initial_threshold": 0.3}, calibration=None)
+    b = batch(n_tokens=2000)
+    m.fit_scales([b])
+    m.diagnose = True
+    with torch.no_grad():
+        m.threshold.mul_(torch.linspace(0.5, 1.5, N_LATENTS))
+    z = m._pre(b.x_in)
+    l0 = lambda s: (z > s * m.threshold).float().sum().item() / z.shape[0]  # noqa: E731
+    metrics = m.training_step(b).metrics
+    assert metrics["elasticity"] == pytest.approx((l0(1 / 1.05) - l0(1.05)) / (2 * math.log(1.05) * l0(1.0)), rel=1e-4)
+    assert "cut" not in metrics   # the gate is not told a budget
+
+
+def test_the_hand_over_reports_the_cuts_drift_and_the_count_error_it_predicts():
+    m = make(activation=HAND_OVER, calibration=None)
+    batches = [batch(seed=s) for s in (1, 2)]
+    m.fit_scales(batches[:1])
+    _train(m, batches[:1])
+    m.diagnose = True
+    metrics = m.training_step(batches[1]).metrics
+    assert metrics["cut_drift"] == pytest.approx(m.cut_drift.item())
+    assert metrics["predicted_l0_error"] == pytest.approx(m.elasticity.item() * abs(m.cut_drift.item()) / 0.2, rel=1e-5)
+
+
+# --------------------------------------------------------- a common scale on the gate, for inference only
+
+
+@pytest.mark.parametrize("activation", [BATCHTOPK, GLOBAL, {**JUMP, "initial_threshold": 0.3}])
+def test_a_gate_scale_multiplies_the_threshold_at_inference_and_leaves_training_alone(activation):
+    m = make(activation=activation, calibration=None)
+    b = batch()
+    m.fit_scales([b])
+    trained = m.training_step(b)
+    theta = {"batchtopk": getattr(m, "inference_threshold", None), "global_threshold": getattr(m, "global_threshold", None),
+             "jumprelu": getattr(m, "threshold", None)}[activation["kind"]].detach().clone()
+    z = m._pre(b.x_in)
+    _, plain = m.reconstruct(b.x_in)
+    assert m.inference_count(b.x_in) == float((plain != 0).sum())
+    m.gate_scale = 1.5
+    _, scaled = m.reconstruct(b.x_in)
+    assert torch.equal(scaled != 0, z > 1.5 * theta) and int((scaled != 0).sum()) < int((plain != 0).sum())
+    assert m.inference_count(b.x_in) == float((scaled != 0).sum())
+    m2 = make(activation=activation, calibration=None)
+    m2.fit_scales([b])
+    m2.gate_scale = 1.5
+    assert torch.equal(m2.training_step(b).acts, trained.acts)

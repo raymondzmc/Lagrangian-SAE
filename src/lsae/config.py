@@ -102,18 +102,57 @@ class HardConcreteActivation(Strict):
     penalty_to_encoder: bool = True
 
 
+class NormalisedDualStep(Strict):
+    """A dual step in units of the count's own response to the threshold (plan of 2026-11-14, component A).
+
+        e_b   = [L0(theta / probe) - L0(theta * probe)] / (2 ln(probe) L0(theta))      on the batch
+        e     = running mean of e_b, clamped
+        theta <- theta * exp((gain / e) * clip(log(L0 / k), -1, 1))
+
+    e is the elasticity of the count to the threshold, so a gain of 1 with e = e_b is one Newton step in
+    log-log coordinates. With nothing active e_b is undefined and is left out of the mean; until a first
+    value exists e is taken as 1.
+    """
+
+    gain: float
+    elasticity_decay: float = 0.99
+    probe: float = 1.05
+    elasticity_clamp: tuple[float, float] = (0.5, 50.0)
+
+
+class BatchTopKHandOver(Strict):
+    """The first ``steps`` steps select like BatchTopK; the threshold then starts at the running geometric
+    mean of the batch's cut (plan of 2026-11-14, component B). The elasticity is measured at the cut meanwhile."""
+
+    steps: int
+    decay: float = 0.99
+
+
 class GlobalThresholdActivation(Strict):
     """One threshold for every latent, moved by dual ascent on the count; no estimator and no penalty term.
 
-    After each training step ``theta <- theta * exp(step_size * clip((L0 - k) / k, -1, 1))``. The gate is
-    ``relu(z) * (z > theta)`` in training and at inference alike, and the loss is the reconstruction alone.
+    With ``step_size``, after each training step ``theta <- theta * exp(step_size * clip((L0 - k) / k, -1, 1))``.
+    With ``normalised``, the step is ``NormalisedDualStep``'s. The gate is ``relu(z) * (z > theta)`` in training
+    and at inference alike, and the loss is the reconstruction alone.
     Suggested by the lead author on 2026-11-13; the clip is added so that a dense start moves it gradually.
     """
 
     kind: Literal["global_threshold"]
     k: int
     initial_threshold: float
-    step_size: float
+    step_size: float | None = None
+    # The three below were added for the plan of 2026-11-14 and are absent in every run before it.
+    normalised: NormalisedDualStep | None = None
+    hand_over: BatchTopKHandOver | None = None
+    start_at_first_cut: bool = False  # the threshold starts at the smallest value BatchTopK would keep on the first batch
+
+    @model_validator(mode="after")
+    def _one_kind_of_step(self):
+        if (self.step_size is None) == (self.normalised is None):
+            raise ValueError("a global threshold takes a fixed step (step_size) or a normalised one, not both or neither")
+        if self.hand_over is not None and self.start_at_first_cut:
+            raise ValueError("a hand-over sets the threshold when it ends; it is not combined with a start at the first cut")
+        return self
 
 
 class ReLUActivation(Strict):
@@ -377,11 +416,22 @@ class LogSection(Strict):
     checkpoint_every_steps: int | None
 
 
+class MatchedSection(Strict):
+    """A second evaluation at a realised L0 of ``target_l0``: the common scale of the gate's threshold(s) is
+    solved on the first ``contexts`` rows of ``split``, then the usual evaluation is repeated with it."""
+
+    target_l0: float
+    split: Literal["val", "test"]
+    contexts: int
+    tolerance: float = 0.001
+
+
 class EvalSection(Strict):
     split: Literal["val", "test"]
     contexts: int
     batch_contexts: int
     spliced_loss: bool
+    matched: MatchedSection | None = None  # added for the plan of 2026-11-14; absent before
 
 
 class RunConfig(Strict):
@@ -424,6 +474,13 @@ class RunConfig(Strict):
         eval_span = getattr(self.data, self.eval.split)
         if self.eval.contexts > eval_span[1] - eval_span[0]:
             raise ValueError(f"eval.contexts exceeds the {self.eval.split} split")
+        matched = self.eval.matched
+        if matched is not None:
+            if self.trainable.kind != "dictionary":
+                raise ValueError("eval.matched re-solves a dictionary's gate; other trainables have none")
+            span = getattr(self.data, matched.split)
+            if matched.contexts > span[1] - span[0]:
+                raise ValueError(f"eval.matched.contexts exceeds the {matched.split} split")
         return self
 
     @property

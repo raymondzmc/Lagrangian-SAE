@@ -16,7 +16,7 @@ from lsae.config import TOY_MODEL, RunConfig, load_config
 from lsae.data.tokens import TokenStore
 from lsae.evaluation.clt import evaluate_clt
 from lsae.evaluation.mask import evaluate_mask
-from lsae.evaluation.metrics import evaluate
+from lsae.evaluation.metrics import evaluate, solve_gate_scale
 from lsae.evaluation.toy import evaluate_toy
 from lsae.toy import ToyModel
 from lsae.training.loop import checkpoint, train
@@ -58,6 +58,33 @@ def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore | None) -> dic
                     cfg.data.drop_first_position, cfg.eval.spliced_loss, cfg.run.device)
 
 
+def _evaluate_matched(cfg: RunConfig, model, trainable, store: TokenStore | None) -> dict | None:
+    """The evaluation again with the gate's scale solved so that the count is the budget; None when not asked for."""
+    matched = None if cfg.is_toy else cfg.eval.matched
+    if matched is None:
+        return None
+    import numpy as np
+
+    from lsae.data.activations import read_site
+
+    first = 1 if cfg.data.drop_first_position else 0
+    rows = store.rows(getattr(cfg.data, matched.split))[:matched.contexts]
+    batches = []
+    for start in range(0, rows.shape[0] - cfg.eval.batch_contexts + 1, cfg.eval.batch_contexts):
+        tokens = torch.from_numpy(np.array(rows[start:start + cfg.eval.batch_contexts], dtype=np.int64)).to(cfg.run.device)
+        x_in, _ = read_site(model, cfg.site, tokens)
+        batches.append(x_in[:, first:].reshape(-1, x_in.shape[-1]))
+    solved = solve_gate_scale(trainable, batches, matched.target_l0, matched.tolerance)
+    del batches
+    trainable.gate_scale = solved["gate_scale"]
+    try:
+        scored = _evaluate(cfg, model, trainable, store)
+    finally:
+        trainable.gate_scale = 1.0
+    return {**scored, "gate_scale": solved["gate_scale"],
+            "solved_on": {"split": matched.split, "contexts": matched.contexts, "l0": solved["l0"]}}
+
+
 def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
     store, digest = (None, None) if cfg.is_toy else _token_store(cfg)
     run = RunDir(cfg.run.out_dir, cfg.run.name, force=force)
@@ -77,6 +104,9 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
         "eval": _evaluate(cfg, model, trainable, store),
         "environment": environment(cfg.run.device),
     }
+    matched = _evaluate_matched(cfg, model, trainable, store)
+    if matched is not None:
+        final["eval_matched"] = matched
     run.write_final(final)
     return final
 

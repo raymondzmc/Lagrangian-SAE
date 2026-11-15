@@ -51,6 +51,16 @@ class Dictionary(nn.Module):
 
         if cfg.activation.kind == "global_threshold":
             self.register_buffer("global_threshold", torch.tensor(float(cfg.activation.initial_threshold)))
+            if cfg.activation.normalised is not None:
+                self.register_buffer("elasticity", torch.tensor(-1.0))  # negative: not measured yet
+            if cfg.activation.hand_over is not None:
+                self.register_buffer("log_cut", torch.tensor(float("nan")))  # running mean of the log of the batch's cut
+                self.register_buffer("cut_drift", torch.tensor(0.0))  # its last change, per step
+        self.diagnose = False  # set by the loop on a step it logs: report the batch's cut and the gate's elasticity
+        # Multiplies the gate's threshold(s) at inference only; not saved. Evaluation sets it to compare
+        # dictionaries at one realised L0 (``evaluation.metrics.solve_gate_scale``).
+        self.gate_scale = 1.0
+        self._diagnostics: dict[str, float] = {}
 
         self.register_buffer("in_scale", torch.tensor(1.0))
         self.register_buffer("out_scale", torch.tensor(1.0))
@@ -121,20 +131,17 @@ class Dictionary(nn.Module):
     def _activate(self, z: torch.Tensor, training: bool) -> tuple[torch.Tensor, Count]:
         act = self.cfg.activation
         if act.kind == "jumprelu" and not self._warming():
-            acts = jumprelu(z, self.threshold, act.bandwidth, act.pre_gradient)
-            ste = step(z, self.threshold, act.bandwidth, act.pre_gradient).sum(-1)
+            if training:
+                self._note(z, self.threshold)
+            theta = self.threshold if training else self._scaled(self.threshold)
+            acts = jumprelu(z, theta, act.bandwidth, act.pre_gradient)
+            ste = step(z, theta, act.bandwidth, act.pre_gradient).sum(-1)
             return acts, Count(ste=ste, hard=ste.detach())
         if act.kind == "hard_concrete":
             return self._hard_concrete(z, training)
         r = torch.relu(z)
         if act.kind == "global_threshold":
-            acts = r * (r > self.global_threshold)
-            hard = (acts.detach() != 0).to(z.dtype).sum(-1)
-            if training:  # the dual step: the threshold is the price an activation must exceed to be kept
-                with torch.no_grad():
-                    violation = ((hard.mean() - act.k) / act.k).clamp(-1.0, 1.0)
-                    self.global_threshold.mul_(torch.exp(act.step_size * violation))
-            return acts, Count(ste=hard, hard=hard)
+            return self._global_threshold(r, training)
         if act.kind == "relu":
             surrogate = r if act.surrogate == "l1" else torch.tanh(act.tanh_scale * r)
             return r, Count(ste=surrogate.sum(-1), hard=(r.detach() > 0).to(z.dtype).sum(-1))
@@ -147,17 +154,22 @@ class Dictionary(nn.Module):
             else:
                 k, momentum, start = act.warm_start.k, act.warm_start.threshold_momentum, 0
             if training:  # one budget of k per token, shared across the batch
-                flat = r.flatten()
-                values, indices = flat.topk(k * r.shape[0], sorted=False)
-                acts = torch.zeros_like(flat).scatter_(0, indices, values).view_as(r)
+                acts, values = _batch_top(r, k)
                 self._update_inference_threshold(values, momentum, start)
+                if self.diagnose:
+                    cut = _smallest_positive(values)
+                    if cut is not None:
+                        self._note(r, cut, cut)
             else:
                 if self.inference_threshold < 0:
                     raise RuntimeError("batchtopk has no inference threshold yet: the run ended before "
                                        "threshold_start_step, and without one every positive pre-activation passes")
-                acts = r * (r > self.inference_threshold)
+                acts = r * (r > self._scaled(self.inference_threshold))
         hard = (acts.detach() != 0).to(z.dtype).sum(-1)
         return acts, Count(ste=hard, hard=hard)
+
+    def _scaled(self, threshold: torch.Tensor) -> torch.Tensor:
+        return threshold if self.gate_scale == 1.0 else threshold * self.gate_scale
 
     def _hard_concrete(self, z: torch.Tensor, training: bool) -> tuple[torch.Tensor, Count]:
         act = self.cfg.activation
@@ -174,6 +186,92 @@ class Dictionary(nn.Module):
         count_logit = logit if act.penalty_to_encoder else (z.detach() - self.threshold) / act.temperature
         expected_open = torch.sigmoid(count_logit - act.beta * math.log(-low / high)).sum(-1)
         return r * gate, Count(ste=expected_open, hard=hard)
+
+    def _global_threshold(self, r: torch.Tensor, training: bool) -> tuple[torch.Tensor, Count]:
+        act = self.cfg.activation
+        if training and act.hand_over is not None and int(self.steps) < act.hand_over.steps:
+            acts, values = _batch_top(r, act.k)  # BatchTopK's selection, while the threshold follows its cut
+            self._follow_cut(r, values)
+        else:
+            if training and act.start_at_first_cut and int(self.steps) == 0:
+                with torch.no_grad():
+                    self.global_threshold.copy_(r.flatten().topk(act.k * r.shape[0], sorted=False).values.min())
+            if training:
+                self._note(r, self.global_threshold)
+            acts = r * (r > (self.global_threshold if training else self._scaled(self.global_threshold)))
+            if training:  # the dual step: the threshold is the price an activation must exceed to be kept
+                self._dual_step(r, (acts.detach() != 0).to(r.dtype).sum(-1).mean())
+        hard = (acts.detach() != 0).to(r.dtype).sum(-1)
+        return acts, Count(ste=hard, hard=hard)
+
+    @torch.no_grad()
+    def _dual_step(self, r: torch.Tensor, l0: torch.Tensor) -> None:
+        act = self.cfg.activation
+        if act.normalised is None:
+            violation = ((l0 - act.k) / act.k).clamp(-1.0, 1.0)
+            self.global_threshold.mul_(torch.exp(act.step_size * violation))
+            return
+        step = act.normalised
+        self._measure_elasticity(r, self.global_threshold)
+        low, high = step.elasticity_clamp
+        elasticity = float(self.elasticity.clamp(low, high)) if self.elasticity > 0 else 1.0
+        error = max(-1.0, min(1.0, math.log(float(l0) / act.k))) if l0 > 0 else -1.0
+        self.global_threshold.mul_(math.exp(step.gain / elasticity * error))
+
+    @torch.no_grad()
+    def _measure_elasticity(self, r: torch.Tensor, theta) -> None:
+        """Fold this batch's elasticity at ``theta`` into the running mean; a batch with nothing active is left out."""
+        step = self.cfg.activation.normalised
+        if step is None:
+            return
+        value = elasticity(r, theta, step.probe)
+        if value is None:
+            return
+        if self.elasticity < 0:
+            self.elasticity.fill_(value)
+        else:
+            self.elasticity.mul_(step.elasticity_decay).add_((1 - step.elasticity_decay) * value)
+
+    @torch.no_grad()
+    def _follow_cut(self, r: torch.Tensor, kept: torch.Tensor) -> None:
+        """During the hand-over: the threshold is the running geometric mean of the smallest value kept."""
+        act = self.cfg.activation
+        cut = _smallest_positive(kept)
+        if cut is None:
+            return
+        self._note(r, cut, cut)
+        self._measure_elasticity(r, cut)
+        log_cut = math.log(cut)
+        if bool(torch.isnan(self.log_cut)):
+            self.log_cut.fill_(log_cut)
+        else:
+            before = float(self.log_cut)
+            self.log_cut.mul_(act.hand_over.decay).add_((1 - act.hand_over.decay) * log_cut)
+            self.cut_drift.fill_(float(self.log_cut) - before)
+        self.global_threshold.fill_(math.exp(float(self.log_cut)))
+        if self.diagnose:
+            self._diagnostics["cut_drift"] = float(self.cut_drift)
+            if act.normalised is not None and self.elasticity > 0:
+                # the count's relative error a controller of this gain would run at while the cut drifts like this
+                self._diagnostics["predicted_l0_error"] = float(self.elasticity) * abs(float(self.cut_drift)) / act.normalised.gain
+
+    @torch.no_grad()
+    def _note(self, r: torch.Tensor, theta, cut: float | None = None) -> None:
+        """On a step the loop logs: the smallest value BatchTopK would keep on this batch, and the gate's elasticity.
+
+        ``theta`` is what the gate compares with: one value, or a threshold per latent, whose elasticity is then
+        that of the count to a common scale of the thresholds."""
+        if not self.diagnose:
+            return
+        act = self.cfg.activation
+        k = getattr(act, "k", None) or (act.warm_start.k if self._warm_start() is not None else None)
+        if cut is None and k is not None:
+            cut = float(torch.relu(r).flatten().topk(k * r.shape[0], sorted=False).values.min())
+        if cut is not None:
+            self._diagnostics["cut"] = cut
+        value = elasticity(r, theta)
+        if value is not None:
+            self._diagnostics["elasticity"] = value
 
     @torch.no_grad()
     def _update_inference_threshold(self, kept: torch.Tensor, momentum: float, start_step: int) -> None:
@@ -200,6 +298,7 @@ class Dictionary(nn.Module):
     def training_step(self, batch: Batch) -> StepOutput:
         self._require_scales()
         z = self._pre(batch.x_in)
+        self._diagnostics = {}
         acts, count = self._activate(z, training=True)
         y = batch.x_tgt / self.out_scale
         y_hat = acts @ self._rows() + self.b_dec
@@ -223,7 +322,10 @@ class Dictionary(nn.Module):
                 "mse": float(sse.mean() / self.d_out),
                 "fvu": float(fvu),
                 "l0": float(count.hard.mean()),
+                **self._diagnostics,
             }
+            if self.diagnose and hasattr(self, "elasticity"):
+                metrics["elasticity_mean"] = float(self.elasticity)
         # the batch's unexplained variance, for an objective term whose controller follows it
         counts = {"l0": count, "fvu": Count(ste=fvu, hard=fvu)}
         aux_loss = torch.zeros((), device=z.device, dtype=z.dtype)
@@ -265,6 +367,13 @@ class Dictionary(nn.Module):
         acts, _ = self._activate(self._pre(x_in), training=False)
         return (acts @ self._rows() + self.b_dec) * self.out_scale, acts
 
+    @torch.no_grad()
+    def inference_count(self, x_in: torch.Tensor) -> float:
+        """How many activations the inference gate keeps on these tokens, in all."""
+        self._require_scales()
+        _, count = self._activate(self._pre(x_in), training=False)
+        return float(count.hard.sum())
+
     # ------------------------------------------------------- around the optimiser
 
     @torch.no_grad()
@@ -293,6 +402,33 @@ class Dictionary(nn.Module):
         self.window_fires.zero_()
         self.window_tokens.zero_()
         return {"dead_frac": dead, "dense_frac": dense}
+
+
+def _batch_top(r: torch.Tensor, k: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """BatchTopK's selection: the k * tokens largest values of the batch, and those values."""
+    flat = r.flatten()
+    values, indices = flat.topk(k * r.shape[0], sorted=False)
+    return torch.zeros_like(flat).scatter_(0, indices, values).view_as(r), values
+
+
+def _smallest_positive(kept: torch.Tensor) -> float | None:
+    """The smallest positive value among those a selection kept, taken on the CPU; None when there is none."""
+    kept = kept.detach().flatten().float().cpu()
+    kept = kept[kept > 0]
+    return float(kept.min()) if kept.numel() else None
+
+
+@torch.no_grad()
+def elasticity(r: torch.Tensor, theta, probe: float = 1.05) -> float | None:
+    """Minus the slope of log L0 against the log of a common scale of the gate's threshold(s), by a central
+    difference of ``probe`` either way on this batch. None when nothing is active."""
+    def count(scale: float) -> float:
+        return float((r > theta * scale).to(r.dtype).sum())
+
+    at = count(1.0)
+    if at == 0:
+        return None
+    return (count(1 / probe) - count(probe)) / (2 * math.log(probe) * at)
 
 
 def _scale(x: torch.Tensor, kind: str) -> float:

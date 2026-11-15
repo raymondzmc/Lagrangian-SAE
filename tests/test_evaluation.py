@@ -6,7 +6,7 @@ import torch
 
 from lsae.config import SiteSection
 from lsae.data.activations import ActivationSource
-from lsae.evaluation.metrics import evaluate
+from lsae.evaluation.metrics import evaluate, solve_gate_scale
 
 from helpers import N_CTX, tiny_model, tiny_tokens
 
@@ -118,3 +118,61 @@ def test_l0_and_firing_frequencies_come_from_the_activations():
 def test_spliced_loss_can_be_switched_off():
     out = run(Identity(), spliced=False)
     assert "ce_spliced" not in out and "explained_variance" in out
+
+
+# ------------------------------------------------- divergence from the model, and a count matched after training
+
+
+def test_a_perfect_reconstruction_has_no_divergence_from_the_model():
+    assert run(Identity())["kl"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_the_divergence_is_from_the_models_next_token_distribution_to_the_spliced_one_per_position():
+    model, tokens = tiny_model(), torch.from_numpy(tiny_tokens()[:16].astype(np.int64))
+
+    def ablate(value, hook):
+        value[:, 1:] = 0.0
+        return value
+
+    with torch.no_grad():
+        clean = model(tokens).log_softmax(-1)
+        spliced = model.run_with_hooks(tokens, fwd_hooks=[(SAE_SITE.target, ablate)]).log_softmax(-1)
+    expected = (clean.exp() * (clean - spliced)).sum(-1)[:, 1:].mean().item()   # every position that was replaced
+    out = run(Zero())
+    assert expected > 1e-3 and out["kl"] == pytest.approx(expected, rel=1e-4)
+
+
+def test_without_the_spliced_loss_there_is_no_divergence_either():
+    assert "kl" not in run(Identity(), spliced=False)
+
+
+class Gated:
+    """Keeps what exceeds one threshold times ``gate_scale``; the count falls as the scale rises."""
+
+    def __init__(self, threshold):
+        self.threshold, self.gate_scale = threshold, 1.0
+
+    def inference_count(self, x):
+        return float((x.abs() > self.threshold * self.gate_scale).sum())
+
+
+def test_the_gates_scale_is_solved_so_that_the_count_meets_its_target():
+    x = targets()
+    batches = list(x.split(40))
+    gate = Gated(threshold=x.abs().median().item())
+    as_trained = gate.inference_count(x) / x.shape[0]
+    target = 0.37 * as_trained
+    solved = solve_gate_scale(gate, batches, target, tolerance=0.01)
+    assert solved["l0"] == pytest.approx(target, rel=0.01) and solved["gate_scale"] > 1
+    assert solved["l0"] == pytest.approx(Gated(gate.threshold * solved["gate_scale"]).inference_count(x) / x.shape[0])
+    assert gate.gate_scale == 1.0   # the gate is handed back as it was
+    assert solve_gate_scale(gate, batches, 1.9 * as_trained, tolerance=0.01)["gate_scale"] < 1
+
+
+def test_a_gate_without_a_scale_that_moves_its_count_is_refused():
+    class Fixed(Gated):
+        def inference_count(self, x):
+            return 3.0 * x.shape[0]
+
+    with pytest.raises(ValueError, match="scale"):
+        solve_gate_scale(Fixed(1.0), list(targets().split(40)), 2.0, tolerance=0.01)

@@ -48,7 +48,7 @@ def test_the_batchtopk_arms_continue_the_base_run_and_differ_from_each_other_in_
     runs = by_name(finetune.configs(RATES))
     k0, ka = runs["ft-K0-k64-s42"], runs["ft-KA-k64-s42"]
     base = by_name(controller.reference_configs())["c2-BatchTopK-b32-k64-s42"]
-    assert k0["run"]["init_from"] == ka["run"]["init_from"] == "runs/c2-BatchTopK-b32-k64-s42"
+    assert k0["run"]["init_from"] == ka["run"]["init_from"] == "starts/c2-BatchTopK-b32-k64-s42"
     assert differing(k0, ka) == {"run.name", "run.arm", "trainable.divergence"}
     assert "divergence" not in k0["trainable"] and ka["trainable"]["divergence"] == {"kind": "balanced_kl"}
     assert differing(k0, base) <= {"run.name", "run.arm", "run.test", "run.init_from", "data.token_file", "data.token_sha256", "data.train",
@@ -59,7 +59,7 @@ def test_the_batchtopk_arms_continue_the_base_run_and_differ_from_each_other_in_
 def test_the_hybrid_arms_start_from_the_warm_start_run_and_differ_in_whether_the_offsets_are_free():
     runs = by_name(finetune.configs(RATES))
     kb, kc = runs["ft-KB-k16-s0"], runs["ft-KC-k16-s0"]
-    assert kb["run"]["init_from"] == kc["run"]["init_from"] == "runs/c2-warm-10+bw-0.03-b32-k16-s0"
+    assert kb["run"]["init_from"] == kc["run"]["init_from"] == "starts/c2-warm-10+bw-0.03-b32-k16-s0"
     assert differing(kb, kc) == {"run.name", "run.arm", "trainable.activation.free", "optim.lr"}
     assert kc["trainable"]["activation"] == {"kind": "hybrid", "k": 16, "bandwidth": 0.03, "initial_threshold": 0.001,
                                              "normalised": {"gain": controller.GAIN}, "free": True,

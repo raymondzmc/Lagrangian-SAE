@@ -10,6 +10,10 @@ tokens: 59,200 contexts no run has seen, the same rows in the same order for eve
   thresholds keep their ratios and only their common scale moves. The same loss as KA.
 - ``KC``: the same with the offsets free.
 
+A fine-tune starts from ``starts/<base run>/checkpoint.pt``: a copy of the base run's checkpoint kept apart from
+``runs/``, so that fetching a machine's runs never meets a half-copy of a finished run (``scripts/fleet.py launch``
+makes the copy and sends it).
+
 The learning rate is constant and is picked per arm from 1e-5, 5e-5 and 2e-4 by a pilot on seed 0 at k = 64. The
 plan does not say by what; fixed here before any pilot ran: the lowest count-matched loss increase on the
 validation rows (the pilots are never scored on the test rows). The rate picked at k = 64 is used at k = 16 too.
@@ -65,7 +69,7 @@ def config(arm: str, k: int, seed: int, rate: float, pilot: bool = False) -> dic
     c = _base(arm, k, seed)
     base_name = c["run"]["name"]
     name = f"ftp-{arm}-lr{rate:g}-k{k}-s{seed}" if pilot else f"ft-{arm}-k{k}-s{seed}"
-    c["run"].update({"name": name, "arm": arm, "test": "finetune-pilot" if pilot else "finetune", "init_from": f"runs/{base_name}"})
+    c["run"].update({"name": name, "arm": arm, "test": "finetune-pilot" if pilot else "finetune", "init_from": f"starts/{base_name}"})
     c["data"].update({"token_file": TOKEN_FILE, "token_sha256": TOKEN_SHA256, "train": list(FRESH)})
     c["optim"].update({"lr": rate, "schedule": "constant", "warmup_steps": 0, "train_contexts": FRESH[1] - FRESH[0]})
     c["log"]["every_steps"] = 10

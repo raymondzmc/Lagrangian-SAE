@@ -248,11 +248,17 @@ def cmd_launch(args) -> None:
             job = f"screen.sh {args.parallel}"
             files = sorted({yaml.safe_load((source / p).read_text())["data"]["token_file"] for p in queue})
             files += [str(Path(f).with_suffix(".json")) for f in files]
-            # a run that starts from another run's checkpoint needs it there; one already on the machine is left alone
+            # a run that starts from another run's checkpoint needs it there, under starts/ (a hard link to the
+            # finished run's own checkpoint is made here); one already on the machine is left alone
             starts = sorted({str(Path(start) / "checkpoint.pt") for p in queue
                              if (start := yaml.safe_load((source / p).read_text())["run"].get("init_from"))})
             have = set(ssh(m, f"cd {WORKDIR} 2> /dev/null && ls {' '.join(starts)} 2> /dev/null").stdout.split()) if starts else set()
-            files += [f for f in starts if f not in have and (ROOT / f).exists()]
+            for start in starts:
+                copy, original = ROOT / start, ROOT / "runs" / Path(start).parent.name / "checkpoint.pt"
+                if not copy.exists() and original.exists():
+                    copy.parent.mkdir(parents=True, exist_ok=True)
+                    os.link(original, copy)
+            files += [f"'{f}'" for f in starts if f not in have and (ROOT / f).exists()]
             sent = subprocess.run(f"COPYFILE_DISABLE=1 tar --no-xattrs -czf - {' '.join(files)} | ssh -F {ssh_config(m)} "
                                   f"-p {m['port']} root@{m['host']} \"tar -C {WORKDIR} -xzf - --no-same-owner\"",
                                   shell=True, capture_output=True, text=True, cwd=ROOT, timeout=1800)

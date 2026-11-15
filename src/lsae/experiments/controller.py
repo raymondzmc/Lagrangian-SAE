@@ -54,6 +54,12 @@ e = L0 / k - 1 at each logged step and a band of 5%: the trace *arrives* at its 
 After that it is *clean* if it never leaves the band; a *one-sided early excursion* if it leaves on one side
 only and is back for good within the first third of the steps after arriving; *ringing* if it leaves on
 both sides; and "one-sided, not early" otherwise. A trace that never arrives is named so.
+
+Added on 2026-11-15, after eleven logged rows of one 8-context run of this stage had been looked at and before any
+trace of the stage was labelled: the rule was written for runs of 128 contexts, where a logged step is 16,256 tokens.
+A single step of 8 contexts is 1,016 tokens and its count scatters by several percent from the batch alone, under any
+gate with a threshold. Traces are therefore labelled at one resolution: the mean count over as many consecutive steps
+as hold the tokens of one 128-context step (``pooled``).
 """
 
 import statistics
@@ -232,6 +238,13 @@ def after_failure(failed: list[tuple[int, int]]) -> str:
     if all(contexts == 128 for contexts, _ in failed):
         return "fails at 128 contexts only: " + retry + "continue and state the limit in steps"
     return "fails at 8 or 32 contexts: " + retry + "stop and report"
+
+
+def pooled(rows: list[dict], contexts: int) -> list[dict]:
+    """A per-step trace as means over the steps that together hold one 128-context step's tokens."""
+    size = max(1, 128 // contexts)
+    return [{"step": rows[start + size - 1]["step"], "l0": statistics.fmean(row["l0"] for row in rows[start:start + size])}
+            for start in range(0, len(rows) - size + 1, size)]
 
 
 def label_trace(rows: list[dict], k: float, band: float = TRACE_BAND) -> str:

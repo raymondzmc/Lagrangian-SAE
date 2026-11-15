@@ -341,9 +341,11 @@ def controller_tables(finals: list[dict], runs: Path) -> None:
         if arm.startswith("gthr"):
             rows = _trace(runs, f["run"])
             start = next((row["step"] for row in rows if "cut_drift" not in row), 0) if "v2" in arm else 0
-            labels.setdefault((arm, k), []).append(controller.label_trace([row for row in rows if row["step"] >= start], k))
+            contexts = int(arm.rsplit("-b", 1)[1])
+            after = controller.pooled([row for row in rows if row["step"] >= start], contexts)
+            labels.setdefault((arm, k), []).append(controller.label_trace(after, k))
     if labels:
-        print("\nThe count's trace, from the hand-over on where there is one (band 5%)\n\n| Arm | k | Labels, one per seed |\n|---|---|---|")
+        print("\nThe count's trace, from the hand-over on where there is one, at the resolution of one 128-context step (band 5%)\n\n| Arm | k | Labels, one per seed |\n|---|---|---|")
         for (arm, k), found in sorted(labels.items()):
             print(f"| {arm} | {k} | {'; '.join(found)} |")
 

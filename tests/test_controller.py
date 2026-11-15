@@ -232,3 +232,12 @@ def test_stage_3a_is_the_three_arms_at_k_128_at_32_contexts_under_their_own_name
         assert apart <= {"run.name", "run.test", "trainable.activation.k", "trainable.activation.warm_start.k",
                          "objective.terms", "eval.matched.target_l0"}, name
         assert c["run"]["test"] == "high-l0" and c["eval"]["matched"]["target_l0"] == 128.0
+
+
+def test_a_trace_is_read_at_the_resolution_of_one_128_context_batch_whatever_the_batch_size():
+    rows = [{"step": i, "l0": 16.0 + (2.0 if i % 2 else -2.0)} for i in range(64)]   # single small batches scatter by 12%
+    assert controller.label_trace(rows, 16) == "ringing"
+    pooled = controller.pooled(rows, contexts=8)       # 16 steps of 8 contexts hold the tokens of one step of 128
+    assert [row["step"] for row in pooled] == [15, 31, 47, 63] and all(row["l0"] == 16.0 for row in pooled)
+    assert controller.label_trace(pooled, 16) == "clean"
+    assert controller.pooled(rows, contexts=128) == [{"step": row["step"], "l0": row["l0"]} for row in rows]

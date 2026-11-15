@@ -432,13 +432,60 @@ def high_l0_tables(finals: list[dict], runs: Path) -> None:
 
 def scale_tables(finals: list[dict], runs: Path) -> None:
     """Stage 4: a tie if both candidates are within both margins at both budgets; a lead only past the margin in every seed."""
-    _matched_summary(finals)
-    ks = sorted({reading.run_key(f)[1] for f in finals})
-    seeds = [seed for seed in controller.SEEDS if any(f["seed"] == seed for f in finals)]
+    swept = [f for f in finals if f["arm"].startswith("J-tanh")]
+    gated = [f for f in finals if "eval_matched" in f]
+    _matched_summary(gated)
+    ks = sorted({reading.run_key(f)[1] for f in gated})
+    seeds = [seed for seed in controller.SEEDS if any(f["seed"] == seed for f in gated)]
     for k_group, label in (([k for k in ks if k <= 64], "4a"), ([k for k in ks if k > 64], "4b")):
-        group_seeds = [s for s in seeds if all(any(reading.run_key(f)[1:] == (k, s) for f in finals) for k in k_group)] if k_group else []
+        group_seeds = [s for s in seeds if all(any(reading.run_key(f)[1:] == (k, s) for f in gated) for k in k_group)] if k_group else []
         if group_seeds:
-            _versus(finals, f"Stage {label}: against BatchTopK", [("gthr-v2", "BatchTopK"), ("warm-10+bw-0.03", "BatchTopK")], k_group, group_seeds)
+            _versus(gated, f"Stage {label}: against BatchTopK, count-matched", [("gthr-v2", "BatchTopK"), ("warm-10+bw-0.03", "BatchTopK")], k_group, group_seeds)
+    ours = sorted((f for f in gated if f["arm"] == "gthr-v2"), key=lambda f: (reading.run_key(f)[1], controller.SEEDS.index(f["seed"])))
+    if ours:
+        print("\nThe global threshold's count: at the last value and as shipped\n\n| k | Seed | L0 at the last value | L0 as shipped | "
+              "BatchTopK's L0 as shipped, same seed |\n|---|---|---|---|---|")
+        reference = {reading.run_key(f)[1:]: f["eval"]["l0"] for f in gated if f["arm"] == "BatchTopK"}
+        for f in ours:
+            k = reading.run_key(f)[1]
+            theirs = reference.get((k, f["seed"]))
+            print(f"| {k} | {f['seed']} | {controller.last_value_l0(f):.2f} ({controller.last_value_l0(f) / k - 1:+.1%}) | "
+                  f"{f['eval']['l0']:.2f} ({f['eval']['l0'] / k - 1:+.1%}) | {'n/a' if theirs is None else f'{theirs:.2f}'} |")
+    if swept:
+        print("\nThe tanh-penalty JumpReLU, as trained\n\n| Coefficient | Seed | L0 | Explained variance | Loss increase | Never fire |\n|---|---|---|---|---|---|")
+        for f in sorted(swept, key=lambda f: (float(f["arm"].split("-x")[1]), f["seed"])):
+            e = f["eval"]
+            print(f"| {f['arm'].split('-x')[1]} | {f['seed']} | {e['l0']:.1f} | {e['explained_variance']:.4f} | {e['ce_delta']:.4f} | {percent(e['dead_frac'])} |")
+        print("\nRead at each budget by interpolation between coefficients (linear in log L0), against BatchTopK count-matched, same seed\n")
+        print("| k | Seed | Coefficients either side (their L0) | Explained variance | minus BatchTopK's | Loss increase | minus BatchTopK's |\n|---|---|---|---|---|---|---|")
+        for k in (128, 256):
+            for seed in controller.SEEDS:
+                mine = sorted((f["eval"]["l0"], f) for f in swept if f["seed"] == seed)
+                theirs = next((f["eval_matched"] for f in gated if f["arm"] == "BatchTopK" and reading.run_key(f)[1:] == (k, seed)), None)
+                if not mine or theirs is None:
+                    continue
+                ev = reading.interpolate_at_target([(l0, f["eval"]["explained_variance"]) for l0, f in mine], k)
+                loss = reading.interpolate_at_target([(l0, f["eval"]["ce_delta"]) for l0, f in mine], k)
+                if ev is None:
+                    print(f"| {k} | {seed} | not bracketed: L0 from {mine[0][0]:.0f} to {mine[-1][0]:.0f} | | | | |")
+                    continue
+                below, above = [x for x in mine if x[0] < k][-1], [x for x in mine if x[0] > k][0]
+                sides = f"{above[1]['arm'].split('-x')[1]} ({above[0]:.0f}), {below[1]['arm'].split('-x')[1]} ({below[0]:.0f})"
+                print(f"| {k} | {seed} | {sides} | {ev:.4f} | {ev - theirs['explained_variance']:+.4f} | {loss:.4f} | {loss - theirs['ce_delta']:+.4f} |")
+    read = []
+    for f in sorted(gated, key=lambda f: f["run"]):
+        path = runs / f["run"] / "read-gate.json"
+        if path.exists():
+            read.append((f, json.loads(path.read_text())["by_batch_contexts"]["8"]))
+    if read:
+        print("\nThe cut's noise and the gate's elasticity on held-out batches of 8 contexts (mean over the runs read)\n\n"
+              "| Arm | k | Runs | Coefficient of variation of the batch's cut | Elasticity at the cut | Elasticity at the run's own gate |\n|---|---|---|---|---|---|")
+        groups: dict = {}
+        for f, row in read:
+            groups.setdefault((f["arm"], reading.run_key(f)[1]), []).append(row)
+        for (arm, k), rows in sorted(groups.items()):
+            mean = lambda key: statistics.fmean(row[key] for row in rows)  # noqa: E731
+            print(f"| {arm} | {k} | {len(rows)} | {mean('cut_cv'):.1%} | {mean('elasticity_at_cut'):.2f} | {mean('elasticity_at_gate'):.2f} |")
     _readouts(finals, runs)
 
 

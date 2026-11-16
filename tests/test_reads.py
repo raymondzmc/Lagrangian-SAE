@@ -155,3 +155,59 @@ def test_a_run_that_did_not_log_every_step_cannot_be_scored_at_an_average_of_its
             model=tiny_model())
     with pytest.raises(ValueError, match="every step"):
         rescore_averaged(tmp_path / "runs" / "unit-A", tiny_model(), share=0.25)
+
+
+# --------------------------------------------------------------------------- dead latents (plan of 2026-11-16)
+
+
+def test_firing_statistics_count_each_latents_fires_and_sum_its_activations_over_the_tokens_read():
+    from lsae.evaluation.reads import firing_statistics
+
+    model, tokens = tiny_model(), tiny_tokens(8)
+    site = SiteSection(input="blocks.0.hook_resid_pre", target="blocks.0.hook_resid_pre")
+    m = make(d_in=D_MODEL, d_out=D_MODEL, calibration=None)
+    from lsae.data.activations import read_site
+    x, _ = read_site(model, site, torch.from_numpy(tokens.astype(np.int64)))
+    x = x[:, 1:].reshape(-1, D_MODEL)
+    m.fit_scales([type(batch())(x_in=x, x_tgt=x)])
+    stats = firing_statistics(model, m, tokens, site, batch_contexts=4, drop_first_position=True, device="cpu")
+    _, acts = m.reconstruct(x)
+    assert stats["tokens"] == 8 * (N_CTX - 1)
+    assert torch.equal(stats["fires"], (acts != 0).sum(0).double())
+    assert torch.allclose(stats["activation"], acts.sum(0).double(), rtol=1e-5)
+
+
+def test_a_finished_run_is_read_for_its_dead_latents_its_validation_score_and_its_thresholds(tmp_path):
+    import json
+
+    from lsae.evaluation.reads import read_dead
+    from lsae.run import execute
+    from test_training import make_cfg
+
+    cfg = make_cfg(tmp_path)
+    execute(cfg, model=tiny_model())
+    run_dir = tmp_path / "runs" / "unit-A"
+    out = read_dead(run_dir, tiny_model(), tiny_tokens(88)[72:88], rows_named="test rows", silent_tokens=100)
+    assert json.loads((run_dir / "read-dead.json").read_text()) == out
+    final = json.loads((run_dir / "final.json").read_text())
+    assert out["aux"] == {"dead_tokens": cfg.trainable.aux.dead_tokens, "coefficient": cfg.trainable.aux.coefficient}
+    assert out["val"]["contexts"] == 8 and out["val"]["explained_variance"] < 1 and out["val"]["l0"] > 0
+    assert out["eval_never_fired"] == final["eval"]["dead_frac"] and out["gate_scale"] == 1.0
+    held = out["held_out"]
+    assert held["rows"] == "test rows" and held["tokens"] == 16 * (N_CTX - 1) and 0 <= held["never_fired"] <= 1
+    assert sum(row["latents"] for row in held["by_rate_decade"]) + round(held["never_fired"] * 64) == 64
+    assert set(out["training"]) == {"silent_tokens", "silent", "own_window", "silent_own_window"} and out["training"]["silent_tokens"] == 100
+    assert -1 <= out["thresholds"]["rank_correlation_with_firing_rate"] <= 1   # a JumpReLU run has a threshold per latent
+    assert all("median_threshold" in row for row in out["thresholds"]["by_rate_decade"])
+
+
+def test_a_batchtopk_run_has_no_per_latent_thresholds_to_read(tmp_path):
+    from lsae.evaluation.reads import read_dead
+    from lsae.run import execute
+    from test_training import make_cfg
+
+    cfg = make_cfg(tmp_path, trainable__activation={"kind": "batchtopk", "k": 4, "threshold_momentum": 0.9, "threshold_start_step": 0},
+                   trainable__calibration=None, objective__terms=[])
+    execute(cfg, model=tiny_model())
+    out = read_dead(tmp_path / "runs" / "unit-A", tiny_model(), tiny_tokens(88)[72:88])
+    assert "thresholds" not in out

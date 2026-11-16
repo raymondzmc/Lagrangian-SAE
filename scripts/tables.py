@@ -20,7 +20,7 @@ import json
 import statistics
 from pathlib import Path
 
-from lsae.experiments import controller, crosslayer, finetune, reading, screen, t3, t4, t4_derive, t5
+from lsae.experiments import controller, crosslayer, dead, finetune, reading, screen, t3, t4, t4_derive, t5
 from lsae.experiments.reading import (LOSS_MARGIN_SHARE, compare, decisive, family_value, run_key, summarise,
                                       t1_outcome)
 
@@ -630,12 +630,114 @@ def controller_reads(finals: list[dict], runs: Path) -> None:
                       f"{statistics.fmean(e['explained_variance'] for e in last):.4f} | {statistics.fmean(e['explained_variance'] for e in mean):.4f} |")
 
 
-TABLES = {"controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
+DEAD_ARMS = ("BatchTopK", "gthr-v2", "warm-10+bw-0.03")
+DEAD_STEPS = (3750, 5000, 7500, 10000, 15000, 20000, 25000, 30000, 37499)
+
+
+def _dead_read(runs: Path, name: str) -> dict | None:
+    path = runs / name / "read-dead.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def dead_logs(finals: list[dict], runs: Path) -> None:
+    """Step 1 of the plan of 2026-11-16, as far as stage 4's logs and results go (its checkpoints were not kept)."""
+    gated = [f for f in finals if "eval_matched" in f and run_key(f)[0] in DEAD_ARMS and run_key(f)[1] in dead.KS]
+    traces = {f["run"]: _trace(runs, f["run"]) for f in gated}
+    print("Dead latents three ways (mean over seeds; the held-out count needs a checkpoint)\n\n"
+          "| Arm | k | Seeds | Never fire on the 1M evaluation tokens | Never fire on 10M held-out tokens | Silent for 10M tokens at the end of training | "
+          "Most silent at any logged step |\n|---|---|---|---|---|---|---|")
+    groups: dict = {}
+    for f in gated:
+        groups.setdefault(run_key(f)[:2], []).append(f)
+    for (arm, k), members in sorted(groups.items(), key=lambda item: (item[0][1], DEAD_ARMS.index(item[0][0]))):
+        reads = [r for r in (_dead_read(runs, f["run"]) for f in members) if r is not None]
+        held = percent(statistics.fmean(r["held_out"]["never_fired"] for r in reads)) + f" ({len(reads)} read)" if reads else "not read"
+        print(f"| {arm} | {k} | {len(members)} | {percent(statistics.fmean(f['eval_matched']['dead_frac'] for f in members))} | {held} | "
+              f"{percent(statistics.fmean(traces[f['run']][-1]['dead_frac'] for f in members))} | "
+              f"{percent(statistics.fmean(max(row['dead_frac'] for row in traces[f['run']]) for f in members))} |")
+    print("\nShare of latents silent for 10M tokens, over training (the hand-over from BatchTopK's selection is at step 3,750)\n\n"
+          f"| k | Arm | Seed | {' | '.join(f'{step:,}' for step in DEAD_STEPS)} |\n|---|---|---|{'---|' * len(DEAD_STEPS)}")
+    for f in sorted(gated, key=lambda f: (run_key(f)[1], DEAD_ARMS.index(run_key(f)[0]), controller.SEEDS.index(f["seed"]))):
+        by_step = {row["step"]: row for row in traces[f["run"]]}
+        near = lambda step: by_step[min(by_step, key=lambda s: abs(s - step))]  # noqa: E731
+        print(f"| {run_key(f)[1]} | {run_key(f)[0]} | {f['seed']} | {' | '.join(percent(near(step)['dead_frac']) for step in DEAD_STEPS)} |")
+    print("\nThe auxiliary loss's unweighted error (the dead latents' reconstruction of the residual, as a share of the residual's variance; "
+          "1 is no better than nothing), over the logged steps on which a latent was dead\n\n| Arm | k | Runs | Lowest | Mean | Highest |\n|---|---|---|---|---|---|")
+    for (arm, k), members in sorted(groups.items(), key=lambda item: (item[0][1], DEAD_ARMS.index(item[0][0]))):
+        errors = [row["aux_loss"] * 32 for f in members for row in traces[f["run"]] if row["dead_frac"] > 0]
+        print(f"| {arm} | {k} | {len(members)} | {min(errors):.4f} | {statistics.fmean(errors):.4f} | {max(errors):.4f} |")
+
+
+def dead_tables(finals: list[dict], runs: Path) -> None:
+    """The plan of 2026-11-16: the pilots, the tuned setting, both arms at both settings, the outcome at k = 256."""
+    finals = [f for f in finals if "eval_matched" in f and run_key(f)[1] in dead.KS]
+    reads = {f["run"]: r for f in finals if (r := _dead_read(runs, f["run"])) is not None}
+    pilots = sorted((f for f in finals if f["run"].startswith("dl-BatchTopK+") and f["seed"] == dead.PILOT_SEED), key=lambda f: (run_key(f)[1], f["run"]))
+    print("The pilots: BatchTopK on seed 0 (the first row at each budget is stage 4's run under T1's setting)\n\n"
+          "| k | Window | Coefficient | Validation explained variance | Test explained variance | Loss increase | Never fire on the 1M evaluation tokens | "
+          "Never fire on 10M held-out tokens | Silent for 10M tokens at the end |\n|---|---|---|---|---|---|---|---|---|")
+    for k in dead.KS:
+        reference = [f for f in finals if run_key(f) == ("BatchTopK", k, dead.PILOT_SEED)]
+        for f in reference + [p for p in pilots if run_key(p)[1] == k]:
+            r, e = reads.get(f["run"]), f["eval_matched"]
+            setting = dead.T1_SETTING if f in reference else (r["aux"]["dead_tokens"], r["aux"]["coefficient"]) if r else None
+            cells = ["n/a", "n/a"] if setting is None else [f"{setting[0] / 1e6:g}M", f"1/{round(1 / setting[1])}"]
+            print(f"| {k} | {cells[0]} | {cells[1]} | {'not read' if r is None else format(r['val']['explained_variance'], '.4f')} | {e['explained_variance']:.4f} | "
+                  f"{e['ce_delta']:.4f} | {percent(e['dead_frac'])} | {'not read' if r is None else percent(r['held_out']['never_fired'])} | "
+                  f"{'not read' if r is None else percent(r['training']['silent'])} |")
+    try:
+        tuned = dead.chosen([r for r in reads.values() if r["aux"] is not None])
+    except ValueError as error:
+        print(f"\nNo tuned setting yet: {error}.")
+        return
+    print("\nTuned setting: " + "; ".join(f"k = {k}: window {tuned[k][0] / 1e6:g}M tokens, coefficient 1/{round(1 / tuned[k][1])}" for k in dead.KS))
+    print("\nBoth arms at both settings, count-matched (mean over the seeds present)\n\n| k | Arm | Setting | Seeds | Explained variance | Loss increase | "
+          "Never fire on the 1M evaluation tokens | Never fire on 10M held-out tokens | Silent for 10M tokens at the end |\n|---|---|---|---|---|---|---|---|---|")
+    for k in dead.KS:
+        for arm in dead.ARMS:
+            for setting, label in ((dead.T1_SETTING, "T1's"), (tuned[k], "tuned")):
+                members = [f for f in finals if run_key(f)[:2] == (dead.arm_name(arm, setting), k)]
+                if not members:
+                    continue
+                m, rs = [f["eval_matched"] for f in members], [reads[f["run"]] for f in members if f["run"] in reads]
+                held = f"{percent(statistics.fmean(r['held_out']['never_fired'] for r in rs))} ({len(rs)} read)" if rs else "not read"
+                silent = f"{percent(statistics.fmean(r['training']['silent'] for r in rs))} ({len(rs)} read)" if rs else "not read"
+                print(f"| {k} | {arm} | {label} | {len(members)} | {_pm([e['explained_variance'] for e in m])} | {_pm([e['ce_delta'] for e in m])} | "
+                      f"{percent(statistics.fmean(e['dead_frac'] for e in m))} | {held} | {silent} |")
+    pairs = [(dead.arm_name(dead.ARMS[1], setting), dead.arm_name(dead.ARMS[0], setting)) for k in dead.KS for setting in (dead.T1_SETTING, tuned[k])]
+    for k in dead.KS:
+        _versus(finals, f"The warm start against BatchTopK at k = {k}, count-matched, setting against the same setting",
+                [(dead.arm_name(dead.ARMS[1], s), dead.arm_name(dead.ARMS[0], s)) for s in (dead.T1_SETTING, tuned[k])], [k], dead.SEEDS)
+    del pairs
+    warm = sorted((f for f in finals if run_key(f)[0].startswith(dead.ARMS[1]) and f["run"] in reads and "thresholds" in reads[f["run"]]), key=lambda f: f["run"])
+    if warm:
+        print("\nRead 3: the warm start's thresholds against firing rates on the held-out tokens\n\n| Run | Rank correlation of threshold with firing rate | "
+              "of threshold over mean activation with firing rate | Median threshold by decade of firing rate, rarest first |\n|---|---|---|---|")
+        for f in warm:
+            t = reads[f["run"]]["thresholds"]
+            decades = ", ".join(f"1e{row['log10_rate'][0]}: {row['median_threshold']:.3f}" for row in t["by_rate_decade"])
+            print(f"| {f['run']} | {t['rank_correlation_with_firing_rate']:+.2f} | {t['rank_correlation_of_threshold_over_mean_activation_with_firing_rate']:+.2f} | {decades} |")
+    print("\nThe rule, read at each budget (the outcome is the one at k = 256)\n")
+    for k in dead.KS:
+        cell = dead.read_budget(finals, tuned, k)
+        if cell is None:
+            print(f"- k = {k}: not every run is in.")
+            continue
+        correlations = [reads[f["run"]]["thresholds"]["rank_correlation_with_firing_rate"] for f in warm if run_key(f)[1] == k]
+        mechanism = all(c > dead.MECHANISM_CORRELATION for c in correlations) if correlations else None
+        lead = cell["lead"]
+        print(f"- k = {k}: best settings {cell['best']}; dead rate {percent(cell['dead'][dead.ARMS[0]])} for BatchTopK and {percent(cell['dead'][dead.ARMS[1]])} for the warm start "
+              f"({'within' if cell['dead_matched'] else 'more than'} 2 points); the warm start {lead['standing']} (explained variance {lead['d_ev']:+.4f}, "
+              f"by seed {', '.join(f'{d:+.4f}' for d in lead['d_ev_by_seed'])}; loss increase {lead['d_loss_share']:+.1%}); a pilot halved BatchTopK's dead rate: {cell['halved']}; "
+              f"read 3 shows the mechanism: {mechanism}. Outcome: {dead.outcome(finals, tuned, mechanism, k)}.")
+
+
+TABLES = {"dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
           "crosslayer": crosslayer_tables, "controller": controller_tables, "sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
-TEST_OF = {"sweep-reads": "screen-gpu", "controller-reads": "controller"}  # a table that reads another test's runs
+TEST_OF = {"sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
 
 
 def main() -> None:
@@ -644,7 +746,8 @@ def main() -> None:
     parser.add_argument("--runs", type=Path, default=Path("runs"))
     args = parser.parse_args()
     finals = [json.loads(p.read_text()) for p in sorted(args.runs.glob("*/final.json"))]
-    finals = [f for f in finals if f.get("test") == TEST_OF.get(args.test, args.test)]
+    wanted = TEST_OF.get(args.test, args.test)
+    finals = [f for f in finals if f.get("test") in (wanted if isinstance(wanted, tuple) else (wanted,))]
     if not finals:
         print(f"no finished {args.test} runs in {args.runs}")
         return

@@ -399,6 +399,10 @@ class Dictionary(nn.Module):
             # can put the auxiliary loss under a multiplier (its coefficient here is then zero).
             dead_share = (self.tokens_since_fired >= self.cfg.aux.dead_tokens).to(z.dtype).mean()
             counts["dead"] = Count(ste=error.reshape(1), hard=dead_share.reshape(1))
+            if self.diagnose:
+                with torch.no_grad():  # the dead latents with a positive pre-activation somewhere in the batch
+                    dead = self.tokens_since_fired >= self.cfg.aux.dead_tokens
+                    metrics["aux_reached"] = float((z[:, dead] > 0).any(0).float().mean()) if bool(dead.any()) else 0.0
         preact = getattr(self.cfg.activation, "preact_coefficient", None)
         if preact is not None and not self._warming():
             aux_loss = aux_loss + preact * torch.relu(self.threshold - z).sum(-1).mean()

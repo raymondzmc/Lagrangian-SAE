@@ -902,3 +902,21 @@ def test_the_average_survives_a_save_and_a_load():
     again = make(activation=AVERAGED, calibration=None, seed=3)
     again.load_state_dict(m.state_dict())
     assert again.shipped_threshold().item() == m.shipped_threshold().item() != m.global_threshold.item()
+
+
+def test_on_a_logged_step_the_share_of_dead_latents_the_auxiliary_loss_reaches_is_reported():
+    # a dead latent gets a gradient from the auxiliary loss only where its pre-activation is positive
+    m = make(aux={"k": 3, "coefficient": 0.5, "dead_tokens": 1000})
+    b = batch()
+    m.fit_scales([b])
+    m.calibrate([b])
+    with torch.no_grad():
+        m.threshold[:16] = 1e6
+        m.tokens_since_fired[:16] = 5000
+        m.b_enc[:4] = -1e6   # four of the sixteen dead latents are negative on every token
+    assert "aux_reached" not in m.training_step(b).metrics
+    m.diagnose = True
+    assert m.training_step(b).metrics["aux_reached"] == pytest.approx(12 / 16)
+    with torch.no_grad():
+        m.tokens_since_fired[:] = 0
+    assert m.training_step(b).metrics["aux_reached"] == 0.0   # nothing dead

@@ -265,3 +265,32 @@ def test_the_cross_layer_threshold_ships_the_mean_of_its_log_over_the_last_steps
     assert torch.equal(m.reconstruct(batches[0].x_in)[1] != 0, s > m.shipped_threshold())
     m.use_last_value = True
     assert torch.equal(m.reconstruct(batches[0].x_in)[1] != 0, s > m.score_threshold)
+
+
+def test_calibration_reads_its_batches_one_at_a_time_and_in_pieces_without_changing_the_gates():
+    from lsae.evaluation.clt import calibrate_gates
+
+    model, clt, rows, batches = on_model({**BATCHTOPK, "k": 8}, n_latents=32)
+    whole = calibrate_gates(clt, batches)
+
+    taken = []
+
+    def one_at_a_time():
+        for b in batches:
+            taken.append(len(taken))
+            yield b
+
+    pieces = calibrate_gates(clt, one_at_a_time(), chunk_tokens=7)     # an iterator, never held as a list; 7 tokens a piece
+    assert taken == list(range(len(batches)))
+    assert torch.equal(pieces["quantile"], whole["quantile"]) and pieces["global"] == whole["global"] and pieces["tokens"] == whole["tokens"]
+
+
+def test_the_smoke_config_is_a_full_size_cross_layer_batchtopk_run_of_a_hundred_steps():
+    from lsae.config import RunConfig
+    from lsae.experiments import crosslayer
+
+    c = crosslayer.smoke_config()
+    cfg = RunConfig.model_validate(c)
+    real = crosslayer.config("CL-BatchTopK", 10, 42)
+    assert cfg.n_steps == 100 and cfg.trainable.n_latents == real["trainable"]["n_latents"] and cfg.data.batch_contexts == real["data"]["batch_contexts"]
+    assert cfg.trainable.activation.threshold_from_step < 100 and cfg.run.name == "s5smoke-CL-BatchTopK-k10-s42" and cfg.run.test == "crosslayer-smoke"

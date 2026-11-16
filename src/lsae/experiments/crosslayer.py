@@ -63,6 +63,17 @@ def config(arm: str, k: int, seed: int) -> dict:
     return c
 
 
+def smoke_config() -> dict:
+    """Cross-layer BatchTopK at full size for a hundred steps: enough to run the scoring of its gates on a real GPU
+    before a four-hour run depends on it. Its numbers are not results."""
+    c = config("CL-BatchTopK", KS[0], SEEDS[0])
+    c["run"].update({"name": f"s5smoke-CL-BatchTopK-k{KS[0]}-s{SEEDS[0]}", "test": "crosslayer-smoke"})
+    c["optim"].update({"train_contexts": 100 * c["data"]["batch_contexts"], "warmup_steps": 10})
+    c["trainable"]["activation"].update({"warmup_steps": 25, "threshold_from_step": 50})
+    c["eval"]["contexts"] = 8
+    return c
+
+
 def configs() -> list[dict]:
     return [config(arm, k, seed) for arm in ARMS for k in KS for seed in SEEDS]
 

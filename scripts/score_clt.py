@@ -37,9 +37,8 @@ def main() -> None:
             print(f"{run_dir.name}: not a cross-layer BatchTopK run; left out", flush=True)
             continue
         held_out = store.rows(cfg.data.val)[:CALIBRATION_CONTEXTS]
-        calibration = list(MultiSiteSource(model, held_out, cfg.eval.batch_contexts, cfg.data.drop_first_position, cfg.run.device))
-        gates = calibrate_gates(transcoder, calibration)
-        del calibration
+        # read one batch at a time: the source is never turned into a list (200 contexts of every layer are about 15 GB)
+        gates = calibrate_gates(transcoder, MultiSiteSource(model, held_out, cfg.eval.batch_contexts, cfg.data.drop_first_position, cfg.run.device))
         rows = store.rows(getattr(cfg.data, cfg.eval.split))[:cfg.eval.contexts]
         out = {"run": cfg.run.name, "calibrated_on": {"split": "val", "contexts": CALIBRATION_CONTEXTS, "tokens": gates["tokens"]},
                "global_threshold": gates["global"], "scores": {}}
@@ -50,6 +49,7 @@ def main() -> None:
             line = out["scores"][name]
             print(f"{run_dir.name} {name}: L0 {line['l0']:.1f} FVU {line['fvu']:.4f} loss increase {line['ce_delta']:.4f}", flush=True)
         (run_dir / "scores.json").write_text(json.dumps(out, indent=2) + "\n")
+        print(f"{run_dir.name}: scored", flush=True)
 
 
 if __name__ == "__main__":

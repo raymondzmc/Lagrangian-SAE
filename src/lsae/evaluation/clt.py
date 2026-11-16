@@ -112,33 +112,39 @@ def _from_the_top(histogram: torch.Tensor, wanted: torch.Tensor) -> torch.Tensor
 
 
 @torch.no_grad()
-def calibrate_gates(transcoder, batches: list) -> dict:
+def calibrate_gates(transcoder, batches, chunk_tokens: int = 512) -> dict:
     """Two gates for a cross-layer BatchTopK transcoder that need no batch at inference, set on ``batches``:
 
     - "quantile": a threshold per latent on its activation, at which it fires on these batches as often as the
       trained selection over each batch made it fire;
     - "global": one threshold on the score, at which the total count on these batches is the budget.
 
-    Both are read off histograms with log-spaced bins."""
+    Both are read off histograms with log-spaced bins. ``batches`` may be any iterable and is read one batch at a
+    time; a batch's histograms are filled ``chunk_tokens`` tokens at a time. (Held as a list on the GPU, the 200
+    contexts this is used with are about 15 GB of activations, and the first version of this function, which did
+    that, ran out of memory on every stage 5 machine on 2026-11-16.)"""
     n_layers, n = transcoder.n_layers, transcoder.n
     device = transcoder.W_enc.device
     kept = torch.zeros(n_layers * n, dtype=torch.float64, device=device)
     per_latent = torch.zeros(n_layers * n * LATENT_BINS, dtype=torch.float64, device=device)
     scores = torch.zeros(SCORE_BINS, dtype=torch.float64, device=device)
     offsets = (torch.arange(n_layers * n, device=device) * LATENT_BINS)[None]
+    norms = transcoder.decoder_norms().flatten()[None]
     n_tokens = 0
     before = transcoder.inference_gate
     transcoder.inference_gate = "batch"
     try:
         for batch in batches:
-            rectified = torch.relu(transcoder._pre(batch.x_in)).flatten(1)     # [tokens, layers * latents]
-            _, acts = transcoder.reconstruct(batch.x_in)
+            _, acts = transcoder.reconstruct(batch.x_in)                       # the trained selection, over the whole batch
             kept += (acts != 0).flatten(1).sum(0)
-            positive = rectified > 0
-            per_latent += torch.bincount((_bin(rectified, LATENT_BINS) + offsets)[positive], minlength=per_latent.numel())
-            score = (rectified * transcoder.decoder_norms().flatten()[None])[positive]
-            scores += torch.bincount(_bin(score, SCORE_BINS), minlength=SCORE_BINS)
-            n_tokens += rectified.shape[0]
+            del acts
+            for start in range(0, batch.x_in.shape[0], chunk_tokens):
+                rectified = torch.relu(transcoder._pre(batch.x_in[start:start + chunk_tokens])).flatten(1)  # [tokens, layers * latents]
+                positive = rectified > 0
+                per_latent += torch.bincount((_bin(rectified, LATENT_BINS) + offsets)[positive], minlength=per_latent.numel())
+                scores += torch.bincount(_bin((rectified * norms)[positive], SCORE_BINS), minlength=SCORE_BINS)
+                del rectified, positive
+            n_tokens += batch.x_in.shape[0]
     finally:
         transcoder.inference_gate = before
     quantile = _from_the_top(per_latent.view(n_layers * n, LATENT_BINS), kept).view(n_layers, n).float()

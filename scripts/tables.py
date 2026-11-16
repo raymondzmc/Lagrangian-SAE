@@ -406,20 +406,41 @@ def _versus(finals: list[dict], title: str, pairs: list[tuple[str, str]], ks, se
 
 
 def _readouts(finals: list[dict], runs: Path) -> None:
-    rows = []
+    """Decoder scores and sparse probing, as means over the seeds of each arm and budget, then by seed against BatchTopK."""
+    groups: dict = {}
     for f in sorted(finals, key=lambda f: f["run"]):
         path = runs / f["run"] / "readouts.json"
         if path.exists():
-            rows.append((f, json.loads(path.read_text())))
-    if not rows:
+            arm, k, seed = reading.run_key(f)
+            groups.setdefault((arm, k), {})[seed] = json.loads(path.read_text())
+    if not groups:
         return
-    print("\nReadouts (decoder scores of arXiv 2508.16560, lower is better; sparse probing accuracy, mean over tasks)\n")
-    print("| Run | Pairwise cosine | Projection score, n = latents / 8 | n = latents / 2 | Probe on 1 latent | 2 | 5 | Probe on the site |\n|---|---|---|---|---|---|---|---|")
-    for f, r in rows:
-        projection = list(r["decoder_projection_score"].values())
-        probe = r.get("probing", {}).get("mean", {})
-        cells = " | ".join(f"{probe[key]:.3f}" if key in probe else "n/a" for key in ("top1", "top2", "top5", "site"))
-        print(f"| {f['run']} | {r['decoder_pairwise_cosine']:.5f} | {projection[0]:.4f} | {projection[1]:.4f} | {cells} |")
+    print("\nReadouts, mean over seeds (decoder scores of arXiv 2508.16560, lower is better; sparse probing accuracy, mean over tasks)\n")
+    print("| Arm | k | Seeds | Pairwise cosine | Projection score, n = latents / 8 | n = latents / 2 | Probe on 1 latent | 2 | 5 | Probe on the site |\n"
+          "|---|---|---|---|---|---|---|---|---|---|")
+    for (arm, k), by_seed in sorted(groups.items(), key=lambda item: (item[0][1], item[0][0])):
+        rows = list(by_seed.values())
+        mean = lambda pick: statistics.fmean(pick(r) for r in rows)  # noqa: E731
+        projection = [mean(lambda r, i=i: list(r["decoder_projection_score"].values())[i]) for i in (0, 1)]
+        probe = " | ".join(f"{mean(lambda r, key=key: r['probing']['mean'][key]):.3f}" if all("probing" in r for r in rows) else "n/a"
+                           for key in ("top1", "top2", "top5", "site"))
+        print(f"| {arm} | {k} | {len(rows)} | {mean(lambda r: r['decoder_pairwise_cosine']):.5f} | {projection[0]:.4f} | {projection[1]:.4f} | {probe} |")
+    reference = next((arm for arm, _ in groups if arm.startswith("BatchTopK")), None)
+    others = sorted({arm for arm, _ in groups if arm != reference and not arm.startswith("J-tanh")})
+    if reference is None or not others:
+        return
+    print(f"\nProbe accuracy minus {reference}'s, seed by seed (a difference is worth reporting only where every seed agrees in sign)\n")
+    print("| Arm | k | On 1 latent | On 5 latents | Pairwise cosine |\n|---|---|---|---|---|")
+    for arm in others:
+        for k in sorted({key[1] for key in groups if key[0] == arm}):
+            mine, theirs = groups[arm, k], groups.get((reference, k), {})
+            seeds = [seed for seed in controller.SEEDS if seed in mine and seed in theirs]
+            if not seeds:
+                continue
+            cells = [", ".join(f"{pick(mine[s]) - pick(theirs[s]):+.3f}" for s in seeds)
+                     for pick in (lambda r: r["probing"]["mean"]["top1"], lambda r: r["probing"]["mean"]["top5"])]
+            cosine = ", ".join(f"{mine[s]['decoder_pairwise_cosine'] - theirs[s]['decoder_pairwise_cosine']:+.5f}" for s in seeds)
+            print(f"| {arm} | {k} | {cells[0]} | {cells[1]} | {cosine} |")
 
 
 def high_l0_tables(finals: list[dict], runs: Path) -> None:

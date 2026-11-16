@@ -9,14 +9,14 @@ One line per test. Outcomes go in `reports/`.
 | T3 neuron-basis pilot | done | A clear gain (rule 3) on GPT-2 small and on Qwen2.5-0.5B: learned thresholds lower KL against uniform top-k by 74% to 86% and by 41% to 61%. A fixed coefficient matches the multiplier at equal sparsity. `reports/2026-11-12-t3.md` |
 | T4 reproduce a published miss | done | Mixed: the JumpReLU baseline ends 3% to 27% over its target depending on coefficient and budget, the multiplier within 0.8%; cross-layer TopK is on target at equal or lower error. `reports/2026-11-12-t4.md` |
 | T5 toy faithfulness | done | Negative: a floor on second-layer L0 recovers the two-step circuit in 2 of 10 seeds. `reports/2026-11-12-t5.md` |
-| Threshold controller, free gate under KL, cross-layer gate (plan of 2026-11-14) | stages 1 to 3 done; 4a, 4b, 5a running | Stage 2 passes at the threshold that ships (mean over the last 5% of steps): the global threshold matches BatchTopK at 8, 32 and 128 contexts. Stage 3a: the same at k = 128; the warm start is 0.0014 ahead in every seed. Stage 3b fails, as stage 1's price read predicted: free per-latent thresholds are 1% to 9% under BatchTopK after a KL fine-tune, not the 5% in every seed the rule asks; 4c and 5b are not run. `reports/2026-11-15-controller-stages-1-2.md`, `reports/2026-11-15-pythia-stage-3.md` |
+| Threshold controller, free gate under KL, cross-layer gate (plan of 2026-11-14) | done | One threshold held by dual ascent ties BatchTopK at every batch size, budget and scale tried (Pythia-70M, GPT-2 small, cross-layer transcoder) and ships within 0.9% of k. Per-latent thresholds after a BatchTopK start are ahead by 0.0005 to 0.0048, past a margin once. The free gate under a KL fine-tune fails its rule (3b), so 4c and 5b were not run. Cross-layer: the "one gate" claim is not made, since one threshold calibrated after training also deploys BatchTopK without loss; the paper's per-latent estimate is what misses. `reports/2026-11-16-threshold-plan-results.md` |
 | Small-scale screen (not in the plan) | done | Three ways to keep the Lagrangian formulation match BatchTopK on a Pythia-70M testbed (three seeds, 38M tokens); none beats it by the margin. Best: BatchTopK warm start, then thresholds under the multiplier, kernel 0.03 (+0.001 to +0.0016 explained variance). `reports/2026-11-13-screen.md` |
 
 Week-1 decision: `reports/2026-11-12-week1-decision.md`. The outcomes select the
 neuron-basis branch; the report recommends one test at 2B to 4B scale before choosing a
-venue. The lead author decides. Spent on vast.ai: $188.51 of $467.41 ($184.77 in week 1, $1.83 on the
-screen and its two addenda, $1.91 on stages 1 and 2 of the plan of 2026-11-14); credit $278.90; no machine is
-running (checked 2026-11-15 18:09 UTC).
+venue. The lead author decides. Spent on vast.ai: $256.49 of $467.41 ($184.77 in week 1, $1.83 on the
+screen and its two addenda, $69.89 on the plan of 2026-11-14); credit $210.92; no machine is
+running (checked 2026-11-16 07:56 UTC).
 
 ## Changes to the plan
 
@@ -194,4 +194,10 @@ posted before it is launched). What was decided without the lead author, each be
   stage 2's rule is read at that threshold against BatchTopK as it ships (`controller.rule_shipped`); the 8- and
   32-context runs are scored again from their checkpoints and logs, and the six 128-context runs, whose checkpoints
   were not kept, are trained again keeping the average themselves (`configs/controller-averaged/`).
-
+- Stages 3 to 5, 2026-11-15 and 16. The hybrid-gate pilots first failed on a fault in the code that loads a base
+  checkpoint (fixed, rerun). Stage 5's scoring of BatchTopK under its inference gates ran out of memory on all six
+  machines and the machines were destroyed before that was noticed; the six cross-layer BatchTopK runs were trained
+  again after the scoring had passed a full-size check (about $12; the first runs are in `runs/_superseded/s5-first`
+  and their training-time scores are reproduced to four decimals). Four rented machines were dropped and replaced.
+  Every arm's fine-tune pilot chose the largest learning rate of the plan's set; the set was not extended. 4c and
+  5b were not run, as the plan says when 3b fails.

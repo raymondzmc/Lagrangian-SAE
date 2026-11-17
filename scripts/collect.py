@@ -28,6 +28,7 @@ import fleet as cli  # noqa: E402  the fleet script: its ledger, ssh and the rep
 from lsae.ops import collect, fleet  # noqa: E402
 
 PYTHON = str(cli.ROOT / ".venv/bin/python")
+SAVE_MINUTES = 40
 FLEET = [PYTHON, str(cli.ROOT / "scripts/fleet.py")]
 
 
@@ -46,6 +47,7 @@ def main() -> None:
     args = parser.parse_args()
     dry = os.environ.get("LSAE_DRY") == "1"
     alerted: set[int] = set()
+    saved: set[int] = set()
     while True:
         machines = [m for m in cli.ledger().live() if m["label"] == args.label]
         if not machines:
@@ -60,7 +62,12 @@ def main() -> None:
                 continue
             state = fleet.job_state(report.stdout)
             if collect.decide(state["finished"], state["failed"], state["stage"], []) == "wait":
-                print(f"{stamp()} {m['id']}: {state['stage']} {len(state['done'])}/{len(m['configs'])} done", flush=True)
+                left = cli.minutes_left(m)
+                print(f"{stamp()} {m['id']}: {state['stage']} {len(state['done'])}/{len(m['configs'])} done, {left:.0f} min to its deadline", flush=True)
+                if left < SAVE_MINUTES and m["id"] not in saved:  # bring back what is finished before the deadline takes it
+                    print(f"{stamp()} ALERT {m['id']}: {left:.0f} min to its deadline with its queue unfinished; fetching what is done", flush=True)
+                    collect.act(FLEET + ["fetch", str(m["id"]), "--checkpoints"], dry, 1800)
+                    saved.add(m["id"])
                 continue
             if not state["finished"]:  # set-up failed: no run started, nothing to fetch
                 print(f"{stamp()} ALERT {m['id']}: set-up failed at {state['failed']}; destroyed, its runs need another machine", flush=True)

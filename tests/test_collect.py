@@ -48,3 +48,10 @@ def test_a_machine_whose_set_up_failed_is_destroyed_without_waiting_for_runs_tha
     assert collect.decide(finished=True, failed=[], stage="runs", lacking=["a: no checkpoint.pt"]) == "keep"
     assert collect.decide(finished=False, failed=[], stage="runs", lacking=[]) == "wait"
     assert collect.decide(finished=False, failed=["a"], stage="runs", lacking=[]) == "wait"   # a run failed, the queue goes on
+
+
+def test_a_machine_that_ran_one_command_is_held_until_every_expected_file_is_here(tmp_path):
+    (tmp_path / "out.json").write_text("{}")
+    assert collect.missing(tmp_path / "runs", [], expect=["out.json"], root=tmp_path) == []
+    assert collect.missing(tmp_path / "runs", [], expect=["out.json", "other.json"], root=tmp_path) == ["other.json: not here"]
+    assert collect.missing(tmp_path / "runs", [], failed=["script"], expect=["out.json"], root=tmp_path) == ["script: failed on the machine"]

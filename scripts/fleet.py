@@ -231,6 +231,39 @@ def cmd_contact(args) -> None:
 # ----------------------------------------------------------------------------- launch
 
 
+def cmd_launch_script(args) -> None:
+    """Ship HEAD to the one ready machine with the label, send ``--send`` paths, and run ``--command`` there in place of
+    a queue; the collector destroys it only once every ``--expect`` path is on the laptop."""
+    book = ledger()
+    ready = [m for m in book.live() if m["state"] == "ready" and m["label"] == args.label]
+    if len(ready) != 1:
+        print(f"need exactly one ready machine labelled {args.label}; found {len(ready)}")
+        return
+    m = ready[0]
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    shipped = subprocess.run(["bash", "scripts/remote/ship.sh", str(m["port"]), m["host"]], capture_output=True,
+                             text=True, cwd=ROOT, env={**os.environ, "LSAE_SSH_OPTIONS": f"-F {ssh_config(m)}"})
+    if shipped.returncode != 0:
+        print(f"{m['id']}: ship failed: {shipped.stderr.strip()[:200]}")
+        return
+    command = ROOT / "fleet" / f"command-{args.label}.sh"
+    command.write_text(args.command + "\n")
+    files = [str(command.relative_to(ROOT))] + list(args.send)
+    sent = subprocess.run(f"COPYFILE_DISABLE=1 tar --no-xattrs -czf - {' '.join(repr(f) for f in files)} | ssh -F {ssh_config(m)} "
+                          f"-p {m['port']} root@{m['host']} \"tar -C {WORKDIR} -xzf - --no-same-owner\"",
+                          shell=True, capture_output=True, text=True, cwd=ROOT, timeout=1800)
+    if sent.returncode != 0:
+        print(f"{m['id']}: files not sent: {sent.stderr.strip()[:200]}")
+        return
+    started = ssh(m, f"cd {WORKDIR} || exit 1; mkdir -p logs; nohup bash scripts/remote/script.sh {command.relative_to(ROOT)} "
+                     f"> logs/preflight.log 2>&1 < /dev/null &")
+    if started.returncode != 0:
+        print(f"{m['id']}: launch failed: {started.stderr.strip()[:200]}")
+        return
+    book.update(m["id"], state="working", commit=commit, configs=[], expect=list(args.expect), launched=time.time())
+    print(f"{m['id']}: {commit[:7]} shipped, running {args.command[:80]}; expects {len(args.expect)} files")
+
+
 def cmd_launch(args) -> None:
     book = ledger()
     plan = json.loads(Path(args.plan).read_text())
@@ -444,6 +477,12 @@ def main() -> None:
                    help="screen: the lean job for the small-scale screen (scripts/remote/screen.sh)")
     p.add_argument("--parallel", type=int, default=4, help="with --job screen: runs at a time on the machine")
     p.set_defaults(run=cmd_launch)
+    p = sub.add_parser("launch-script")
+    p.add_argument("--label", required=True)
+    p.add_argument("--command", required=True, help="a shell command run from the repository root on the machine")
+    p.add_argument("--send", nargs="*", default=[], help="paths sent to the machine before it starts")
+    p.add_argument("--expect", nargs="+", required=True, help="paths that must be on the laptop before it is destroyed")
+    p.set_defaults(run=cmd_launch_script)
     sub.add_parser("status").set_defaults(run=cmd_status)
     p = sub.add_parser("fetch")
     p.add_argument("ids", nargs="*", type=int)

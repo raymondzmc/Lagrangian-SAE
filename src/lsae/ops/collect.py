@@ -5,10 +5,13 @@ from pathlib import Path
 
 
 def missing(runs_dir: str | Path, configs: list[str], failed: list[str] | tuple[str, ...] = (), read_output: str | None = None,
-            allow_failed: bool = False) -> list[str]:
+            allow_failed: bool = False, expect: list[str] | tuple[str, ...] = (), root: str | Path = ".") -> list[str]:
     """One line per thing a machine's runs still lack here: the result, the checkpoint, and the read's output
-    when a read was asked for. A run that failed on the machine blocks, unless failures are allowed."""
-    problems = []
+    when a read was asked for; and each ``expect`` path (relative to ``root``) of a machine that ran one command.
+    A run that failed on the machine blocks, unless failures are allowed."""
+    problems = [f"{path}: not here" for path in expect if not (Path(root) / path).exists()]
+    if "script" in failed:
+        problems.append("script: failed on the machine")
     for name in configs:
         run = Path(runs_dir) / name
         if name in failed:

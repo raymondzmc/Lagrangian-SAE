@@ -71,7 +71,8 @@ def main() -> None:
                 command = f"cd {cli.WORKDIR} && source scripts/remote/threads.sh && {args.read} > logs/read.log 2>&1; echo read exit $?; tail -2 logs/read.log"
                 collect.act(FLEET + ["run", str(m["id"]), command, "--timeout", str(args.read_timeout)], dry, args.read_timeout + 60)
             collect.act(FLEET + ["fetch", str(m["id"]), "--checkpoints"], dry, 1800)
-            lacking = collect.missing(cli.ROOT / "runs", m["configs"], state["failed"], args.read_output, args.allow_failed)
+            lacking = collect.missing(cli.ROOT / "runs", m["configs"], state["failed"], args.read_output, args.allow_failed,
+                                      m.get("expect", []), cli.ROOT)
             if collect.decide(True, state["failed"], state["stage"], lacking) == "keep" and not dry:
                 alerted.add(m["id"])
                 print(f"{stamp()} ALERT {m['id']} is kept until its deadline: {'; '.join(lacking)}", flush=True)

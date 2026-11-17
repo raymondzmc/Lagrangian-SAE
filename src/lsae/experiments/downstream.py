@@ -1,0 +1,179 @@
+"""Gate 4's pilot of the plan of 2026-11-17: neuron masks scored on IOI with MIB's data and faithfulness metric.
+
+What MIB does (read in its code on 17 Nov, ``reports/data/2026-11-baseline-sources.md``): the counterfactual for IOI
+is ``s2_io_flip_counterfactual``; the metric m is the logit of " " + indirect object minus that of " " + subject at
+the last token of the clean prompt, with a BOS token prepended; examples whose names tokenise to more than one token
+are left out; faithfulness is a ratio of means, ``(mean m(C) - mean m(empty)) / (mean m(N) - mean m(empty))``.
+
+What is ours, and not comparable to MIB's leaderboard: the circuit is a set of MLP neurons kept per token (MIB's
+neuron is an output dimension of a node); "empty" has every MLP neuron at its counterfactual value and attention
+untouched; size is the share of MLP neurons kept on the scored positions of the test prompts.
+
+Arms (the lead author's rule of 17 Nov): B, thresholds trained on IOI's train split against the KL of the last
+position to the full model, dropped neurons at their counterfactual value, carries the pass rule; A, the learned
+task-agnostic masks of gate 1, is reported beside it; uniform top-k and the attribution reference under the same
+replacement are references. MIB's train, validation and test splits stay apart: training on train, the common
+scale solved on validation, every reported number on test, scored once.
+"""
+
+import math
+import statistics
+from dataclasses import dataclass
+
+import numpy as np
+import torch
+
+from lsae.data.fused import forward
+
+COUNTERFACTUAL = "s2_io_flip_counterfactual"
+
+
+@dataclass
+class Pairs:
+    """Clean and counterfactual prompts of one token length, and the two answer tokens of each."""
+
+    clean: torch.Tensor          # [examples, positions]
+    counterfactual: torch.Tensor
+    right: torch.Tensor          # [examples]
+    wrong: torch.Tensor
+
+
+def ioi_pairs(model, rows: list[dict], device: str) -> tuple[list[Pairs], dict]:
+    """MIB's IOI examples as token pairs grouped by length; those MIB would leave out, or whose two prompts differ
+    in length, are dropped and counted."""
+    groups: dict[int, list] = {}
+    dropped = {"multi_token_name": 0, "length_differs": 0}
+    for row in rows:
+        names = [row["metadata"]["indirect_object"], row["metadata"]["subject"], row["metadata"]["random_c"]]
+        ids = [model.to_tokens(" " + name, prepend_bos=False)[0] for name in names]
+        if any(len(i) != 1 for i in ids):
+            dropped["multi_token_name"] += 1
+            continue
+        clean = model.to_tokens(row["prompt"], prepend_bos=True)[0]
+        other = model.to_tokens(row[COUNTERFACTUAL]["prompt"], prepend_bos=True)[0]
+        if len(clean) != len(other):
+            dropped["length_differs"] += 1
+            continue
+        groups.setdefault(len(clean), []).append((clean, other, int(ids[0]), int(ids[1])))
+    out = [Pairs(torch.stack([g[0] for g in group]).to(device), torch.stack([g[1] for g in group]).to(device),
+                 torch.tensor([g[2] for g in group], device=device), torch.tensor([g[3] for g in group], device=device))
+           for _, group in sorted(groups.items())]
+    return out, {"kept": sum(len(p.right) for p in out), **dropped}
+
+
+def chunks(pairs: list[Pairs], size: int):
+    for p in pairs:
+        for start in range(0, len(p.right), size):
+            yield Pairs(p.clean[start:start + size], p.counterfactual[start:start + size], p.right[start:start + size],
+                        p.wrong[start:start + size])
+
+
+def logit_difference(logits: torch.Tensor, p: Pairs) -> torch.Tensor:
+    last = logits[:, -1]
+    return last.gather(-1, p.right[:, None])[:, 0] - last.gather(-1, p.wrong[:, None])[:, 0]
+
+
+@torch.no_grad()
+def score(model, mask, pairs: list[Pairs], batch: int = 64, first: int = 1) -> dict:
+    """Faithfulness of ``mask`` (dropped neurons at their counterfactual value) and the share of neurons it keeps."""
+    full, empty, circuit, kept, n_tokens, n = 0.0, 0.0, 0.0, 0.0, 0, 0
+    layers = model.cfg.n_layers
+    for p in chunks(pairs, batch):
+        full += logit_difference(forward(model, p.clean).logits, p).sum().item()
+        patched = {}
+        for layer in range(layers):
+            patched[layer] = forward(model, p.counterfactual, capture={(layer, "mlp_post")}, logits=False).captured[layer, "mlp_post"]
+        empty += logit_difference(forward(model, p.clean, mlp_post=lambda layer, acts: patched[layer]).logits, p).sum().item()
+        logits, counts = mask.masked_logits(p.clean, counterfactual=p.counterfactual)
+        circuit += logit_difference(logits, p).sum().item()
+        kept += counts[:, first:].sum().item()
+        n_tokens += p.clean.shape[0] * (p.clean.shape[1] - first)
+        n += len(p.right)
+    full, empty, circuit = full / n, empty / n, circuit / n
+    return {"examples": n, "m_full": full, "m_empty": empty, "m_circuit": circuit,
+            "faithfulness": (circuit - empty) / (full - empty), "active": kept / n_tokens,
+            "share": kept / n_tokens / (layers * model.cfg.d_mlp)}
+
+
+@torch.no_grad()
+def last_position_kl(model, mask, pairs: list[Pairs], batch: int = 64) -> float:
+    """Mean KL of the masked model's next-token distribution at the last position from the full model's."""
+    total, n = 0.0, 0
+    for p in chunks(pairs, batch):
+        clean = forward(model, p.clean).logits[:, -1].log_softmax(-1)
+        masked = mask.masked_logits(p.clean, counterfactual=p.counterfactual)[0][:, -1].log_softmax(-1)
+        total += (clean.exp() * (clean - masked)).sum(-1).sum().item()
+        n += len(p.right)
+    return total / n
+
+
+@torch.no_grad()
+def solve_share(model, mask, pairs: list[Pairs], target: float, batch: int = 64, tolerance: float = 0.002) -> float:
+    """The common scale on a threshold mask at which it keeps ``target`` neurons per token on ``pairs``."""
+    if mask.cfg.mask.kind != "threshold":
+        return 1.0
+
+    def active(scale: float) -> float:
+        mask.gate_scale = scale
+        kept, tokens = 0.0, 0
+        for p in chunks(pairs, batch):
+            counts = mask.masked_logits(p.clean, counterfactual=p.counterfactual)[1]
+            kept += counts[:, 1:].sum().item()
+            tokens += p.clean.shape[0] * (p.clean.shape[1] - 1)
+        return kept / tokens
+
+    low, high = 1.0, 1.0
+    while active(low) <= target and low > 1e-6:
+        low /= 2
+    while active(high) > target and high < 1e6:
+        high *= 2
+    scale = high
+    for _ in range(40):
+        scale = math.sqrt(low * high)
+        count = active(scale)
+        if abs(count - target) <= tolerance * target:
+            break
+        low, high = (scale, high) if count > target else (low, scale)
+    mask.gate_scale = 1.0
+    return scale
+
+
+def train_task_mask(model, mask, objective, pairs: list[Pairs], steps: int, batch: int, lr: float, seed: int) -> list[dict]:
+    """Thresholds trained on task pairs against the KL of the last position, dropped neurons at their counterfactual
+    value, under ``objective`` (a multiplier on the count of kept neurons). Adam, linear warm-up over 10% of steps,
+    then a half cosine to a tenth, as T3. Returns a log line every 50 steps."""
+    from lsae.training.loop import lr_factor
+
+    generator = np.random.default_rng(seed)
+    batches = list(chunks(pairs, batch))
+    optimizer = torch.optim.Adam(mask.parameters(), lr=lr)
+    log = []
+    for step in range(steps):
+        for group in optimizer.param_groups:
+            group["lr"] = lr * lr_factor(step, steps, max(1, steps // 10), 0.1)
+        p = batches[int(generator.integers(len(batches)))]
+        out = mask.training_step(p.clean, counterfactual=p.counterfactual, positions=slice(-1, None))
+        loss = out.task_loss + objective.loss(out.counts).to(out.task_loss.device)
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
+        mask.after_optimizer_step()
+        objective.update(out.counts)
+        if step % 50 == 0 or step == steps - 1:
+            log.append({"step": step, "kl_last": out.metrics["kl"], "active": out.metrics["active"], **objective.log()})
+    return log
+
+
+def monotone(curve: list[tuple[float, float]], slack: float = 0.0) -> bool:
+    """Whether faithfulness never falls as the share kept rises (``slack``: a fall this small is allowed)."""
+    points = sorted(curve)
+    return all(b[1] >= a[1] - slack for a, b in zip(points, points[1:]))
+
+
+def pilot_answer(curve_b: list[tuple[float, float]], full_point: float, lead_trained: list[float],
+                 lead_random: list[float]) -> dict:
+    """The pilot's rule: yes if arm B's curve is monotone and its full-budget point is within 1% of the full model,
+    and the re-initialised control's lead is under half the trained model's (else the mask is building its gain)."""
+    shape = monotone(curve_b) and abs(full_point - 1.0) <= 0.01
+    control = statistics.fmean(lead_random) < 0.5 * statistics.fmean(lead_trained)
+    return {"curve_ok": shape, "control_ok": control, "answer": "yes" if shape and control else "no"}

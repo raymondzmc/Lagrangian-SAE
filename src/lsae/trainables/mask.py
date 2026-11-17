@@ -16,6 +16,11 @@ deciding what is kept:
 - ``topk_pooled``: the K largest of ``|a_i - b_i| / s_i`` over all layers, per token, ranked
   on the unmodified model's activations. Nothing to train.
 
+Per-layer top-k can also keep k neurons at random (``score: random``, a reference) or the k smallest magnitudes
+(``inverse``). Pooled top-k can rank by ``|a_i - b_i| * |dCE/da_i|`` on the unmodified model (``attribution``, an
+upper reference: CE is the context's summed next-token loss over the scored positions; the last position, which
+has no loss after it, falls back to ``|a_i - b_i| / s_i``).
+
 Either top-k can instead rank by ``|a_i - b_i| * ||w_i||``, with ``w_i`` the neuron's output
 weights: the size of what dropping the neuron removes from the residual stream. That is a
 quantity in the same units in every layer.
@@ -143,11 +148,35 @@ class NeuronMask(nn.Module):
 
     # ------------------------------------------------------------------- the mask
 
+    def _attribution(self, tokens: torch.Tensor) -> torch.Tensor:
+        """``|a - b| * |dCE/da|`` on the unmodified model, [contexts, positions, layers, neurons]; the last position
+        gets ``|a - b| / s`` instead."""
+        leaves = {}
+
+        def keep_leaf(layer: int, acts: torch.Tensor) -> torch.Tensor:
+            leaves[layer] = acts.detach().requires_grad_(True)
+            return leaves[layer]
+
+        with torch.enable_grad():
+            logits = forward(self.model, tokens, mlp_post=keep_leaf).logits
+            loss = torch.nn.functional.cross_entropy(logits[:, :-1].flatten(0, 1), tokens[:, 1:].flatten(), reduction="none")
+            loss.view(tokens.shape[0], -1)[:, self.first:].sum().backward()
+        acts = torch.stack([leaves[layer].detach() for layer in range(self.n_layers)], dim=2)
+        grads = torch.stack([leaves[layer].grad for layer in range(self.n_layers)], dim=2)
+        magnitude = (acts - self.baseline).abs()
+        score = magnitude * grads.abs()
+        score[:, -1] = magnitude[:, -1] / self.scale
+        return score
+
     def _pooled(self, tokens: torch.Tensor) -> torch.Tensor:
+        if self.cfg.mask.score == "attribution":
+            score = self._attribution(tokens).flatten(2)
+        else:
+            with torch.no_grad():
+                magnitude = (self._clean_activations(tokens) - self.baseline).abs()
+                weighted = magnitude * self.out_norm if self.cfg.mask.score == "contribution" else magnitude / self.scale
+                score = weighted.flatten(2)
         with torch.no_grad():
-            magnitude = (self._clean_activations(tokens) - self.baseline).abs()
-            weighted = magnitude * self.out_norm if self.cfg.mask.score == "contribution" else magnitude / self.scale
-            score = weighted.flatten(2)
             chosen = score.topk(self.cfg.mask.k, dim=-1).indices
             return torch.zeros_like(score, dtype=torch.bool).scatter_(-1, chosen, True).view(
                 *score.shape[:2], self.n_layers, self.n_neurons)
@@ -173,9 +202,15 @@ class NeuronMask(nn.Module):
             estimate = torch.sign(deviation) * self._scale(layer) * jumprelu(magnitude, theta, bandwidth)
             return out.detach() + estimate - estimate.detach(), step(magnitude, theta, bandwidth).sum(-1), keep
         if kind == "topk_layer":
+            how = self.cfg.mask.score
             score = deviation.detach().abs()
-            if self.cfg.mask.score == "contribution":
+            if how == "contribution":
                 score = score * self.out_norm[layer]
+            elif how == "inverse":
+                score = -score
+            elif how == "random":  # the same draw for the same seed, layer and batch
+                generator = torch.Generator().manual_seed(self.cfg.mask.seed * 1_000_003 + layer * 7919 + self._batch_key)
+                score = torch.rand(score.shape, generator=generator).to(score.device)
             chosen = score.topk(self.cfg.mask.k[layer], dim=-1).indices
             keep = torch.zeros_like(acts, dtype=torch.bool).scatter_(-1, chosen, True)
         else:
@@ -185,6 +220,7 @@ class NeuronMask(nn.Module):
     def _run(self, tokens: torch.Tensor, training: bool):
         """Masked forward pass: logits, per-layer counts ([contexts, positions] each) and keep masks."""
         self._require_prepared()
+        self._batch_key = int(tokens.long().sum()) % 1_000_000_007 if getattr(self.cfg.mask, "score", None) == "random" else 0
         pooled = self._pooled(tokens) if self.cfg.mask.kind == "topk_pooled" else None
         counts, kept = [], []
 

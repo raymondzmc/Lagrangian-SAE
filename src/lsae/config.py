@@ -403,14 +403,17 @@ class TopKLayerMask(Strict):
     k: list[int]  # neurons kept per token, one entry per layer
     # ranked by magnitude, or by magnitude times the norm of the neuron's output weights (added
     # after T3's first runs; absent, and so "magnitude", in every run before)
-    score: Literal["magnitude", "contribution"] = "magnitude"
+    # "random" and "inverse" (k at random, the k smallest) added for the plan of 2026-11-17, as references
+    score: Literal["magnitude", "contribution", "random", "inverse"] = "magnitude"
+    seed: int = 0  # for "random"
 
 
 class TopKPooledMask(Strict):
     kind: Literal["topk_pooled"]
     k: int  # neurons kept per token over all layers
     # ranked on magnitude divided by each neuron's scale, or on magnitude times the norm of its output weights
-    score: Literal["scaled", "contribution"] = "scaled"
+    # "attribution" (plan of 2026-11-17): magnitude times the size of the clean model's next-token loss gradient
+    score: Literal["scaled", "contribution", "attribution"] = "scaled"
 
 
 class NeuronMaskSection(Strict):

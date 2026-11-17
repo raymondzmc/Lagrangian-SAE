@@ -367,3 +367,54 @@ def test_a_threshold_at_zero_is_averaged_as_zero():
 def test_without_averaging_nothing_is_kept_beside_the_thresholds():
     model = unsettled(tiny_model())
     assert int(thresholds(model).threshold_count) == 0
+
+
+# ------------------------------------------------------------------ random, inverse and attribution (plan of 2026-11-17, task 3)
+
+
+def test_random_selection_keeps_exactly_k_differs_between_tokens_and_repeats_for_one_seed_and_batch():
+    model = unsettled(tiny_model())
+    m = make(model, kind="topk_layer", k=[3, 5], score="random", seed=7)
+    m.prepare([tokens()])
+    kept = m.kept(tokens())
+    assert (kept[:, :, 0].sum(-1) == 3).all() and (kept[:, :, 1].sum(-1) == 5).all()
+    assert not torch.equal(kept[0, 1, 0], kept[0, 2, 0])
+    assert torch.equal(kept, m.kept(tokens()))
+    other = make(model, kind="topk_layer", k=[3, 5], score="random", seed=8)
+    other.prepare([tokens()])
+    assert not torch.equal(kept, other.kept(tokens()))
+
+
+def test_inverse_selection_keeps_the_smallest_magnitudes():
+    model = unsettled(tiny_model())
+    m = make(model, kind="topk_layer", k=[3, 5], score="inverse")
+    m.prepare([tokens()])
+    kept = m.kept(tokens())
+    acts = fused_forward(model, tokens(), capture={(0, "mlp_post")}).captured[0, "mlp_post"]
+    bottom = acts.abs().topk(3, dim=-1, largest=False).indices
+    assert (kept[:, :, 0].sum(-1) == 3).all() and kept[:, :, 0].gather(-1, bottom).all()
+
+
+def test_attribution_keeps_the_k_largest_activation_times_loss_gradient_and_falls_back_at_the_last_position():
+    model = unsettled(tiny_model())
+    m = make(model, kind="topk_pooled", k=10, score="attribution")
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    batch = tokens(seed=3)
+    kept = m.kept(batch)
+    assert (kept.sum((-1, -2)) == 10).all()
+    # the score, computed here with autograd on the unmodified model
+    leaves = {}
+
+    def keep_leaf(layer, acts):
+        leaves[layer] = acts.detach().requires_grad_(True)
+        return leaves[layer]
+
+    logits = fused_forward(model, batch, mlp_post=keep_leaf).logits
+    loss = torch.nn.functional.cross_entropy(logits[:, :-1].flatten(0, 1), batch[:, 1:].flatten(), reduction="none")
+    loss.view(batch.shape[0], -1)[:, 1:].sum().backward()
+    acts = torch.stack([leaves[l].detach() for l in range(N_LAYERS)], dim=2)
+    grads = torch.stack([leaves[l].grad for l in range(N_LAYERS)], dim=2)
+    score = ((acts - m.baseline).abs() * grads.abs()).flatten(2)
+    score[:, -1] = ((acts - m.baseline).abs() / m.scale).flatten(2)[:, -1]
+    expected = torch.zeros_like(score, dtype=torch.bool).scatter(-1, score.topk(10).indices, True)
+    assert torch.equal(kept.flatten(2), expected)

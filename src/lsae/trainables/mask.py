@@ -8,7 +8,7 @@ constant from the layer's output. A neuron's magnitude is ``|a_i - b_i|``. Three
 deciding what is kept:
 
 - ``threshold``: kept when ``|a_i - b_i| / s_i > theta_i``, with one learned threshold per
-  neuron. ``s_i`` is the neuron's mean magnitude, so thresholds and the kernel width are in
+  neuron (or, with ``per: layer``, one per layer and ``s`` the layer's mean of the neurons' scales). ``s_i`` is the neuron's mean magnitude, so thresholds and the kernel width are in
   each neuron's own units. Thresholds get gradients through the same straight-through
   estimators as JumpReLU and start at per-neuron percentiles, so that every neuron is kept
   on the same share of tokens.
@@ -44,8 +44,16 @@ class NeuronMask(nn.Module):
         self.first = first_position
         self.n_layers, self.n_neurons = model.cfg.n_layers, model.cfg.d_mlp
         kind = cfg.mask.kind
+        self.per_layer = kind == "threshold" and cfg.mask.per == "layer"
         if kind == "threshold":
-            self.threshold = nn.Parameter(torch.zeros(self.n_layers, self.n_neurons))
+            self.threshold = nn.Parameter(torch.zeros(self.n_layers, 1 if self.per_layer else self.n_neurons))
+        averaging = kind == "threshold" and cfg.mask.average_from_step is not None
+        if averaging:  # saved, so that a finished run can be scored at its average again
+            self.register_buffer("threshold_sum", torch.zeros_like(self.threshold, dtype=torch.float64))
+            self.register_buffer("threshold_count", torch.tensor(0, dtype=torch.long))
+        else:          # not saved: a run before the plan of 2026-11-17 has no such entries
+            self.threshold_count = torch.tensor(0, dtype=torch.long)
+        self.use_averaged = False  # score with the averaged thresholds instead of the last ones
         if kind == "topk_layer" and len(cfg.mask.k) != self.n_layers:
             raise ValueError(f"topk_layer needs one k per layer: {len(cfg.mask.k)} given for {self.n_layers} layers")
         out_norm = torch.stack([model.blocks[layer].mlp.W_out.detach().norm(dim=-1) for layer in range(self.n_layers)])
@@ -98,6 +106,8 @@ class NeuronMask(nn.Module):
 
         share = self.cfg.mask.initial_active / (self.n_layers * self.n_neurons)
         kept_tokens = max(1, round(share * n_tokens))  # tokens on which each neuron starts kept
+        if self.per_layer:  # (token, neuron) pairs kept in each layer
+            kept_tokens = max(1, round(self.cfg.mask.initial_active / self.n_layers * n_tokens))
         for layer in range(self.n_layers):
 
             def earlier_masked(index: int, acts: torch.Tensor) -> torch.Tensor:
@@ -107,13 +117,25 @@ class NeuronMask(nn.Module):
             for tokens in batches:
                 acts = forward(self.model, tokens, capture={(layer, "mlp_post")}, mlp_post=earlier_masked,
                                      logits=False).captured[layer, "mlp_post"]
-                magnitude = (acts[:, self.first:] - self.baseline[layer]).abs().flatten(0, 1) / self.scale[layer]
+                magnitude = (acts[:, self.first:] - self.baseline[layer]).abs().flatten(0, 1) / self._scale(layer)
+                if self.per_layer:
+                    magnitude = magnitude.reshape(-1, 1)
                 candidates = magnitude if top is None else torch.cat([top, magnitude], dim=0)
                 top = candidates.topk(min(kept_tokens + 1, candidates.shape[0]), dim=0).values
             # halfway between the last magnitude kept and the first one dropped: exactly kept_tokens lie
             # above it, and none sits on it where rounding could tip it either way
             self.threshold[layer] = (top[-1] + top[-2]) / 2 if top.shape[0] > 1 else top[-1]
         self.prepared.fill_(True)
+
+    def _scale(self, layer: int) -> torch.Tensor:
+        """What a layer's magnitudes are measured in: each neuron's scale, or with per-layer thresholds their mean."""
+        return self.scale[layer].mean(-1, keepdim=True) if self.per_layer else self.scale[layer]
+
+    def averaged_threshold(self) -> torch.Tensor:
+        """The mean of each threshold over the steps it was kept for."""
+        if int(self.threshold_count) == 0:
+            raise RuntimeError("no averaged threshold: the run kept none")
+        return (self.threshold_sum / int(self.threshold_count)).to(self.threshold.dtype)
 
     def _require_prepared(self) -> None:
         if not bool(self.prepared):
@@ -136,15 +158,19 @@ class NeuronMask(nn.Module):
         off = self.baseline[layer]
         deviation = acts - off
         if kind == "threshold":
-            magnitude = deviation.abs() / self.scale[layer]
-            theta = self.threshold[layer] if self.gate_scale == 1.0 else self.threshold[layer] * self.gate_scale
+            magnitude = deviation.abs() / self._scale(layer)
+            theta = self.threshold[layer]
+            if self.use_averaged and not training:
+                theta = self.averaged_threshold()[layer]
+            if self.gate_scale != 1.0:
+                theta = theta * self.gate_scale
             keep = magnitude.detach() > theta
             out = off + deviation * keep
             if not training:
                 return out, keep.sum(-1).to(acts.dtype), keep
             # the value is exactly the inference one; the gradients are the estimators'
             bandwidth = self.cfg.mask.bandwidth
-            estimate = torch.sign(deviation) * self.scale[layer] * jumprelu(magnitude, theta, bandwidth)
+            estimate = torch.sign(deviation) * self._scale(layer) * jumprelu(magnitude, theta, bandwidth)
             return out.detach() + estimate - estimate.detach(), step(magnitude, theta, bandwidth).sum(-1), keep
         if kind == "topk_layer":
             score = deviation.detach().abs()
@@ -212,6 +238,10 @@ class NeuronMask(nn.Module):
     def after_optimizer_step(self) -> None:
         if self.cfg.mask.kind == "threshold":
             self.threshold.clamp_(min=0.0)
+            start = self.cfg.mask.average_from_step
+            if start is not None and int(self.steps) >= start:
+                self.threshold_sum += self.threshold.double()
+                self.threshold_count += 1
         self.steps += 1
 
     def pop_window_stats(self) -> dict[str, float]:

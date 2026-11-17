@@ -121,6 +121,15 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
     matched = _evaluate_matched(cfg, model, trainable, store)
     if matched is not None:
         final["eval_matched"] = matched
+    if cfg.trainable.kind == "neuron_mask" and int(trainable.threshold_count) > 0:
+        # the thresholds' average over the last steps, scored like the last values beside it
+        trainable.use_averaged = True
+        try:
+            averaged = matched if matched is None else _evaluate_matched(cfg, model, trainable, store)
+            averaged = averaged if averaged is not None else _evaluate(cfg, model, trainable, store)
+        finally:
+            trainable.use_averaged = False
+        final["eval_averaged"] = {**averaged, "steps_averaged": int(trainable.threshold_count)}
     if getattr(trainable, "log_gate_count", None) is not None and int(trainable.log_gate_count) > 0:
         # the gate ships a mean of its threshold; the last value's count and error are recorded beside it
         trainable.use_last_value = True

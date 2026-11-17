@@ -295,3 +295,75 @@ def test_the_mask_works_on_a_gated_model_through_its_own_hooks():
 
     top = mean_off(model, kind="topk_layer", k=[3, 5], score="contribution")
     assert (top.kept(tokens())[:, :, 1].sum(-1) == 5).all()
+
+
+# ------------------------------------------------------------------ per-layer thresholds and the average (plan of 2026-11-17, task 2)
+
+
+def test_one_threshold_per_layer_starts_where_each_layer_keeps_its_share_of_the_budget():
+    model = unsettled(tiny_model())
+    m = make(model, kind="threshold", bandwidth=0.2, initial_active=16.0, per="layer")
+    calibration = [tokens(seed=0), tokens(seed=1)]
+    m.prepare(calibration)
+    assert m.threshold.shape == (N_LAYERS, 1)
+    kept = m.kept(torch.cat(calibration))[:, 1:]                       # [contexts, positions, layers, neurons]
+    per_layer = kept.sum(-1).float().mean((0, 1))
+    assert torch.allclose(per_layer, torch.full_like(per_layer, 16 / N_LAYERS), atol=1.0)
+
+
+def test_a_per_layer_threshold_learns_from_the_divergence():
+    model = unsettled(tiny_model())
+    m = make(model, kind="threshold", bandwidth=0.5, initial_active=16.0, per="layer")
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    out = m.training_step(tokens(seed=2))
+    (out.task_loss + 0.01 * out.counts["active"].ste.mean()).backward()
+    assert m.threshold.grad is not None and m.threshold.grad.shape == (N_LAYERS, 1) and bool((m.threshold.grad != 0).all())
+
+
+def test_a_per_neuron_mask_is_as_before():
+    model = unsettled(tiny_model())
+    plain = thresholds(model)
+    again = make(model, kind="threshold", bandwidth=0.2, initial_active=16.0, per="neuron")
+    again.prepare([tokens(seed=0), tokens(seed=1)])
+    assert torch.equal(plain.threshold, again.threshold)
+    assert set(plain.state_dict()) == set(again.state_dict())
+
+
+def averaging_mask(model, from_step):
+    m = make(model, kind="threshold", bandwidth=0.5, initial_active=16.0, average_from_step=from_step)
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    return m
+
+
+def test_the_averaged_threshold_is_the_mean_of_the_thresholds_after_each_step_from_the_step_named():
+    model = unsettled(tiny_model())
+    m = averaging_mask(model, from_step=2)
+    optimizer = torch.optim.Adam(m.parameters(), lr=0.05)
+    after = []
+    for step in range(5):
+        out = m.training_step(tokens(seed=step))
+        optimizer.zero_grad()
+        (out.task_loss + 0.05 * out.counts["active"].ste.mean()).backward()
+        optimizer.step()
+        m.after_optimizer_step()
+        after.append(m.threshold.detach().clone())
+    assert int(m.threshold_count) == 3                                  # steps 2, 3 and 4
+    assert torch.allclose(m.averaged_threshold(), torch.stack(after[2:]).mean(0), rtol=1e-6)
+    m.use_averaged = True
+    averaged = m.kept(tokens(seed=9))
+    m.use_averaged = False
+    assert not torch.equal(averaged, m.kept(tokens(seed=9)))            # inference uses the last value unless asked
+
+
+def test_a_threshold_at_zero_is_averaged_as_zero():
+    model = unsettled(tiny_model())
+    m = averaging_mask(model, from_step=0)
+    with torch.no_grad():
+        m.threshold.fill_(-1.0)
+    m.after_optimizer_step()                                            # clamps to zero, then accumulates
+    assert torch.equal(m.averaged_threshold(), torch.zeros_like(m.threshold))
+
+
+def test_without_averaging_nothing_is_kept_beside_the_thresholds():
+    model = unsettled(tiny_model())
+    assert int(thresholds(model).threshold_count) == 0

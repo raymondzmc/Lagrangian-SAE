@@ -210,3 +210,15 @@ def test_a_finished_mask_run_is_scored_again_at_its_budget_on_more_rows_and_keep
     assert final["eval"] == first["eval"] and final["eval_matched"] == out
     assert out["solved_on"] == {"split": "val", "contexts": 8, "active": pytest.approx(8.0, rel=2e-3), "target": 8.0}
     assert out["tokens"] == 16 * 11
+
+
+def test_a_mask_run_that_kept_an_average_is_also_scored_with_it_at_the_matched_count(tmp_path):
+    d = mask_cfg(tmp_path, train_contexts=160).to_dict()
+    d["trainable"]["mask"]["average_from_step"] = 15
+    d["eval"]["matched"] = {"target_l0": 10.0, "split": "val", "contexts": 8, "tolerance": 0.001}
+    final = execute(RunConfig.model_validate(d), model=unsettled(tiny_model()))
+    averaged = final["eval_averaged"]
+    assert averaged["steps_averaged"] == 5 and averaged["solved_on"]["active"] == pytest.approx(10.0, rel=2e-3)
+    assert averaged["kl"] != final["eval_matched"]["kl"]
+    plain = execute(mask_cfg(tmp_path, name="plain", train_contexts=160), model=unsettled(tiny_model()))
+    assert "eval_averaged" not in plain

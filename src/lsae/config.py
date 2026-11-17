@@ -393,6 +393,9 @@ class ThresholdMask(Strict):
     kind: Literal["threshold"]
     bandwidth: float  # width of the rectangle kernel, in units of each neuron's mean absolute activation
     initial_active: float  # thresholds start at per-neuron percentiles giving about this many active neurons per token
+    # added for the plan of 2026-11-17; absent, and so a threshold per neuron and no average, in every run before
+    per: Literal["neuron", "layer"] = "neuron"  # one threshold per neuron, or one per layer in units of the layer's mean magnitude
+    average_from_step: int | None = None  # keep the mean of each threshold after every step from this one
 
 
 class TopKLayerMask(Strict):

@@ -104,6 +104,10 @@ def cmd_plan(args) -> None:
         if (ROOT / "runs" / cfg.run.name / "final.json").exists():
             print(f"already finished here, left out: {cfg.run.name}")
             continue
+        if cfg.trainable.kind == "neuron_mask" and cfg.run.test in ("ng", "nq", "nq15"):
+            from lsae.experiments import neurons  # the plan of 2026-11-17's masks, timed from T3's runs
+            runs.append((str(path), neurons.run_hours(cfg)))
+            continue
         kind = args.kind or cost.kind_of(cfg.run.arm)
         runs.append((str(path), cost.run_seconds(by_kind[kind], cfg.n_steps, extra) / 3600))
     queues = fleet.split(runs, args.machines)
@@ -244,21 +248,27 @@ def cmd_launch(args) -> None:
             print(f"{m['id']}: ship failed: {shipped.stderr.strip()[:200]}")
             continue
         job = "preflight.sh"
+        files = []
         if args.job == "screen":  # small runs, several at a time; their token files go up from here (screen.sh says why)
             job = f"screen.sh {args.parallel}"
             files = sorted({yaml.safe_load((source / p).read_text())["data"]["token_file"] for p in queue})
             files += [str(Path(f).with_suffix(".json")) for f in files]
-            # a run that starts from another run's checkpoint needs it there, under starts/ (a hard link to the
-            # finished run's own checkpoint is made here); one already on the machine is left alone
-            starts = sorted({str(Path(start) / "checkpoint.pt") for p in queue
-                             if (start := yaml.safe_load((source / p).read_text())["run"].get("init_from"))})
-            have = set(ssh(m, f"cd {WORKDIR} 2> /dev/null && ls {' '.join(starts)} 2> /dev/null").stdout.split()) if starts else set()
-            for start in starts:
-                copy, original = ROOT / start, ROOT / "runs" / Path(start).parent.name / "checkpoint.pt"
-                if not copy.exists() and original.exists():
-                    copy.parent.mkdir(parents=True, exist_ok=True)
-                    os.link(original, copy)
-            files += [f"'{f}'" for f in starts if f not in have and (ROOT / f).exists()]
+        # a run that starts from another run's checkpoint needs it there, under starts/ (a hard link to the
+        # finished run's own checkpoint is made here); one already on the machine is left alone
+        starts = sorted({str(Path(start) / "checkpoint.pt") for p in queue
+                         if (start := yaml.safe_load((source / p).read_text())["run"].get("init_from"))})
+        have = set(ssh(m, f"cd {WORKDIR} 2> /dev/null && ls {' '.join(starts)} 2> /dev/null").stdout.split()) if starts else set()
+        for start in starts:
+            copy, original = ROOT / start, ROOT / "runs" / Path(start).parent.name / "checkpoint.pt"
+            if not copy.exists() and original.exists():
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                os.link(original, copy)
+        missing = [f for f in starts if not (ROOT / f).exists()]
+        if missing:
+            print(f"{m['id']}: not launched, start checkpoints missing here: {missing[:3]}")
+            continue
+        files += [f"'{f}'" for f in starts if f not in have]
+        if files:
             sent = subprocess.run(f"COPYFILE_DISABLE=1 tar --no-xattrs -czf - {' '.join(files)} | ssh -F {ssh_config(m)} "
                                   f"-p {m['port']} root@{m['host']} \"tar -C {WORKDIR} -xzf - --no-same-owner\"",
                                   shell=True, capture_output=True, text=True, cwd=ROOT, timeout=1800)

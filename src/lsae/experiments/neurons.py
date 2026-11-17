@@ -426,3 +426,53 @@ def finals_by_name(runs_dir, pattern: str = "*") -> dict[str, dict]:
     from pathlib import Path
 
     return {p.parent.name: json.loads(p.read_text()) for p in sorted(Path(runs_dir).glob(f"{pattern}/final.json"))}
+
+
+# ----------------------------------------------------------------------------------- smoke
+
+
+SMOKE_ARMS = ("M-dual", "L-pct", "topk-random", "attribution", "topk-greedy-m10", "topk-uniform+corr-lr0.001",
+              "M-layer", "M-dual-perlayer", "HC-static-lr0.1", "M-dual-zero", "topk-uniform-zero")
+
+
+def smoke_configs() -> list[dict]:
+    """Every new kind of arm on GPT-2 small for four steps of the full batch (8 contexts of 1,024 tokens), scored at a
+    matched count: run on each rented GPU before any real run, so that a new arm meets full size there first."""
+    from lsae.experiments.t1 import SMOKE_TOKEN_SHA256
+
+    out = []
+    for arm in SMOKE_ARMS:
+        lr = 0.1 if arm.startswith("HC") else 1e-3 if "corr" in arm else None
+        c = config(arm, GPT2, 1848, 42, lr=lr)
+        c["run"].update({"name": f"smoke-{arm}", "test": "smoke"})
+        c["data"].update({"token_file": "data/tokens/openwebtext-gpt2-s42-smoke.npy", "token_sha256": SMOKE_TOKEN_SHA256,
+                          "train": [0, 200], "val": [200, 216], "test": [216, 256]})
+        c["trainable"]["calibration_batches"] = 2
+        if c["optim"]["train_contexts"]:
+            c["optim"].update({"train_contexts": 32, "warmup_steps": 2})
+        mask = c["trainable"]["mask"]
+        if mask.get("average_from_step") is not None:
+            mask["average_from_step"] = 2
+        if mask["kind"] == "topk_greedy":
+            mask.update({"greedy_batches": 2, "max_iterations": 2})
+        c["eval"].update({"split": "test", "contexts": 16})
+        c["eval"]["matched"]["contexts"] = 16
+        out.append(c)
+    return out
+
+
+# ----------------------------------------------------------------------------------- cost
+
+SECONDS_A_STEP = {"gpt2": 889 / 2500, "Qwen/Qwen2.5-0.5B": 1517 / 5000, "Qwen/Qwen2.5-1.5B": 176 / 500}  # T3's and gate 0's runs
+SCORING_SECONDS = {"gpt2": 150, "Qwen/Qwen2.5-0.5B": 200, "Qwen/Qwen2.5-1.5B": 400}  # load, calibrate, score twice (a guess)
+GREEDY_SECONDS = {"gpt2": 240, "Qwen/Qwen2.5-0.5B": 480, "Qwen/Qwen2.5-1.5B": 900}  # a guess
+
+
+def run_hours(cfg) -> float:
+    """An estimate of one mask run's GPU-hours, from T3's and gate 0's measured seconds a step."""
+    model = cfg.model.name
+    seconds = SCORING_SECONDS[model] + cfg.n_steps * SECONDS_A_STEP[model]
+    if cfg.trainable.mask.kind == "topk_greedy":
+        seconds += GREEDY_SECONDS[model]
+    seconds += len(cfg.log.validate_at) * SCORING_SECONDS[model] / 3
+    return seconds / 3600

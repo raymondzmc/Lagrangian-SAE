@@ -559,8 +559,8 @@ class RunConfig(Strict):
             raise ValueError(f"eval.contexts exceeds the {self.eval.split} split")
         matched = self.eval.matched
         if matched is not None:
-            if self.trainable.kind != "dictionary":
-                raise ValueError("eval.matched re-solves a dictionary's gate; other trainables have none")
+            if self.trainable.kind not in ("dictionary", "neuron_mask"):
+                raise ValueError("eval.matched re-solves a dictionary's gate or a neuron mask's thresholds; other trainables have none")
             span = getattr(self.data, matched.split)
             if matched.contexts > span[1] - span[0]:
                 raise ValueError(f"eval.matched.contexts exceeds the {matched.split} split")

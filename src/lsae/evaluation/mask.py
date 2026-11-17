@@ -3,7 +3,11 @@
 - KL divergence from the unmodified model's next-token distribution to the masked model's;
 - next-token loss of both and the increase;
 - how often the two agree on the most likely next token;
-- the number of neurons kept per token, in total and by layer.
+- the number of neurons kept per token, in total and by layer, its spread over tokens, and the share of neurons
+  never kept on the scored tokens.
+
+``solve_mask_scale`` finds the common scale on a threshold mask's thresholds at which it keeps a given number of
+neurons per token on some rows, so that arms are compared at one count.
 
 Positions before the first scored one are masked like the rest but not scored. The loss
 needs a next token, so it leaves out each context's last position; the other measures
@@ -25,12 +29,16 @@ def evaluate_mask(model, mask, tokens: np.ndarray, batch_contexts: int, drop_fir
     ce = {"clean": 0.0, "masked": 0.0}
     per_layer = torch.zeros(n_layers, dtype=torch.float64)
     n_tokens = n_loss = 0
+    total_sq = 0.0
+    ever = torch.zeros(n_layers, mask.n_neurons, dtype=torch.bool)
 
     for index in range(tokens.shape[0] // batch_contexts):
         rows = tokens[index * batch_contexts:(index + 1) * batch_contexts]
         batch = torch.from_numpy(np.array(rows, dtype=np.int64)).to(device)
         clean = forward(model, batch).logits.log_softmax(-1)
-        logits, counts = mask.masked_logits(batch)
+        logits, counts, kept = mask.masked(batch)
+        ever |= kept[:, first:].flatten(0, 1).any(0).cpu()
+        total_sq += counts[:, first:].sum(-1).double().pow(2).sum().item()
         masked = logits.log_softmax(-1)
 
         kl += (clean.exp() * (clean - masked)).sum(-1)[:, first:].sum().item()
@@ -56,4 +64,97 @@ def evaluate_mask(model, mask, tokens: np.ndarray, batch_contexts: int, drop_fir
         "active": active,
         "active_frac": active / (n_layers * mask.n_neurons),
         "active_per_layer": active_per_layer,
+        "active_sd_over_tokens": max(0.0, total_sq / n_tokens - active**2) ** 0.5,
+        "never_active_frac": float((~ever).double().mean()),
     }
+
+
+@torch.no_grad()
+def _count(model, mask, tokens: np.ndarray, batch_contexts: int, first: int) -> float:
+    device = next(iter(mask.buffers())).device
+    total, n = 0.0, 0
+    for start in range(0, tokens.shape[0] - batch_contexts + 1, batch_contexts):
+        batch = torch.from_numpy(np.array(tokens[start:start + batch_contexts], dtype=np.int64)).to(device)
+        _, counts = mask.masked_logits(batch)
+        total += counts[:, first:].sum().item()
+        n += batch.shape[0] * (batch.shape[1] - first)
+    return total / n
+
+
+def solve_mask_scale(model, mask, tokens: np.ndarray, batch_contexts: int, first: int, target: float,
+                     tolerance: float = 0.001, max_steps: int = 60) -> dict:
+    """The common scale on a threshold mask's thresholds at which it keeps ``target`` neurons per token on
+    ``tokens``: bisection on the log of the scale, stopped inside ``tolerance`` (relative) or after ``max_steps``.
+    The mask's scale is put back as it was. A top-k mask keeps what it keeps: scale 1 and its measured count."""
+    if mask.cfg.mask.kind != "threshold":
+        return {"gate_scale": 1.0, "active": _count(model, mask, tokens, batch_contexts, first)}
+    before = mask.gate_scale
+
+    def active(scale: float) -> float:
+        mask.gate_scale = scale
+        return _count(model, mask, tokens, batch_contexts, first)
+
+    try:
+        low, high = 1.0, 1.0   # the count is above the target at ``low`` and at or under it at ``high``
+        for _ in range(40):
+            if active(low) > target:
+                break
+            low /= 2
+        for _ in range(40):
+            if active(high) <= target:
+                break
+            high *= 2
+        scale, count = high, active(high)
+        for _ in range(max_steps):
+            if abs(count - target) <= tolerance * target:
+                break
+            scale = (low * high) ** 0.5
+            count = active(scale)
+            if count > target:
+                low = scale
+            else:
+                high = scale
+        return {"gate_scale": scale, "active": count}
+    finally:
+        mask.gate_scale = before
+
+
+def mask_budget(cfg) -> float:
+    """The number of kept neurons per token a mask run is scored at: its objective's target, else what it keeps."""
+    terms = [t for t in cfg.objective.terms if t.count == "active"]
+    if terms:
+        return float(terms[0].target)
+    mask = cfg.trainable.mask
+    if mask.kind == "threshold":
+        return float(mask.initial_active)
+    return float(sum(mask.k)) if mask.kind == "topk_layer" else float(mask.k)
+
+
+def score_matched(run_dir, model, solve_contexts: int, contexts: int, split: str = "val") -> dict:
+    """A finished mask run scored at its budget: the common scale solved on the first ``solve_contexts`` rows of
+    ``split``, then the first ``contexts`` rows of the evaluation split scored. Written to its ``final.json`` as
+    ``eval_matched``; what the run recorded itself is left as it was."""
+    import json
+    from pathlib import Path
+
+    from lsae.run import load_run
+
+    run_dir = Path(run_dir)
+    cfg, store, model, mask = load_run(run_dir, model)
+    first = 1 if cfg.data.drop_first_position else 0
+    target = mask_budget(cfg)
+    solved = solve_mask_scale(model, mask, store.rows(getattr(cfg.data, split))[:solve_contexts], cfg.eval.batch_contexts,
+                              first, target)
+    mask.gate_scale = solved["gate_scale"]
+    try:
+        scored = evaluate_mask(model, mask, store.rows(getattr(cfg.data, cfg.eval.split))[:contexts], cfg.eval.batch_contexts,
+                               cfg.data.drop_first_position, cfg.run.device)
+    finally:
+        mask.gate_scale = 1.0
+    out = {**scored, "gate_scale": solved["gate_scale"],
+           "solved_on": {"split": split, "contexts": solve_contexts, "active": solved["active"], "target": target}}
+    path = run_dir / "final.json"
+    final = json.loads(path.read_text())
+    final["eval_matched"] = out
+    path.write_text(json.dumps(final, indent=2) + "\n")
+    return out

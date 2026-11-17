@@ -64,6 +64,19 @@ def _evaluate_matched(cfg: RunConfig, model, trainable, store: TokenStore | None
     matched = None if cfg.is_toy else cfg.eval.matched
     if matched is None:
         return None
+    if cfg.trainable.kind == "neuron_mask":
+        from lsae.evaluation.mask import solve_mask_scale
+
+        rows = store.rows(getattr(cfg.data, matched.split))[:matched.contexts]
+        first = 1 if cfg.data.drop_first_position else 0
+        solved = solve_mask_scale(model, trainable, rows, cfg.eval.batch_contexts, first, matched.target_l0, matched.tolerance)
+        trainable.gate_scale = solved["gate_scale"]
+        try:
+            scored = _evaluate(cfg, model, trainable, store)
+        finally:
+            trainable.gate_scale = 1.0
+        return {**scored, "gate_scale": solved["gate_scale"],
+                "solved_on": {"split": matched.split, "contexts": matched.contexts, "active": solved["active"]}}
     import numpy as np
 
     from lsae.data.activations import read_site

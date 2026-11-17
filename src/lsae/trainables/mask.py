@@ -54,6 +54,9 @@ class NeuronMask(nn.Module):
         self.register_buffer("baseline", torch.zeros(self.n_layers, self.n_neurons))
         self.register_buffer("prepared", torch.tensor(False))
         self.register_buffer("steps", torch.tensor(0, dtype=torch.long))
+        # One number multiplying every threshold, solved at evaluation so that arms are scored at one count
+        # (``evaluation.mask.solve_mask_scale``); 1 in training. Not saved: it belongs to a scoring, not the mask.
+        self.gate_scale = 1.0
 
     @property
     def model(self):
@@ -134,7 +137,7 @@ class NeuronMask(nn.Module):
         deviation = acts - off
         if kind == "threshold":
             magnitude = deviation.abs() / self.scale[layer]
-            theta = self.threshold[layer]
+            theta = self.threshold[layer] if self.gate_scale == 1.0 else self.threshold[layer] * self.gate_scale
             keep = magnitude.detach() > theta
             out = off + deviation * keep
             if not training:
@@ -173,6 +176,12 @@ class NeuronMask(nn.Module):
         """Which neurons the mask keeps, as used at inference: [contexts, positions, layers, neurons]."""
         _, _, kept = self._run(tokens, training=False)
         return torch.stack(kept, dim=2)
+
+    @torch.no_grad()
+    def masked(self, tokens: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Logits, kept counts [contexts, positions, layers] and keep masks [contexts, positions, layers, neurons]."""
+        logits, counts, kept = self._run(tokens, training=False)
+        return logits, torch.stack(counts, dim=-1), torch.stack(kept, dim=2)
 
     @torch.no_grad()
     def masked_logits(self, tokens: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:

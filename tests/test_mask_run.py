@@ -137,3 +137,76 @@ def test_a_mask_run_on_a_gated_model_records_that_it_went_through_the_models_own
     gated = execute(mask_cfg(tmp_path, name="gated", train_contexts=16), model=unsettled(tiny_gated_model()))
     assert plain["activation_reader"] == "fused" and gated["activation_reader"] == "hooks"
     assert gated["steps"] == 2 and gated["eval"]["kl"] > 0
+
+
+# ------------------------------------------------------------------ matched scoring (plan of 2026-11-17, task 1)
+
+
+def test_a_common_scale_on_the_thresholds_brings_the_count_to_a_target_above_or_below_the_trained_one():
+    from lsae.evaluation.mask import solve_mask_scale
+
+    model = unsettled(tiny_model())
+    m = thresholds(model, active=16.0)
+    rows = tiny_tokens(16, seed=5)
+    trained = evaluate_mask(model, m, rows, 8, True, "cpu")["active"]
+    for target in (1.1 * trained, 0.9 * trained):
+        solved = solve_mask_scale(model, m, rows, batch_contexts=8, first=1, target=target)
+        assert solved["active"] == pytest.approx(target, rel=2e-3)
+        assert m.gate_scale == 1.0                                          # put back after solving
+        m.gate_scale = solved["gate_scale"]
+        assert evaluate_mask(model, m, rows, 8, True, "cpu")["active"] == pytest.approx(solved["active"], rel=1e-9)
+        m.gate_scale = 1.0
+    assert "gate_scale" not in m.state_dict()
+
+
+def test_a_top_k_mask_has_no_scale_to_solve():
+    from lsae.evaluation.mask import solve_mask_scale
+
+    model = unsettled(tiny_model())
+    m = make(model, kind="topk_layer", k=[3, 5])
+    m.prepare([tokens()])
+    solved = solve_mask_scale(model, m, tiny_tokens(16, seed=5), batch_contexts=8, first=1, target=10.0)
+    assert solved == {"gate_scale": 1.0, "active": 8.0}
+
+
+def test_the_evaluation_reports_how_the_count_varies_over_tokens_and_which_neurons_never_fire():
+    model = unsettled(tiny_model())
+    m = make(model, kind="topk_layer", k=[3, 5])
+    m.prepare([tokens()])
+    result = evaluate_mask(model, m, tiny_tokens(16, seed=5), 8, True, "cpu")
+    assert result["active_sd_over_tokens"] == 0.0                         # top-k keeps the same number everywhere
+    kept = torch.cat([m.kept(torch.from_numpy(tiny_tokens(16, seed=5)[i:i + 8]).long())[:, 1:] for i in (0, 8)])
+    assert result["never_active_frac"] == pytest.approx(float((~kept.flatten(0, 1).any(0)).float().mean()))
+    thresholded = evaluate_mask(model, thresholds(model), tiny_tokens(16, seed=5), 8, True, "cpu")
+    assert thresholded["active_sd_over_tokens"] > 0
+
+
+def test_a_mask_run_asked_for_a_matched_score_solves_its_scale_on_validation_rows_and_scores_the_test_rows(tmp_path):
+    d = mask_cfg(tmp_path, train_contexts=160).to_dict()
+    d["eval"]["matched"] = {"target_l0": 10.0, "split": "val", "contexts": 8, "tolerance": 0.001}
+    final = execute(RunConfig.model_validate(d), model=unsettled(tiny_model()))
+    matched = final["eval_matched"]
+    assert matched["solved_on"]["split"] == "val" and matched["solved_on"]["contexts"] == 8
+    assert matched["solved_on"]["active"] == pytest.approx(10.0, rel=2e-3)
+    assert matched["tokens"] == final["eval"]["tokens"] and matched["gate_scale"] != 1.0
+
+
+def test_a_finished_mask_run_is_scored_again_at_its_budget_on_more_rows_and_keeps_what_it_had(tmp_path):
+    from lsae.evaluation.mask import mask_budget, score_matched
+
+    cfg = mask_cfg(tmp_path, train_contexts=160)
+    model = unsettled(tiny_model())
+    first = execute(cfg, model=model)
+    assert mask_budget(cfg) == 8.0                                           # the objective's target
+    topk = mask_cfg(tmp_path, name="k", train_contexts=0, terms=[], mask={"kind": "topk_layer", "k": [3, 5]})
+    assert mask_budget(topk) == 8.0
+    pooled = mask_cfg(tmp_path, name="p", train_contexts=0, terms=[], mask={"kind": "topk_pooled", "k": 7})
+    assert mask_budget(pooled) == 7.0
+    untrained = mask_cfg(tmp_path, name="u", train_contexts=0, terms=[], mask={"kind": "threshold", "bandwidth": 0.2, "initial_active": 12.0})
+    assert mask_budget(untrained) == 12.0
+    run_dir = tmp_path / "runs" / "unit-mask"
+    out = score_matched(run_dir, model, solve_contexts=8, contexts=16)
+    final = json.loads((run_dir / "final.json").read_text())
+    assert final["eval"] == first["eval"] and final["eval_matched"] == out
+    assert out["solved_on"] == {"split": "val", "contexts": 8, "active": pytest.approx(8.0, rel=2e-3), "target": 8.0}
+    assert out["tokens"] == 16 * 11

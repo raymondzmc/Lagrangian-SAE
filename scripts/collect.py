@@ -59,8 +59,12 @@ def main() -> None:
                 print(f"{stamp()} {m['id']}: not reached; trying again at the next look", flush=True)
                 continue
             state = fleet.job_state(report.stdout)
-            if not state["finished"] and not (state["failed"] and state["stage"] != "runs"):
+            if collect.decide(state["finished"], state["failed"], state["stage"], []) == "wait":
                 print(f"{stamp()} {m['id']}: {state['stage']} {len(state['done'])}/{len(m['configs'])} done", flush=True)
+                continue
+            if not state["finished"]:  # set-up failed: no run started, nothing to fetch
+                print(f"{stamp()} ALERT {m['id']}: set-up failed at {state['failed']}; destroyed, its runs need another machine", flush=True)
+                collect.act(FLEET + ["drop", str(m["id"]), "--bad", f"set-up failed at {state['failed']}"], dry, 300)
                 continue
             print(f"{stamp()} {m['id']}: finished, {len(state['done'])}/{len(m['configs'])} done, failed {state['failed']}", flush=True)
             if args.read and state["finished"]:
@@ -68,9 +72,7 @@ def main() -> None:
                 collect.act(FLEET + ["run", str(m["id"]), command, "--timeout", str(args.read_timeout)], dry, args.read_timeout + 60)
             collect.act(FLEET + ["fetch", str(m["id"]), "--checkpoints"], dry, 1800)
             lacking = collect.missing(cli.ROOT / "runs", m["configs"], state["failed"], args.read_output, args.allow_failed)
-            if not state["finished"]:
-                lacking.append(f"set-up failed at {state['stage']}")
-            if lacking and not dry:
+            if collect.decide(True, state["failed"], state["stage"], lacking) == "keep" and not dry:
                 alerted.add(m["id"])
                 print(f"{stamp()} ALERT {m['id']} is kept until its deadline: {'; '.join(lacking)}", flush=True)
                 continue

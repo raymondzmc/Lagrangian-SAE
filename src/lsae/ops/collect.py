@@ -32,3 +32,14 @@ def act(command: list[str], dry: bool, timeout: int | None = None) -> int:
     for line in (done.stdout + done.stderr).splitlines()[-6:]:
         print("  " + line[:300], flush=True)
     return done.returncode
+
+
+SET_UP = ("bootstrap", "unit-tests", "cuda-smoke", "tokens", "qwen-tokens", "smoke-tokens")
+
+
+def decide(finished: bool, failed: list[str], stage: str | None, lacking: list[str]) -> str:
+    """What to do with a machine: "wait" while its queue runs, "destroy" when everything it owes is here or when its
+    set-up failed (no run ever started, so there is nothing to lose), "keep" when it finished owing something."""
+    if not finished:
+        return "destroy" if any(name in SET_UP for name in failed) else "wait"
+    return "keep" if lacking else "destroy"

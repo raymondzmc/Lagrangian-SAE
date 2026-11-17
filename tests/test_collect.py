@@ -40,3 +40,11 @@ def test_commands_are_only_printed_on_a_dry_run(capsys):
     assert collect.act(["false"], dry=True) == 0
     assert "false" in capsys.readouterr().out
     assert collect.act(["false"], dry=False) != 0
+
+
+def test_a_machine_whose_set_up_failed_is_destroyed_without_waiting_for_runs_that_never_started():
+    assert collect.decide(finished=False, failed=["bootstrap"], stage="bootstrap", lacking=["a: no final.json"]) == "destroy"
+    assert collect.decide(finished=True, failed=[], stage="runs", lacking=[]) == "destroy"
+    assert collect.decide(finished=True, failed=[], stage="runs", lacking=["a: no checkpoint.pt"]) == "keep"
+    assert collect.decide(finished=False, failed=[], stage="runs", lacking=[]) == "wait"
+    assert collect.decide(finished=False, failed=["a"], stage="runs", lacking=[]) == "wait"   # a run failed, the queue goes on

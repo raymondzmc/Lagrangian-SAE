@@ -455,3 +455,43 @@ def test_the_divergence_reaches_the_gates_and_the_expected_count_rises_with_ever
     out.counts["active"].ste.mean().backward()
     assert bool((m.log_alpha.grad > 0).all())
     assert out.counts["active"].hard.shape == (8 * 11,)
+
+
+# ------------------------------------------------------------------ a linear correction (plan of 2026-11-17, task 5)
+
+
+def corrected(model, train="correction", **mask):
+    mask = mask or {"kind": "topk_layer", "k": [3, 5]}
+    section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "mask": mask, "calibration_batches": 2,
+                                                "correction": "linear", "train": train})
+    m = NeuronMask(section, model, first_position=1)
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    return m
+
+
+def test_a_correction_at_its_zero_start_leaves_the_masked_model_as_it_was():
+    for model in (unsettled(tiny_model()), __import__("helpers").unsettled(__import__("helpers").tiny_gated_model())):
+        plain = make(model, kind="topk_layer", k=[3, 5])
+        plain.prepare([tokens(seed=0), tokens(seed=1)])
+        assert torch.equal(corrected(model).masked_logits(tokens())[0], plain.masked_logits(tokens())[0])
+
+
+def test_training_the_correction_moves_only_the_correction():
+    model = unsettled(tiny_model())
+    m = corrected(model, kind="threshold", bandwidth=0.2, initial_active=16.0)
+    before = m.threshold.detach().clone()
+    optimizer = torch.optim.Adam([p for p in m.parameters() if p.requires_grad], lr=0.01)
+    out = m.training_step(tokens(seed=2))
+    (out.task_loss + 0.1 * out.counts["active"].ste.mean()).backward()
+    assert m.threshold.grad is None
+    assert m.correction_weight.grad is not None and bool((m.correction_weight.grad != 0).any())
+    optimizer.step()
+    m.after_optimizer_step()
+    assert torch.equal(m.threshold, before)
+    assert m.training_step(tokens(seed=2)).task_loss.item() != pytest.approx(out.task_loss.item(), rel=1e-9)
+    assert {"correction_weight", "correction_bias"} <= set(m.state_dict())
+
+
+def test_without_a_correction_a_mask_has_none():
+    m = thresholds(unsettled(tiny_model()))
+    assert not hasattr(m, "correction_weight") and "correction_weight" not in m.state_dict()

@@ -222,3 +222,21 @@ def test_a_mask_run_that_kept_an_average_is_also_scored_with_it_at_the_matched_c
     assert averaged["kl"] != final["eval_matched"]["kl"]
     plain = execute(mask_cfg(tmp_path, name="plain", train_contexts=160), model=unsettled(tiny_model()))
     assert "eval_averaged" not in plain
+
+
+def test_a_mask_run_can_start_from_another_runs_mask_and_train_only_a_correction(tmp_path, monkeypatch):
+    from lsae.trainables.mask import NeuronMask
+
+    model = unsettled(tiny_model())
+    execute(mask_cfg(tmp_path, name="base", train_contexts=160), model=model)
+    base = torch.load(tmp_path / "runs" / "base" / "checkpoint.pt", weights_only=True)["trainable"]
+    d = mask_cfg(tmp_path, name="corrected", train_contexts=80, terms=[]).to_dict()
+    d["run"]["init_from"] = str(tmp_path / "runs" / "base")
+    d["trainable"].update({"correction": "linear", "train": "correction"})
+    monkeypatch.setattr(NeuronMask, "prepare", lambda self, batches: (_ for _ in ()).throw(AssertionError("prepared again")))
+    final = execute(RunConfig.model_validate(d), model=model)
+    after = torch.load(tmp_path / "runs" / "corrected" / "checkpoint.pt", weights_only=True)["trainable"]
+    for key in ("threshold", "scale", "baseline"):
+        assert torch.equal(after[key], base[key])
+    assert bool((after["correction_weight"] != 0).any())
+    assert final["eval"]["kl"] < json.loads((tmp_path / "runs" / "base" / "final.json").read_text())["eval"]["kl"]

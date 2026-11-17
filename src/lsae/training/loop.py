@@ -63,8 +63,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
             trainable.fit_scales(first[:n_scale])
             trainable.calibrate(first[:n_calibrate])
             del first
-    elif cfg.run.init_from is not None:
-        raise ValueError("run.init_from starts a dictionary from a checkpoint; other trainables cannot use it")
+    elif cfg.run.init_from is not None and section.kind != "neuron_mask":
+        raise ValueError("run.init_from starts a dictionary or a neuron mask from a checkpoint; other trainables cannot use it")
     elif section.kind == "clt":
         source = MultiSiteSource(model, train_tokens, cfg.data.batch_contexts, cfg.data.drop_first_position,
                                  device, order=order)
@@ -74,8 +74,13 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
         # A mask is calibrated on the head of the stream even when it is not trained at all.
         source = TokenSource(train_tokens, cfg.data.batch_contexts, device, order=order)
         source.reader = "fused" if fused.covers(model) else "hooks"  # which pass the mask will run the model with
-        head = full_order[:section.calibration_batches * cfg.data.batch_contexts]
-        trainable.prepare(list(TokenSource(train_tokens, cfg.data.batch_contexts, device, order=head)))
+        if cfg.run.init_from is not None:
+            # another run's mask, its off values and scales included: nothing is calibrated again
+            state = torch.load(Path(cfg.run.init_from) / "checkpoint.pt", map_location=device, weights_only=True)
+            trainable.load_mask(state["trainable"])
+        else:
+            head = full_order[:section.calibration_batches * cfg.data.batch_contexts]
+            trainable.prepare(list(TokenSource(train_tokens, cfg.data.batch_contexts, device, order=head)))
 
     optim = cfg.optim
     n_steps = len(source)

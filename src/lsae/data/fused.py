@@ -9,7 +9,11 @@ with PyTorch's ``scaled_dot_product_attention`` and gives the same activations t
 - return the logits,
 - capture activations at named points of any block, and
 - replace a block's neuron activations with a function of them (a mask, for T3), with
-  gradients flowing through whatever that function depends on.
+  gradients flowing through whatever that function depends on, and
+- replace a block's MLP output with a function of the MLP's input and that output (a linear
+  correction, plan of 2026-11-17). The input given is what the MLP reads: the block's second
+  norm applied to the residual stream (TransformerLens's ``ln2.hook_normalized``, which in
+  version 2.16 comes after the norm's weight and bias).
 
 Nothing here decides whether to trust it: ``lsae.data.activations`` checks it against
 TransformerLens on real data before using it.
@@ -53,6 +57,7 @@ def layer_norm(module, x: torch.Tensor, eps: float) -> torch.Tensor:
 
 def fused_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
                   mlp_post: Callable[[int, torch.Tensor], torch.Tensor] | None = None,
+                  mlp_out: Callable[[int, torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
                   logits: bool = True) -> Forward:
     """Run the model on ``tokens`` ([contexts, positions]).
 
@@ -95,12 +100,14 @@ def fused_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
             acts = mlp_post(index, acts)
         if (index, "mlp_post") in capture:
             out.captured[index, "mlp_post"] = acts
-        mlp_out = acts @ block.mlp.W_out + block.mlp.b_out
+        written = acts @ block.mlp.W_out + block.mlp.b_out
+        if mlp_out is not None:
+            written = mlp_out(index, h, written)
         if (index, "mlp_out") in capture:
-            out.captured[index, "mlp_out"] = mlp_out
+            out.captured[index, "mlp_out"] = written
         if done():
             break
-        x = x + mlp_out
+        x = x + written
     if logits:
         out.logits = layer_norm(model.ln_final, x, eps) @ model.W_U + model.b_U
     return out
@@ -108,6 +115,7 @@ def fused_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
 
 def hooked_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
                    mlp_post: Callable[[int, torch.Tensor], torch.Tensor] | None = None,
+                   mlp_out: Callable[[int, torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
                    logits: bool = True) -> Forward:
     """The same call through the model's own forward pass and its hooks.
 
@@ -132,6 +140,22 @@ def hooked_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
     stop = None if logits else max(layer for layer, _ in capture) + 1
     blocks = model.cfg.n_layers if stop is None else stop
     hooks = [(f"blocks.{layer}.mlp.hook_post", at(layer)) for layer in range(blocks)]
+    if mlp_out is not None:
+        inputs = {}
+
+        def keep_input(layer: int):
+            def hook(value, hook):
+                inputs[layer] = value
+                return value
+            return hook
+
+        def change_output(layer: int):
+            def hook(value, hook):
+                return mlp_out(layer, inputs[layer], value)
+            return hook
+
+        hooks += [(f"blocks.{layer}.ln2.hook_normalized", keep_input(layer)) for layer in range(blocks)]
+        hooks += [(f"blocks.{layer}.hook_mlp_out", change_output(layer)) for layer in range(blocks)]
     result = model.run_with_hooks(tokens, fwd_hooks=hooks, stop_at_layer=stop)
     out.blocks_run = blocks
     if logits:

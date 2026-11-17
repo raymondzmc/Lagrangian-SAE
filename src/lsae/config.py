@@ -435,6 +435,16 @@ class NeuronMaskSection(Strict):
     # What a dropped neuron is set to, and what magnitude is measured from: zero, or the neuron's
     # mean activation on the calibration batches. A GELU neuron that is "off" is not at zero.
     off_value: Literal["zero", "mean"] = "zero"
+    # plan of 2026-11-17: a linear map from each MLP's input, added to its output and started at zero; and which
+    # of the two is trained. Absent, and so no correction and the mask trained, in every run before.
+    correction: Literal["linear"] | None = None
+    train: Literal["mask", "correction"] = "mask"
+
+    @model_validator(mode="after")
+    def _correction_to_train(self):
+        if self.train == "correction" and self.correction is None:
+            raise ValueError("train: correction needs a correction")
+        return self
 
 
 class FixedController(Strict):

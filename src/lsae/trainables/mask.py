@@ -26,6 +26,10 @@ Per-layer top-k can also keep k neurons at random (``score: random``, a referenc
 upper reference: CE is the context's summed next-token loss over the scored positions; the last position, which
 has no loss after it, falls back to ``|a_i - b_i| / s_i``).
 
+With ``correction: linear`` each layer also gets a linear map with bias from its MLP's input to its output, started
+at zero and added to what the masked MLP writes (the recipe that brings a hand-set mask's KL down in the
+neuron-basis literature). With ``train: correction`` only that map is trained and the mask stays as it is.
+
 Either top-k can instead rank by ``|a_i - b_i| * ||w_i||``, with ``w_i`` the neuron's output
 weights: the size of what dropping the neuron removes from the residual stream. That is a
 quantity in the same units in every layer.
@@ -59,6 +63,14 @@ class NeuronMask(nn.Module):
             self.threshold = nn.Parameter(torch.zeros(self.n_layers, 1 if self.per_layer else self.n_neurons))
         if kind == "hard_concrete":
             self.log_alpha = nn.Parameter(torch.zeros(self.n_layers, self.n_neurons))
+        if cfg.correction == "linear":
+            d = model.cfg.d_model
+            self.correction_weight = nn.Parameter(torch.zeros(self.n_layers, d, d))
+            self.correction_bias = nn.Parameter(torch.zeros(self.n_layers, d))
+        if cfg.train == "correction":
+            for name in ("threshold", "log_alpha"):
+                if hasattr(self, name):
+                    getattr(self, name).requires_grad_(False)
         averaging = kind == "threshold" and cfg.mask.average_from_step is not None
         if averaging:  # saved, so that a finished run can be scored at its average again
             self.register_buffer("threshold_sum", torch.zeros_like(self.threshold, dtype=torch.float64))
@@ -165,6 +177,21 @@ class NeuronMask(nn.Module):
             raise RuntimeError("no averaged threshold: the run kept none")
         return (self.threshold_sum / int(self.threshold_count)).to(self.threshold.dtype)
 
+    @torch.no_grad()
+    def load_mask(self, state: dict) -> None:
+        """Another run's mask: its thresholds or gates, off values and scales; this run's correction, if it has
+        one, and its own step count and averages start afresh."""
+        own = {"steps", "threshold_sum", "threshold_count", "correction_weight", "correction_bias"}
+        mine = self.state_dict()
+        missing = sorted(set(mine) - set(state) - own)
+        if missing:
+            raise ValueError(f"the checkpoint has no {missing}")
+        for key, value in state.items():
+            if key not in own and key in mine:
+                mine[key].copy_(value)
+        if not bool(self.prepared):
+            raise ValueError("the checkpoint's mask was never prepared")
+
     def _require_prepared(self) -> None:
         if not bool(self.prepared):
             raise RuntimeError("call prepare before training or evaluating a neuron mask")
@@ -263,8 +290,12 @@ class NeuronMask(nn.Module):
             kept.append(keep)
             return out
 
-        logits = forward(self.model, tokens, mlp_post=mask).logits
+        correct = self._correct if self.cfg.correction is not None else None
+        logits = forward(self.model, tokens, mlp_post=mask, mlp_out=correct).logits
         return logits, counts, kept
+
+    def _correct(self, layer: int, mlp_in: torch.Tensor, written: torch.Tensor) -> torch.Tensor:
+        return written + mlp_in @ self.correction_weight[layer] + self.correction_bias[layer]
 
     @torch.no_grad()
     def kept(self, tokens: torch.Tensor) -> torch.Tensor:

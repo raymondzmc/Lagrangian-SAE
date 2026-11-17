@@ -111,3 +111,35 @@ def test_gradients_reach_a_replacement_in_a_gated_model():
     out = forward(model, tokens(), mlp_post=lambda layer, acts: acts * gain[layer])
     out.logits.logsumexp(-1).sum().backward()
     assert gain.grad is not None and (gain.grad.abs() > 0).all()
+
+
+# ------------------------------------------------------------------ a change to the MLP's output (plan of 2026-11-17, task 5)
+
+
+def test_an_mlp_out_function_that_returns_its_argument_changes_nothing_in_either_pass():
+    for model, passes in ((unsettled(tiny_model()), (fused_forward, hooked_forward)), (unsettled(tiny_gated_model()), (hooked_forward,))):
+        for run in passes:
+            plain = run(model, tokens()).logits
+            same = run(model, tokens(), mlp_out=lambda layer, mlp_in, out: out).logits
+            assert torch.equal(plain, same)
+
+
+def test_both_passes_give_the_mlp_out_function_the_same_input_and_output_and_use_what_it_returns():
+    model = unsettled(tiny_model())
+    seen = {}
+
+    def record(name):
+        def fn(layer, mlp_in, out):
+            seen[name, layer] = (mlp_in.detach().clone(), out.detach().clone())
+            return out + torch.linspace(0, 1, out.shape[-1]) if layer == 0 else out   # not a constant: a norm would remove it
+        return fn
+
+    fused = fused_forward(model, tokens(), mlp_out=record("fused")).logits
+    hooked = hooked_forward(model, tokens(), mlp_out=record("hooked")).logits
+    for layer in (0, 1):
+        assert close(seen["fused", layer][0], seen["hooked", layer][0]) and close(seen["fused", layer][1], seen["hooked", layer][1])
+    assert close(fused.log_softmax(-1), hooked.log_softmax(-1))
+    assert not close(fused, fused_forward(model, tokens()).logits)
+    # the input is what the MLP reads: the second norm's output
+    mid = model.run_with_cache(tokens())[1]["blocks.0.ln2.hook_normalized"]
+    assert close(seen["fused", 0][0], mid)

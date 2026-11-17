@@ -68,6 +68,7 @@ class NeuronMask(nn.Module):
                 raise ValueError(f"topk_greedy needs a budget that divides by {self.n_layers}: {cfg.mask.k}")
             self.register_buffer("greedy_k", torch.full((self.n_layers,), cfg.mask.k // self.n_layers, dtype=torch.long))
             self.greedy_history: list[dict] = []
+            self._greedy_clean = None  # the unmodified model's output on the calibration batch in use
         if cfg.correction is not None:
             d = model.cfg.d_model
             self.correction_weight = nn.Parameter(torch.zeros(self.n_layers, d, d))
@@ -179,24 +180,24 @@ class NeuronMask(nn.Module):
 
         hc = self.cfg.mask
         current = {"batch": batches[0]}
-        clean = {}
 
         def kl(allocation: list[int]) -> float:
-            tokens = current["batch"]
-            key = id(tokens)
-            if key not in clean:
-                clean[key] = forward(self.model, tokens).logits.log_softmax(-1)
+            tokens, clean = current["batch"], self._greedy_clean
             self.greedy_k.copy_(torch.tensor(allocation, dtype=torch.long))
             masked = self.masked_logits(tokens)[0].log_softmax(-1)
-            return float((clean[key].exp() * (clean[key] - masked)).sum(-1)[:, self.first:].mean())
+            return float((clean.exp() * (clean - masked)).sum(-1)[:, self.first:].mean())
 
         def rotate(iteration: int) -> None:
+            # one batch's clean output at a time: on Qwen2.5-0.5B each is over 1 GB, and 72 of them do not fit
             current["batch"] = batches[iteration % len(batches)]
+            self._greedy_clean = None
+            self._greedy_clean = forward(self.model, current["batch"]).logits.log_softmax(-1)
 
         start = [hc.k // self.n_layers] * self.n_layers
         allocation, self.greedy_history = greedy_allocation(
             kl, start, move=max(1, round(hc.move_share * hc.k / self.n_layers)), n_max=self.n_neurons,
             max_iterations=hc.max_iterations or 3 * self.n_layers, on_iteration=rotate)
+        self._greedy_clean = None
         self.greedy_k.copy_(torch.tensor(allocation, dtype=torch.long))
 
     def _open_shift(self) -> float:

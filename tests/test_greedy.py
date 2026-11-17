@@ -49,3 +49,22 @@ def test_a_greedy_mask_calibrates_its_allocation_and_keeps_exactly_its_budget():
     per_layer = kept.sum(-1)[0, 0].tolist()
     assert per_layer == m.greedy_k.tolist()
     assert "greedy_k" in m.state_dict()
+
+
+def test_the_greedy_calibration_holds_the_unmodified_models_output_for_one_batch_at_a_time(monkeypatch):
+    import lsae.trainables.mask as mask_module
+
+    model = unsettled(tiny_model())
+    m = make(model, kind="topk_greedy", k=16, move_share=0.25, greedy_batches=4, max_iterations=4)
+    clean_passes = []
+    real = mask_module.forward
+
+    def counting(model_, tokens_, **kwargs):
+        if not kwargs:
+            clean_passes.append(id(tokens_))
+        return real(model_, tokens_, **kwargs)
+
+    monkeypatch.setattr(mask_module, "forward", counting)
+    m.prepare([tokens(seed=s) for s in range(4)])
+    assert len(clean_passes) <= len(m.greedy_history)          # one clean pass per iteration, none cached across them
+    assert m._greedy_clean is None                                # nothing kept once the calibration is done

@@ -22,7 +22,7 @@ from pathlib import Path
 
 import yaml
 
-from lsae.experiments import controller, crosslayer, dead, finetune, reading, screen, t3, t4, t4_derive, t5
+from lsae.experiments import controller, crosslayer, dead, finetune, neuron_ablations, neurons, reading, screen, t3, t4, t4_derive, t5
 from lsae.experiments.reading import (LOSS_MARGIN_SHARE, compare, decisive, family_value, run_key, summarise,
                                       t1_outcome)
 
@@ -751,12 +751,134 @@ def dead_tables(finals: list[dict], runs: Path) -> None:
               f"read 3 shows the mechanism: {mechanism}. Outcome: {dead.outcome(finals, tuned, mechanism, k)}.")
 
 
-TABLES = {"dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
+def _neuron_rows(finals: list[dict], setting) -> None:
+    by_cell: dict = {}
+    for f in finals:
+        test, arm, k, seed = neurons.key(f)
+        if test == setting.test and "eval_matched" in f:
+            by_cell.setdefault((k, arm), []).append(f)
+    print(f"\n### {setting.model}\n\n| K | Share | Arm | Seeds | Active, matched (on target) | KL | Loss increase | Never kept | "
+          "Lead of the learned mask, by seed |\n|---|---|---|---|---|---|---|---|---|")
+    total = setting.n_layers * setting.n_neurons
+    order = [neurons.LEARNED, *neurons.UNTRAINED, *neurons.REFERENCES, *neurons.MODIFYING]
+    for (k, arm), members in sorted(by_cell.items(), key=lambda item: (item[0][0], order.index(item[0][1]) if item[0][1] in order else 99, item[0][1])):
+        m = [f["eval_matched"] for f in members]
+        on = all(neurons.on_target(e, k) for e in m)
+        lead = neurons.lead(finals, neurons.LEARNED, arm, setting, k) if arm != neurons.LEARNED else None
+        lead_text = "" if lead is None else f"{', '.join(f'{v:+.0%}' for v in lead['by_seed'])} ({lead['standing']})"
+        print(f"| {k} | {k / total:.0%} | {arm} | {len(members)} | {statistics.fmean(e['active'] for e in m):.0f} ({'yes' if on else 'NO'}) | "
+              f"{_pm([e['kl'] for e in m])} | {_pm([e['ce_delta'] for e in m])} | {percent(statistics.fmean(e['never_active_frac'] for e in m))} | {lead_text} |")
+
+
+def neuron_tables(finals: list[dict], runs: Path) -> None:
+    """The plan of 2026-11-17, gates 1 and 3: every arm at a matched count, the best untrained arm, the rule."""
+    finals = [f for f in finals if f["run"].split("-")[0] in ("ng", "nq", "nq15")]
+    for setting in (neurons.GPT2, neurons.QWEN, neurons.QWEN15):
+        if any(neurons.key(f)[0] == setting.test for f in finals):
+            _neuron_rows(finals, setting)
+    print("\n### The best untrained arm, the learned mask's lead over it, and the reference\n\n| Model | K | Best untrained | Lead by seed | "
+          "Standing | Learned KL over attribution KL |\n|---|---|---|---|---|---|")
+    for setting in (neurons.GPT2, neurons.QWEN, neurons.QWEN15):
+        for k in neurons.budgets(setting):
+            best = neurons.best_untrained(finals, setting, k)
+            lead = neurons.lead(finals, neurons.LEARNED, best, setting, k) if best else None
+            mine, ref = neurons.mean_kl(finals, setting, neurons.LEARNED, k), neurons.mean_kl(finals, setting, "attribution", k)
+            if best is None and mine is None:
+                continue
+            print(f"| {setting.model} | {k} | {best or 'not all in'} | {'' if lead is None else ', '.join(f'{v:+.1%}' for v in lead['by_seed'])} | "
+                  f"{'' if lead is None else lead['standing']} | {'' if mine is None or ref is None else f'{mine / ref:.2f}'} |")
+    print("\n### The share at which KL falls under 0.1 nats (interpolated in log share)\n")
+    for setting in (neurons.GPT2, neurons.QWEN):
+        for arm in (neurons.LEARNED, "topk-uniform", "attribution"):
+            crossing = neurons.kl_crossing(finals, setting, arm)
+            print(f"- {setting.model}, {arm}: {'none of the five budgets' if crossing is None else f'{crossing:.1%}'}")
+    checks = [f for f in finals if f.get("validation")]
+    if checks:
+        print("\n### Validation points of trained runs (KL at 90% and at 100% of training)\n\n| Run | 90% | 100% | Change |\n|---|---|---|---|")
+        for f in sorted(checks, key=lambda f: f["run"]):
+            v = f["validation"]
+            change = v[-1]["kl"] / v[0]["kl"] - 1 if len(v) > 1 else None
+            print(f"| {f['run']} | {v[0]['kl']:.4f} | {v[-1]['kl']:.4f} | {'' if change is None else f'{change:+.1%}'} |")
+    one = neurons.gate1(finals)
+    print(f"\nGate 1 outcome: {one['outcome'] or 'not every cell is in'}")
+    if any(neurons.key(f)[0] == "nq15" for f in finals):
+        arms = neurons.gate3_arms(finals)
+        print(f"Gate 3 outcome (arms {arms}): {neurons.gate3(finals, arms)['outcome'] or 'not every cell is in'}")
+
+
+def _threshold_agreement(runs: Path, names: list[str]) -> float | None:
+    """Mean Spearman correlation of thresholds over all neurons between every pair of seeds' checkpoints."""
+    import itertools
+
+    import torch
+
+    from lsae.evaluation.reads import rank_correlation
+
+    tensors = []
+    for name in names:
+        path = runs / name / "checkpoint.pt"
+        if not path.exists():
+            return None
+        tensors.append(torch.load(path, map_location="cpu", weights_only=True)["trainable"]["threshold"].flatten().numpy())
+    pairs = [rank_correlation(a, b) for a, b in itertools.combinations(tensors, 2)]
+    return statistics.fmean(pairs) if pairs else None
+
+
+def neuron_ablation_tables(finals: list[dict], runs: Path) -> None:
+    """The plan of 2026-11-17, gate 2: each ablation against the learned mask, the zero off value, the sweep."""
+    t3_finals = {f["run"]: f for f in finals if f["run"].startswith("t3-")}
+    finals = [f for f in finals if f["run"].startswith("ng-")]
+    reading = neuron_ablations.reading(finals)
+    print("| Ablation | K | Learned mask's lead, by seed | Mean | Within 15% |\n|---|---|---|---|---|")
+    for ablation, by_k in reading["rows"].items():
+        for k, lead in by_k.items():
+            if lead is None:
+                print(f"| {ablation} | {k} | not all in | | |")
+                continue
+            print(f"| {ablation} | {k} | {', '.join(f'{v:+.1%}' for v in lead['by_seed'])} | {lead['mean']:+.1%} | {'yes' if lead['mean'] < neuron_ablations.WITHIN else 'no'} |")
+    print("\nWith dropped neurons at zero: the learned mask's lead over top-k under the same off value\n\n| K | Off value | Lead by seed | Mean |\n|---|---|---|---|")
+    for k in neuron_ablations.KS:
+        for label, lead in (("zero", reading["zero_off"][k]), ("mean", neurons.lead(finals, neurons.LEARNED, "topk-uniform", neurons.GPT2, k))):
+            if lead is not None:
+                print(f"| {k} | {label} | {', '.join(f'{v:+.1%}' for v in lead['by_seed'])} | {lead['mean']:+.1%} |")
+    stops = reading["stops"]
+    print(f"\nStops the direction: {'not every run is in' if stops is None else (', '.join(stops) or 'none')}")
+    print("\n### The fixed coefficient: where each value lands (seed 42, as trained), and the runs it takes\n\n| K | Factor | Coefficient | Active | Miss from K |\n|---|---|---|---|---|")
+    for k in neuron_ablations.KS:
+        points = neuron_ablations.sweep_points(finals, t3_finals, k)
+        if points is None:
+            print(f"| {k} | sweep not complete | | | |")
+            continue
+        for factor, (coefficient, active) in zip(neuron_ablations.SWEEP, points):
+            print(f"| {k} | x{factor:g} | {coefficient:.3g} | {active:.0f} | {active / k - 1:+.1%} |")
+        interp = next((f for f in finals if f["run"] == f"ng-M-fixed-interp-K{k}-s42"), None)
+        dual = next((f for f in finals if f["run"] == f"ng-M-dual-K{k}-s42"), None)
+        if interp is not None:
+            print(f"| {k} | interpolated | | {interp['eval']['active']:.0f} | {interp['eval']['active'] / k - 1:+.1%} |")
+        line = f"Runs to land on K at {k}: the multiplier 1"
+        if dual is not None:
+            line += f" (as trained {t3_finals.get(f't3-M-dual-K{k}-s42', {}).get('eval', {}).get('active', float('nan')):.0f})"
+        print(f"\n{line}; a fixed coefficient 5 for the sweep and 1 for the interpolated value.\n")
+    print("### The learned mask's allocation across layers, matched, mean over seeds\n\n| Model | K | Active by layer |\n|---|---|---|")
+    for setting in (neurons.GPT2,):
+        for k in neurons.budgets(setting):
+            cell = [f["eval_matched"]["active_per_layer"] for f in finals if neurons.key(f)[1:3] == (neurons.LEARNED, k) and "eval_matched" in f]
+            if cell:
+                mean = [statistics.fmean(layer) for layer in zip(*cell)]
+                print(f"| {setting.model} | {k} | {', '.join(f'{v:.0f}' for v in mean)} |")
+    print("\n### Rank agreement of thresholds between seeds (Spearman over all neurons, mean over pairs)\n")
+    for k in neurons.budgets(neurons.GPT2):
+        names = [f"t3-M-dual-K{k}-s{s}" if k in neurons.GPT2.budgets else f"ng-M-dual-K{k}-s{s}" for s in neurons.SEEDS]
+        agreement = _threshold_agreement(runs, names)
+        print(f"- K = {k}: {'checkpoints not all here' if agreement is None else f'{agreement:.3f}'}")
+
+
+TABLES = {"neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
           "crosslayer": crosslayer_tables, "controller": controller_tables, "sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
-TEST_OF = {"sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
+TEST_OF = {"neurons": ("ng", "nq", "nq15"), "neuron-ablations": ("ng", "t3"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
 
 
 def main() -> None:

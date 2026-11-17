@@ -27,8 +27,8 @@ Two consequences for the rule at k = 256, read on seed 0 only and therefore prel
   warm start under T1's setting.
 
 **A mechanism the plan did not list.** At k = 256 the auxiliary loss reaches almost none of the latents it is meant to
-revive. On a mean of 0.4% to 3.2% of logged steps' dead latents is the pre-activation positive anywhere in the
-batch, and under 1% after step 30,000. Its unweighted error never falls below 1.001, which means it explains none of
+revive. On a logged step, only 0.4% to 3.2% of the dead latents (mean over the run) have a positive pre-activation
+anywhere in the batch, and under 1% after step 30,000. Its unweighted error never falls below 1.001, which means it explains none of
 the residual. At k = 16 it reaches 85% to 94% of them, and there it works: the dead rate goes to zero. So at high
 L0, BatchTopK's dead latents are latents whose pre-activations went negative, and a top-k auxiliary loss over the
 positive part cannot give them a gradient. Tuning the window and coefficient did what it could: the 4.4% that remain
@@ -184,8 +184,10 @@ first place. The latter half is what read 3 tests on the warm-start runs.
 - **The tuned setting sits at the corner of the grid.** A shorter window or a larger coefficient might help BatchTopK
   further. The plan fixed the grid before the runs, so this is reported, not acted on.
 - **Read 3 has one run.** `s4-warm-10+bw-0.03-k256-s1` shows a rank correlation of +0.77 between a latent's threshold
-  and its firing rate, the opposite sign to "rare latents sit at lower thresholds". The mechanism read is for wave 2's
-  six warm-start runs together with this one, and is not judged from one run.
+  and its firing rate: rarer latents sit at lower thresholds, the direction the plan names and above the +0.2 fixed
+  in advance. The mechanism is judged on wave 2's three warm-start runs at k = 256 together with this one, not from
+  one run. A correlation like this is also partly built in, since a lower threshold lets a latent fire more often only
+  if its activations are small; the table's second column (threshold over mean activation) is there to separate the two.
 - **Two silence counts.** "Silent at the end, by its own window" in the reach table uses the run's own window
   (0.5M or 2M tokens). The read's "silent for 10M tokens" column uses 10M for every run. The two are not the same number.
 - **Machines.** In wave 1 one machine was below 100 Mb/s at set-up and was replaced (about $0.04). On another, CUDA

@@ -416,6 +416,17 @@ class TopKPooledMask(Strict):
     score: Literal["scaled", "contribution", "attribution"] = "scaled"
 
 
+class TopKGreedyMask(Strict):
+    """Per-layer top-k whose split of the budget across layers is found greedily on calibration batches (TEAL style;
+    plan of 2026-11-17): ``lsae.experiments.greedy``."""
+
+    kind: Literal["topk_greedy"]
+    k: int  # neurons kept per token over all layers; the start gives each layer k / layers
+    move_share: float  # each move is this share of k / layers, at least one neuron
+    greedy_batches: int  # training batches the moves are measured on, one per iteration in rotation
+    max_iterations: int | None = None  # 3 x layers if not given
+
+
 class HardConcreteMask(Strict):
     """One hard-concrete gate per neuron, the same at every token (Louizos et al. 2018); plan of 2026-11-17."""
 
@@ -430,7 +441,7 @@ class NeuronMaskSection(Strict):
     """The model's own MLP neurons, kept or zeroed per token; the model's weights stay frozen."""
 
     kind: Literal["neuron_mask"]
-    mask: Annotated[ThresholdMask | TopKLayerMask | TopKPooledMask | HardConcreteMask, Field(discriminator="kind")]
+    mask: Annotated[ThresholdMask | TopKLayerMask | TopKPooledMask | HardConcreteMask | TopKGreedyMask, Field(discriminator="kind")]
     calibration_batches: int  # training batches used for per-neuron scales and the initial thresholds
     # What a dropped neuron is set to, and what magnitude is measured from: zero, or the neuron's
     # mean activation on the calibration batches. A GELU neuron that is "off" is not at zero.

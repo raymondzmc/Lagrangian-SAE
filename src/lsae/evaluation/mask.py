@@ -127,6 +127,8 @@ def mask_budget(cfg) -> float:
     mask = cfg.trainable.mask
     if mask.kind == "threshold":
         return float(mask.initial_active)
+    if mask.kind == "hard_concrete":
+        return float(round(mask.initial_active))
     return float(sum(mask.k)) if mask.kind == "topk_layer" else float(mask.k)
 
 

@@ -63,6 +63,11 @@ class NeuronMask(nn.Module):
             self.threshold = nn.Parameter(torch.zeros(self.n_layers, 1 if self.per_layer else self.n_neurons))
         if kind == "hard_concrete":
             self.log_alpha = nn.Parameter(torch.zeros(self.n_layers, self.n_neurons))
+        if kind == "topk_greedy":
+            if cfg.mask.k % self.n_layers:
+                raise ValueError(f"topk_greedy needs a budget that divides by {self.n_layers}: {cfg.mask.k}")
+            self.register_buffer("greedy_k", torch.full((self.n_layers,), cfg.mask.k // self.n_layers, dtype=torch.long))
+            self.greedy_history: list[dict] = []
         if cfg.correction == "linear":
             d = model.cfg.d_model
             self.correction_weight = nn.Parameter(torch.zeros(self.n_layers, d, d))
@@ -114,6 +119,8 @@ class NeuronMask(nn.Module):
         """
         if not batches:
             raise ValueError("a neuron mask needs calibration batches")
+        greedy_batches = batches
+        batches = batches[:self.cfg.calibration_batches]  # a greedy mask is given more, for its moves
         n_tokens = sum(b.shape[0] * (b.shape[1] - self.first) for b in batches)
         if self.cfg.off_value == "mean":
             total = torch.zeros_like(self.baseline)
@@ -127,6 +134,10 @@ class NeuronMask(nn.Module):
         if self.cfg.mask.kind == "hard_concrete":
             share = self.cfg.mask.initial_active / (self.n_layers * self.n_neurons)
             self.log_alpha.fill_(float(torch.logit(torch.tensor(share))) + self._open_shift())
+        if self.cfg.mask.kind == "topk_greedy":
+            self.prepared.fill_(True)
+            self._allocate(greedy_batches[:self.cfg.mask.greedy_batches])
+            return
         if self.cfg.mask.kind != "threshold":
             self.prepared.fill_(True)
             return
@@ -157,6 +168,33 @@ class NeuronMask(nn.Module):
     def _scale(self, layer: int) -> torch.Tensor:
         """What a layer's magnitudes are measured in: each neuron's scale, or with per-layer thresholds their mean."""
         return self.scale[layer].mean(-1, keepdim=True) if self.per_layer else self.scale[layer]
+
+    @torch.no_grad()
+    def _allocate(self, batches: list[torch.Tensor]) -> None:
+        """The greedy split of the budget across layers, measured on the KL from the unmodified model."""
+        from lsae.experiments.greedy import greedy_allocation
+
+        hc = self.cfg.mask
+        current = {"batch": batches[0]}
+        clean = {}
+
+        def kl(allocation: list[int]) -> float:
+            tokens = current["batch"]
+            key = id(tokens)
+            if key not in clean:
+                clean[key] = forward(self.model, tokens).logits.log_softmax(-1)
+            self.greedy_k.copy_(torch.tensor(allocation, dtype=torch.long))
+            masked = self.masked_logits(tokens)[0].log_softmax(-1)
+            return float((clean[key].exp() * (clean[key] - masked)).sum(-1)[:, self.first:].mean())
+
+        def rotate(iteration: int) -> None:
+            current["batch"] = batches[iteration % len(batches)]
+
+        start = [hc.k // self.n_layers] * self.n_layers
+        allocation, self.greedy_history = greedy_allocation(
+            kl, start, move=max(1, round(hc.move_share * hc.k / self.n_layers)), n_max=self.n_neurons,
+            max_iterations=hc.max_iterations or 3 * self.n_layers, on_iteration=rotate)
+        self.greedy_k.copy_(torch.tensor(allocation, dtype=torch.long))
 
     def _open_shift(self) -> float:
         hc = self.cfg.mask
@@ -261,6 +299,10 @@ class NeuronMask(nn.Module):
             z = (gate * (hc.high - hc.low) + hc.low).clamp(0.0, 1.0)
             expected = self.expected_open()[layer].sum().expand(acts.shape[:-1])
             return off + deviation * z, expected, z.detach() > 0
+        if kind == "topk_greedy":
+            chosen = deviation.detach().abs().topk(int(self.greedy_k[layer]), dim=-1).indices
+            keep = torch.zeros_like(acts, dtype=torch.bool).scatter_(-1, chosen, True)
+            return off + deviation * keep, keep.sum(-1).to(acts.dtype), keep
         if kind == "topk_layer":
             how = self.cfg.mask.score
             score = deviation.detach().abs()

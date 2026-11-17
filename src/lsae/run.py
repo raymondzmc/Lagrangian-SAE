@@ -122,6 +122,8 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
         "eval": _evaluate(cfg, model, trainable, store),
         "environment": environment(cfg.run.device),
     }
+    if getattr(trainable, "greedy_history", None):
+        final["greedy"] = {"allocation": trainable.greedy_k.tolist(), "history": trainable.greedy_history}
     matched = _evaluate_matched(cfg, model, trainable, store)
     if matched is not None:
         final["eval_matched"] = matched

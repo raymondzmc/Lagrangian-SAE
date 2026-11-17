@@ -80,7 +80,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
             state = torch.load(Path(cfg.run.init_from) / "checkpoint.pt", map_location=device, weights_only=True)
             trainable.load_mask(state["trainable"])
         else:
-            head = full_order[:section.calibration_batches * cfg.data.batch_contexts]
+            n_head = max(section.calibration_batches, getattr(section.mask, "greedy_batches", 0))
+            head = full_order[:n_head * cfg.data.batch_contexts]
             trainable.prepare(list(TokenSource(train_tokens, cfg.data.batch_contexts, device, order=head)))
 
     optim = cfg.optim

@@ -272,11 +272,25 @@ class NeuronMask(nn.Module):
             return torch.zeros_like(score, dtype=torch.bool).scatter_(-1, chosen, True).view(
                 *score.shape[:2], self.n_layers, self.n_neurons)
 
-    def _mask_layer(self, layer: int, acts: torch.Tensor, pooled: torch.Tensor | None, training: bool):
-        """One layer's masked activations, the number kept per token, and which were kept."""
+    def _mask_layer(self, layer: int, acts: torch.Tensor, pooled: torch.Tensor | None, training: bool,
+                    counterfactual: torch.Tensor | None = None):
+        """One layer's masked activations, the number kept per token, and which were kept. With ``counterfactual``
+        (the layer's activations on another input, same shape) a dropped neuron takes that value instead of its off
+        value; what is kept is decided as before."""
         kind = self.cfg.mask.kind
         off = self.baseline[layer]
         deviation = acts - off
+        if counterfactual is not None:
+            out, count, keep = self._mask_layer(layer, acts, pooled, training)
+            if kind == "threshold" and training:
+                theta = self.threshold[layer] * self.gate_scale
+                gate = step(deviation.abs() / self._scale(layer), theta, self.cfg.mask.bandwidth)
+                estimate = (acts - counterfactual) * gate
+                value = torch.where(keep, acts, counterfactual)
+                return value.detach() + estimate - estimate.detach(), count, keep
+            if kind == "hard_concrete" and training:
+                raise NotImplementedError("a hard-concrete mask is not trained with counterfactual off values")
+            return torch.where(keep, acts, counterfactual), count, keep
         if kind == "threshold":
             magnitude = deviation.abs() / self._scale(layer)
             theta = self.threshold[layer]
@@ -322,15 +336,21 @@ class NeuronMask(nn.Module):
             keep = pooled[:, :, layer]
         return off + deviation * keep, keep.sum(-1).to(acts.dtype), keep
 
-    def _run(self, tokens: torch.Tensor, training: bool):
-        """Masked forward pass: logits, per-layer counts ([contexts, positions] each) and keep masks."""
+    def _run(self, tokens: torch.Tensor, training: bool, counterfactual: torch.Tensor | None = None):
+        """Masked forward pass: logits, per-layer counts ([contexts, positions] each) and keep masks. With
+        ``counterfactual`` tokens of the same shape, dropped neurons take their activations on those tokens."""
         self._require_prepared()
+        patched = None
+        if counterfactual is not None:
+            with torch.no_grad():
+                patched = self._clean_activations(counterfactual)
         self._batch_key = int(tokens.long().sum()) % 1_000_000_007 if getattr(self.cfg.mask, "score", None) == "random" else 0
         pooled = self._pooled(tokens) if self.cfg.mask.kind == "topk_pooled" else None
         counts, kept = [], []
 
         def mask(layer: int, acts: torch.Tensor) -> torch.Tensor:
-            out, count, keep = self._mask_layer(layer, acts, pooled, training)
+            out, count, keep = self._mask_layer(layer, acts, pooled, training,
+                                                None if patched is None else patched[:, :, layer])
             counts.append(count)
             kept.append(keep)
             return out
@@ -345,29 +365,32 @@ class NeuronMask(nn.Module):
         return written + mlp_in @ self.correction_weight[layer] + self.correction_bias[layer]
 
     @torch.no_grad()
-    def kept(self, tokens: torch.Tensor) -> torch.Tensor:
+    def kept(self, tokens: torch.Tensor, counterfactual: torch.Tensor | None = None) -> torch.Tensor:
         """Which neurons the mask keeps, as used at inference: [contexts, positions, layers, neurons]."""
-        _, _, kept = self._run(tokens, training=False)
+        _, _, kept = self._run(tokens, training=False, counterfactual=counterfactual)
         return torch.stack(kept, dim=2)
 
     @torch.no_grad()
-    def masked(self, tokens: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def masked(self, tokens: torch.Tensor, counterfactual: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Logits, kept counts [contexts, positions, layers] and keep masks [contexts, positions, layers, neurons]."""
-        logits, counts, kept = self._run(tokens, training=False)
+        logits, counts, kept = self._run(tokens, training=False, counterfactual=counterfactual)
         return logits, torch.stack(counts, dim=-1), torch.stack(kept, dim=2)
 
     @torch.no_grad()
-    def masked_logits(self, tokens: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def masked_logits(self, tokens: torch.Tensor, counterfactual: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
         """Logits of the masked model and the number of kept neurons, [contexts, positions, layers]."""
-        logits, counts, _ = self._run(tokens, training=False)
+        logits, counts, _ = self._run(tokens, training=False, counterfactual=counterfactual)
         return logits, torch.stack(counts, dim=-1)
 
-    def training_step(self, tokens: torch.Tensor) -> StepOutput:
+    def training_step(self, tokens: torch.Tensor, counterfactual: torch.Tensor | None = None,
+                      positions: slice | None = None) -> StepOutput:
+        """``counterfactual``: dropped neurons take their activations on these tokens. ``positions``: the positions
+        whose KL is the loss (every scored one if not given; the last one, for a task read at its answer)."""
         with torch.no_grad():
             clean = forward(self.model, tokens).logits.log_softmax(-1)
-        logits, counts, _ = self._run(tokens, training=True)
+        logits, counts, _ = self._run(tokens, training=True, counterfactual=counterfactual)
         masked = logits.log_softmax(-1)
-        kl = (clean.exp() * (clean - masked)).sum(-1)[:, self.first:]
+        kl = (clean.exp() * (clean - masked)).sum(-1)[:, positions if positions is not None else slice(self.first, None)]
         per_layer = [c[:, self.first:].flatten() for c in counts]
         total = torch.stack(per_layer).sum(0)
         named = {"active": Count(ste=total, hard=total.detach())}

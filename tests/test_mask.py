@@ -521,3 +521,40 @@ def test_hard_concrete_gates_can_start_all_open():
     m.prepare([tokens(seed=0), tokens(seed=1)])
     assert torch.equal(m.log_alpha, torch.full_like(m.log_alpha, 10.0))
     assert m.expected_open().sum().item() == pytest.approx(N_LAYERS * N_NEURONS, rel=1e-3)
+
+
+# ------------------------------------------------------------------ counterfactual off values (plan of 2026-11-17, task 11)
+
+
+def test_with_the_counterfactual_equal_to_the_input_the_masked_model_is_the_model_at_any_budget():
+    model = unsettled(tiny_model())
+    batch = tokens(seed=3)
+    clean = fused_forward(model, batch).logits
+    for m in (thresholds(model, active=4.0), make(model, kind="topk_layer", k=[3, 5])):
+        if not bool(m.prepared):
+            m.prepare([tokens(seed=0), tokens(seed=1)])
+        assert torch.allclose(m.masked_logits(batch, counterfactual=batch)[0], clean, atol=1e-5)
+
+
+def test_with_every_neuron_kept_it_is_the_clean_run_and_with_none_kept_the_counterfactual_run():
+    model = unsettled(tiny_model())
+    batch, other = tokens(seed=3), tokens(seed=4)
+    m = thresholds(model)
+    with torch.no_grad():
+        m.threshold.fill_(0.0)
+    assert torch.allclose(m.masked_logits(batch, counterfactual=other)[0], fused_forward(model, batch).logits, atol=1e-5)
+    with torch.no_grad():
+        m.threshold.fill_(1e9)
+    captured = {}
+    for layer in range(N_LAYERS):
+        captured[layer] = fused_forward(model, other, capture={(layer, "mlp_post")}).captured[layer, "mlp_post"]
+    patched = fused_forward(model, batch, mlp_post=lambda layer, acts: captured[layer]).logits
+    assert torch.allclose(m.masked_logits(batch, counterfactual=other)[0], patched, atol=1e-5)
+
+
+def test_thresholds_learn_with_counterfactual_off_values():
+    model = unsettled(tiny_model())
+    m = thresholds(model)
+    out = m.training_step(tokens(seed=3), counterfactual=tokens(seed=4))
+    out.task_loss.backward()
+    assert m.threshold.grad is not None and bool((m.threshold.grad != 0).any())

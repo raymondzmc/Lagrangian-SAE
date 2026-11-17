@@ -1,33 +1,399 @@
 """The plan of 2026-11-17 (plans/2026-11-17-icml-neuron-basis.md): learned thresholds on the model's own neurons
-against stronger baselines, at higher shares and on a larger model.
+against stronger baselines, at higher shares and on a larger model. Gates 1 and 3 are here; gate 2's ablations are
+in ``neuron_ablations``.
 
-Settings and the learned arm are T3's (``lsae.experiments.t3``). ``QWEN15`` is Qwen2.5-1.5B, which reads the token
-file of Qwen2.5-0.5B (the two tokenizers are checked to agree before any run, ``scripts/check_tokenizers.py``).
+Settings and the learned arm are T3's (``lsae.experiments.t3``). Runs are named ``<test>-<arm>-K<K>-s<seed>`` with
+test ``ng`` (GPT-2 small), ``nq`` (Qwen2.5-0.5B) or ``nq15`` (Qwen2.5-1.5B). ``QWEN15`` reads the token file of
+Qwen2.5-0.5B (the tokenizers agree: ``scripts/check_tokenizers.py``) and takes 4 contexts a step, as 8 do not fit a
+24 GB card (gate 0's pilot); T3's 5,000 steps are kept.
 
-``timing_configs`` is gate 0's pilot: a tenth of one threshold run on the larger model at 5% of its neurons, at
-8 contexts a step and again at 4 in case 8 do not fit a 24 GB card.
+Every arm is scored twice: as it ran, and with its count matched to K (a threshold arm's common scale solved on
+the first validation rows; ``eval_matched``). The rule reads ``eval_matched``.
+
+The learned mask at T3's three budgets is T3's own run, scored again here at a matched count by a run of zero
+steps that starts from its checkpoint (``M-dual`` with ``run.init_from``). New learned runs log every step, score
+their validation rows at 90% and 100% of training, and keep the mean of each threshold over the last 5% of steps.
+
+Arm sets (section 2 of the plan): ``UNTRAINED`` compete for "the best competing arm"; ``REFERENCES`` and
+``MODIFYING`` are reported only.
 """
 
+import copy
 import dataclasses
+import math
+import re
+import statistics
 
 from lsae.experiments import t3
 
 STEP_SIZE, PROPORTIONAL_GAIN, LR = 0.1, 1.0, 0.1  # what T3's pilots chose, on both of its models
+SHARES = (0.02, 0.05, 0.10, 0.30, 0.50)
+SEEDS = t3.SEEDS
+LEAD, FAIL = 0.30, 0.15
+ON_TARGET = 0.01  # a cell is read only if its test count is within 1% of K
+AVERAGE_SHARE = 0.05
+CORRECTION_RATES = (1e-4, 1e-3)
+CORRECTION_SHARES = (0.05, 0.30)
+GREEDY_MOVES = {"topk-greedy-m5": 0.05, "topk-greedy-m10": 0.10}
 
+GPT2 = dataclasses.replace(t3.GPT2, test="ng", eval_contexts=1000)
+QWEN = dataclasses.replace(t3.QWEN, test="nq", eval_contexts=2000)
 QWEN15 = dataclasses.replace(t3.QWEN, test="nq15", model="Qwen/Qwen2.5-1.5B", n_layers=28, n_neurons=8960,
                              budgets=(12544, 75264),  # 448 and 2,688 neurons a layer: 5% and 30% of 250,880
+                             train_contexts=20000,    # 5,000 steps of 4 contexts of 256 tokens
                              pilot_contexts=4000, eval_contexts=2000, pilot_eval_contexts=96)
+SETTINGS = {"ng": GPT2, "t3": GPT2, "nq": QWEN, "t3q": QWEN, "nq15": QWEN15}
+CONTEXTS_A_STEP = {"ng": 8, "nq": 8, "nq15": 4}
+SOLVE_CONTEXTS = {"ng": 100, "nq": 400, "nq15": 400}
+MODELS = {"gpt2": GPT2, "qwen": QWEN, "qwen15": QWEN15}
+
+UNTRAINED = ("topk-uniform", "topk-pooled", "topk-contrib", "topk-pooled-contrib", "M-pct", "L-pct", "topk-realloc",
+             "topk-greedy")
+STATIC_UNTRAINED = ("topk-uniform", "topk-pooled", "topk-contrib", "topk-pooled-contrib", "M-pct", "L-pct")
+REFERENCES = ("attribution", "topk-random", "topk-inverse")
+MODIFYING = ("topk-uniform+corr", "M-dual+corr")
+LEARNED = "M-dual"
 
 
-def learned(setting: t3.Setting, budget: int, seed: int) -> dict:
-    """T3's learned thresholds under one multiplier, with the settings T3 chose."""
-    return t3.config("M-dual", budget, seed, step_size=STEP_SIZE, proportional_gain=PROPORTIONAL_GAIN, lr=LR, setting=setting)
+def budget(setting: t3.Setting, share: float) -> int:
+    """K for a share of all MLP neurons: the nearest multiple of the number of layers."""
+    return round(share * setting.n_layers * setting.n_neurons / setting.n_layers) * setting.n_layers
+
+
+def budgets(setting: t3.Setting) -> list[int]:
+    return list(setting.budgets) if setting is QWEN15 else [budget(setting, share) for share in SHARES]
+
+
+def steps(setting: t3.Setting) -> int:
+    return setting.train_contexts // CONTEXTS_A_STEP[setting.test]
+
+
+# ----------------------------------------------------------------------------------- configs
+
+
+def _finish(c: dict, setting: t3.Setting, arm: str, k: int, seed: int) -> dict:
+    contexts = CONTEXTS_A_STEP[setting.test]
+    c["run"].update({"name": f"{setting.test}-{arm}-K{k}-s{seed}", "test": setting.test, "arm": arm})
+    c["data"]["batch_contexts"] = contexts
+    split = c["eval"]["split"]
+    scored = setting.eval_contexts if split == "test" else setting.val[1] - setting.val[0]
+    c["eval"].update({"contexts": scored, "batch_contexts": contexts,
+                      "matched": {"target_l0": float(k), "split": "val", "contexts": SOLVE_CONTEXTS[setting.test],
+                                  "tolerance": 0.001}})
+    if setting is QWEN15:
+        c["trainable"]["calibration_batches"] = 32  # the 16 batches of 8 contexts the smaller model calibrates on
+    return c
+
+
+def _learned(c: dict, setting: t3.Setting, k: int) -> dict:
+    c["optim"].update({"lr": LR, "train_contexts": setting.train_contexts})
+    c["objective"]["terms"] = [{
+        "count": "active", "target": float(k), "sense": "upper", "penalty": {"kind": "hinge", "rho": 0.0},
+        "controller": {"kind": "pi", "step_size": STEP_SIZE, "proportional_gain": PROPORTIONAL_GAIN, "initial": 0.0}}]
+    c["log"].update({"every_steps": 1, "validate_at": [0.9, 1.0]})
+    n = steps(setting)
+    c["trainable"]["mask"]["average_from_step"] = n - round(AVERAGE_SHARE * n)
+    return c
+
+
+def config(arm: str, setting: t3.Setting, k: int, seed: int, *, per_layer: list[int] | None = None,
+           lr: float | None = None, start: str | None = None, coefficient: float | None = None) -> dict:
+    """One run of the plan. ``per_layer``: topk-realloc's allocation. ``lr``: a pilot's or the chosen rate of a
+    correction or a static mask. ``start``: the run whose mask a zero-step rescoring or a correction starts from.
+    ``coefficient``: a fixed coefficient per active neuron."""
+    layers = setting.n_layers
+    if arm in ("topk-uniform", "topk-pooled", "topk-contrib", "topk-pooled-contrib", "M-pct", "topk-realloc",
+               "topk-uniform-zero"):
+        c = t3.config(arm, k, seed, per_layer=per_layer, setting=setting)
+    else:
+        c = t3.config("M-pct", k, seed, setting=setting)  # T3's mask settings, nothing trained
+        mask = c["trainable"]["mask"]
+        if arm == "L-pct":
+            mask["per"] = "layer"
+        elif arm in ("topk-random", "topk-inverse"):
+            c["trainable"]["mask"] = {"kind": "topk_layer", "k": [k // layers] * layers, "score": arm.split("-")[1]}
+            if arm == "topk-random":
+                c["trainable"]["mask"]["seed"] = seed
+        elif arm == "attribution":
+            c["trainable"]["mask"] = {"kind": "topk_pooled", "k": k, "score": "attribution"}
+        elif arm in GREEDY_MOVES or arm == "topk-greedy":
+            if arm == "topk-greedy" and lr is None:
+                raise ValueError("topk-greedy needs the chosen move share, passed as lr")
+            share = GREEDY_MOVES.get(arm, lr)
+            c["trainable"]["mask"] = {"kind": "topk_greedy", "k": k, "move_share": share, "greedy_batches": 3 * layers}
+            if arm in GREEDY_MOVES:  # a pilot: scored on the validation rows, which choose the move
+                c["eval"]["split"] = "val"
+        elif arm in (LEARNED, "M-dual-check", "M-layer", "M-dual-zero"):
+            if arm == LEARNED and start is not None:  # T3's own run, scored again from its checkpoint
+                c["run"]["init_from"] = f"starts/{start}"
+            else:
+                _learned(c, setting, k)
+                if arm == "M-layer":
+                    mask["per"] = "layer"
+                if arm == "M-dual-zero":
+                    c["trainable"]["off_value"] = "zero"
+        elif arm == "M-dual-perlayer":
+            _learned(c, setting, k)
+            term = c["objective"]["terms"][0]
+            c["objective"]["terms"] = [{**copy.deepcopy(term), "count": f"active_l{layer}", "target": float(k // layers)}
+                                       for layer in range(layers)]
+        elif arm.startswith("M-fixed-"):
+            if coefficient is None:
+                raise ValueError(f"{arm} needs a coefficient")
+            _learned(c, setting, k)
+            c["objective"]["terms"] = [{"count": "active", "target": float(k), "sense": "upper", "penalty": {"kind": "linear"},
+                                        "controller": {"kind": "fixed", "value": float(coefficient)}}]
+        elif arm.startswith("HC-static"):
+            if lr is None:
+                raise ValueError(f"{arm} needs a learning rate")
+            _learned(c, setting, k)
+            c["trainable"]["mask"] = {"kind": "hard_concrete", "initial_active": float(k)}
+            c["optim"]["lr"] = float(lr)
+        elif arm.startswith("topk-uniform+corr") or arm == "M-dual+corr":
+            if lr is None:
+                raise ValueError(f"{arm} needs a learning rate")
+            if arm == "M-dual+corr":
+                if start is None:
+                    raise ValueError("M-dual+corr needs the learned run it starts from")
+                c["run"]["init_from"] = f"starts/{start}"
+            else:
+                c["trainable"]["mask"] = {"kind": "topk_layer", "k": [k // layers] * layers}
+            c["trainable"].update({"correction": "linear", "train": "correction"})
+            c["optim"].update({"lr": float(lr), "train_contexts": setting.train_contexts})
+            c["log"].update({"every_steps": 1, "validate_at": [0.9, 1.0]})
+        else:
+            raise ValueError(f"unknown arm {arm!r}")
+    return _finish(c, setting, arm, k, seed)
+
+
+def rate_tag(lr: float) -> str:
+    return f"lr{lr:g}"
+
+
+OLD = {"ng": "t3", "nq": "t3q"}  # the T3 test whose runs this plan scores again
+
+
+def gate1_static_configs(realloc: dict[tuple[str, int, int], list[int]]) -> list[dict]:
+    """Gate 1's runs that need no result of this plan: the learned mask at 30% and 50%, T3's learned runs scored
+    again, the convergence check, every untrained arm and reference at five budgets, the greedy and correction
+    pilots, and re-allocated top-k at T3's budgets with T3's own allocations (``realloc``: (T3 test, K, seed) to the
+    per-layer k of T3's ``topk-realloc`` run)."""
+    out = []
+    for setting in (GPT2, QWEN):
+        old = OLD[setting.test]
+        for k in budgets(setting):
+            for seed in SEEDS:
+                out += [config(arm, setting, k, seed) for arm in STATIC_UNTRAINED + REFERENCES]
+                if k not in setting.budgets:
+                    out.append(config(LEARNED, setting, k, seed))
+                else:
+                    out.append(config(LEARNED, setting, k, seed, start=f"{old}-M-dual-K{k}-s{seed}"))
+                    out.append(config("topk-realloc", setting, k, seed, per_layer=realloc[old, k, seed]))
+            out += [config(arm, setting, k, SEEDS[0]) for arm in GREEDY_MOVES]
+        out.append(config("M-dual-check", setting, budget(setting, 0.05), SEEDS[0]))
+        for share in CORRECTION_SHARES:
+            out += [config(f"topk-uniform+corr-{rate_tag(lr)}", setting, budget(setting, share), SEEDS[0], lr=lr)
+                    for lr in CORRECTION_RATES]
+    return out
+
+
+def chosen_rate(finals: list[dict], test: str, k: int, prefix: str, rates) -> float | None:
+    """The pilot rate with the lowest validation KL at the end of training; None until every pilot is in."""
+    scores = {}
+    for lr in rates:
+        f = next((f for f in finals if f["run"] == f"{test}-{prefix}-{rate_tag(lr)}-K{k}-s{SEEDS[0]}"), None)
+        if f is None or not f.get("validation"):
+            return None
+        scores[lr] = f["validation"][-1]["kl"]
+    return min(scores, key=scores.get)
+
+
+def chosen_move(finals: list[dict], test: str, k: int) -> float | None:
+    """The greedy move share whose pilot has the lower KL on the validation rows at a matched count."""
+    scores = {}
+    for arm, share in GREEDY_MOVES.items():
+        f = next((f for f in finals if f["run"] == f"{test}-{arm}-K{k}-s{SEEDS[0]}"), None)
+        if f is None:
+            return None
+        scores[share] = f["eval_matched"]["kl"]
+    return min(scores, key=scores.get)
+
+
+def gate1_derived_configs(finals: list[dict]) -> list[dict]:
+    """What needs this plan's own runs: re-allocated top-k at 30% and 50% from the new learned runs, the greedy
+    allocation at its chosen move on three seeds, and both corrections at the chosen rate on three seeds."""
+    out = []
+    for setting in (GPT2, QWEN):
+        for k in budgets(setting):
+            for seed in SEEDS:
+                f = next((f for f in finals if f["run"] == f"{setting.test}-{LEARNED}-K{k}-s{seed}"), None)
+                if f is not None and f.get("steps", 0) > 0:  # a new learned run, not T3's scored again
+                    per_layer = t3.round_allocation(f["eval_matched"]["active_per_layer"], total=k)
+                    out.append(config("topk-realloc", setting, k, seed, per_layer=per_layer))
+            move = chosen_move(finals, setting.test, k)
+            if move is not None:
+                out += [config("topk-greedy", setting, k, seed, lr=move) for seed in SEEDS]
+        for share in CORRECTION_SHARES:
+            k = budget(setting, share)
+            lr = chosen_rate(finals, setting.test, k, "topk-uniform+corr", CORRECTION_RATES)
+            if lr is None:
+                continue
+            out += [config("topk-uniform+corr", setting, k, seed, lr=lr) for seed in SEEDS]
+            for seed in SEEDS:
+                start = f"{OLD[setting.test]}-M-dual-K{k}-s{seed}" if k in setting.budgets else f"{setting.test}-M-dual-K{k}-s{seed}"
+                out.append(config("M-dual+corr", setting, k, seed, lr=lr, start=start))
+    return out
+
+
+# ----------------------------------------------------------------------------------- reading
+
+
+_NAME = re.compile(r"(?P<test>[a-z0-9]+)-(?P<arm>.+)-K(?P<k>\d+)-s(?P<seed>\d+)")
+
+
+def key(final: dict) -> tuple[str, str, int, int]:
+    """(test, arm, K, seed) from a run named ``<test>-<arm>-K<K>-s<seed>``."""
+    match = _NAME.fullmatch(final["run"])
+    if match is None:
+        raise ValueError(f"cannot read test, arm, K and seed from {final['run']!r}")
+    return match["test"], match["arm"], int(match["k"]), int(match["seed"])
+
+
+def _cell(finals: list[dict], setting: t3.Setting, arm: str, k: int) -> dict[int, dict]:
+    """The matched scores of an arm at one model and K, by seed; only this plan's runs (T3's are rescored here)."""
+    return {key(f)[3]: f["eval_matched"] for f in finals
+            if "eval_matched" in f and key(f)[0] == setting.test and key(f)[1:3] == (arm, k)}
+
+
+def on_target(scored: dict, k: int) -> bool:
+    return abs(scored["active"] - k) <= ON_TARGET * k
+
+
+def lead(finals: list[dict], arm: str, competitor: str, setting: t3.Setting, k: int) -> dict | None:
+    """``1 - KL(arm) / KL(competitor)`` by seed at a matched count; None unless both have every seed."""
+    mine, theirs = _cell(finals, setting, arm, k), _cell(finals, setting, competitor, k)
+    if not all(seed in mine and seed in theirs for seed in SEEDS):
+        return None
+    by_seed = [1 - mine[s]["kl"] / theirs[s]["kl"] for s in SEEDS]
+    mean = statistics.fmean(by_seed)
+    if not all(on_target(scored, k) for cell in (mine, theirs) for scored in cell.values()):
+        standing = "off target"
+    elif all(value >= LEAD for value in by_seed):
+        standing = "lead"
+    elif mean < FAIL:
+        standing = "fail"
+    else:
+        standing = "unresolved"
+    return {"by_seed": by_seed, "mean": mean, "standing": standing}
+
+
+def mean_kl(finals: list[dict], setting: t3.Setting, arm: str, k: int) -> float | None:
+    cell = _cell(finals, setting, arm, k)
+    return statistics.fmean(cell[s]["kl"] for s in SEEDS) if all(s in cell for s in SEEDS) else None
+
+
+def best_untrained(finals: list[dict], setting: t3.Setting, k: int, arms=UNTRAINED) -> str | None:
+    """The untrained arm with the lowest mean KL at a matched count; None until every one has every seed."""
+    means = {arm: mean_kl(finals, setting, arm, k) for arm in arms}
+    if any(value is None for value in means.values()):
+        return None
+    return min(means, key=means.get)
+
+
+def gate1(finals: list[dict]) -> dict:
+    """Pass: a lead at three or more of the five budgets on both models. Fail: a fail at three or more on either.
+    Otherwise unresolved; None until every cell can be read."""
+    rows, outcome = [], None
+    leads, fails, complete = {}, {}, True
+    for setting in (GPT2, QWEN):
+        leads[setting.test] = fails[setting.test] = 0
+        for k in budgets(setting):
+            best = best_untrained(finals, setting, k)
+            result = lead(finals, LEARNED, best, setting, k) if best is not None else None
+            rows.append({"model": setting.model, "k": k, "best": best, "lead": result})
+            if result is None:
+                complete = False
+                continue
+            leads[setting.test] += result["standing"] == "lead"
+            fails[setting.test] += result["standing"] == "fail"
+    if complete:
+        if all(n >= 3 for n in leads.values()):
+            outcome = "pass"
+        elif any(n >= 3 for n in fails.values()):
+            outcome = "fail"
+        else:
+            outcome = "unresolved"
+    return {"rows": rows, "outcome": outcome}
+
+
+def gate3_arms(finals: list[dict]) -> list[str]:
+    """Uniform top-k and the two untrained arms with the lowest mean KL on Qwen2.5-0.5B at 5% and at 30%."""
+    arms = ["topk-uniform"]
+    for share in (0.05, 0.30):
+        k = budget(QWEN, share)
+        means = {arm: mean_kl(finals, QWEN, arm, k) for arm in UNTRAINED}
+        ranked = sorted((value, arm) for arm, value in means.items() if value is not None)
+        arms += [arm for _, arm in ranked[:2] if arm not in arms]
+    return arms
+
+
+def gate3_configs(arms: list[str], finals: list[dict]) -> list[dict]:
+    out = []
+    for k in QWEN15.budgets:
+        for seed in SEEDS:
+            out.append(config(LEARNED, QWEN15, k, seed))
+            for arm in arms:
+                if arm == "topk-realloc":
+                    continue  # needs the learned run's allocation: derived after it
+                if arm == "topk-greedy":
+                    out.append(config("topk-greedy", QWEN15, k, seed, lr=chosen_move(finals, QWEN.test, budget(QWEN, 0.05)) or 0.05))
+                else:
+                    out.append(config(arm, QWEN15, k, seed))
+        lr = chosen_rate(finals, QWEN.test, budget(QWEN, 0.05), "topk-uniform+corr", CORRECTION_RATES) or CORRECTION_RATES[1]
+        out.append(config("topk-uniform+corr", QWEN15, k, SEEDS[0], lr=lr))
+    return out
+
+
+def gate3(finals: list[dict], arms: list[str]) -> dict:
+    """Pass: a lead over the best of ``arms`` at both budgets. Fail: a fail at both. Otherwise unresolved."""
+    rows = []
+    for k in QWEN15.budgets:
+        best = best_untrained(finals, QWEN15, k, [a for a in arms if a in UNTRAINED])
+        rows.append({"model": QWEN15.model, "k": k, "best": best,
+                     "lead": lead(finals, LEARNED, best, QWEN15, k) if best else None})
+    standings = [row["lead"]["standing"] if row["lead"] else None for row in rows]
+    outcome = None
+    if None not in standings:
+        outcome = "pass" if all(s == "lead" for s in standings) else "fail" if all(s == "fail" for s in standings) else "unresolved"
+    return {"rows": rows, "outcome": outcome}
+
+
+def kl_crossing(finals: list[dict], setting: t3.Setting, arm: str, level: float = 0.1) -> float | None:
+    """The share at which an arm's mean KL first falls under ``level``, interpolated in log share; None if never."""
+    points = [(k / (setting.n_layers * setting.n_neurons), mean_kl(finals, setting, arm, k)) for k in budgets(setting)]
+    points = [(s, v) for s, v in points if v is not None]
+    for (s0, v0), (s1, v1) in zip(points, points[1:]):
+        if v0 >= level > v1:
+            t = (math.log(v0) - math.log(level)) / (math.log(v0) - math.log(v1))
+            return math.exp(math.log(s0) + t * (math.log(s1) - math.log(s0)))
+    if points and points[0][1] < level:
+        return points[0][0]
+    return None
+
+
+# ----------------------------------------------------------------------------------- the timing pilot
+
+
+def learned(setting: t3.Setting, k: int, seed: int) -> dict:
+    """T3's learned thresholds under one multiplier, with the settings T3 chose (gate 0's pilot)."""
+    return t3.config("M-dual", k, seed, step_size=STEP_SIZE, proportional_gain=PROPORTIONAL_GAIN, lr=LR, setting=setting)
 
 
 def timing_configs(setting: t3.Setting = QWEN15) -> list[dict]:
     out = []
+    pilot = dataclasses.replace(setting, train_contexts=40000)  # as the pilot ran it, before 4 contexts were chosen
     for contexts in (8, 4):
-        c = learned(setting, setting.budgets[0], 42)
+        c = learned(pilot, setting.budgets[0], 42)
         arm = f"M-timing-b{contexts}"
         c["run"].update({"name": f"{setting.test}-{arm}-K{setting.budgets[0]}-s42", "arm": arm})
         c["data"]["batch_contexts"] = contexts
@@ -35,3 +401,28 @@ def timing_configs(setting: t3.Setting = QWEN15) -> list[dict]:
         c["eval"] = {"split": "val", "contexts": setting.pilot_eval_contexts, "batch_contexts": contexts, "spliced_loss": False}
         out.append(c)
     return out
+
+
+# ----------------------------------------------------------------------------------- from runs/
+
+
+def t3_realloc(runs_dir) -> dict[tuple[str, int, int], list[int]]:
+    """(T3 test, K, seed) to the per-layer k T3's re-allocated top-k used, read from its run configs."""
+    from pathlib import Path
+
+    import yaml
+
+    out = {}
+    for path in sorted(Path(runs_dir).glob("t3*-topk-realloc-K*-s*/config.yaml")):
+        c = yaml.safe_load(path.read_text())
+        test, _, k, seed = key({"run": c["run"]["name"]})
+        if (path.parent / "final.json").exists():
+            out[test, k, seed] = list(c["trainable"]["mask"]["k"])
+    return out
+
+
+def finals_by_name(runs_dir, pattern: str = "*") -> dict[str, dict]:
+    import json
+    from pathlib import Path
+
+    return {p.parent.name: json.loads(p.read_text()) for p in sorted(Path(runs_dir).glob(f"{pattern}/final.json"))}

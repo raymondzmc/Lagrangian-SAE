@@ -26,6 +26,142 @@ def test_the_timing_pilot_is_a_tenth_of_one_threshold_run_at_eight_contexts_and_
     # and the full run is T3's Qwen run on the larger model at its own budget
     small = t3.config("M-dual", 5832, 42, step_size=0.1, proportional_gain=1.0, lr=0.1, setting=t3.QWEN)
     assert differing(full, small) == {"run.name", "run.test", "model.name", "trainable.mask.initial_active", "objective.terms",
-                                      "eval.contexts"}   # scored on all 2,000 test contexts, where T3 used 800
+                                      "eval.contexts",   # scored on all 2,000 test contexts, where T3 used 800
+                                      "optim.train_contexts"}   # 5,000 steps of 4 contexts once the pilot had run
     assert full["eval"]["contexts"] == 2000
     assert full["objective"]["terms"][0]["target"] == 12544.0
+
+
+# ------------------------------------------------------------------------------ gate 1's configs (task 8)
+
+
+def realloc():
+    return {(old, k, seed): [k // s.n_layers] * s.n_layers for old, s in (("t3", neurons.GPT2), ("t3q", neurons.QWEN))
+            for k in s.budgets for seed in neurons.SEEDS}
+
+
+def by_name(configs):
+    return {c["run"]["name"]: c for c in configs}
+
+
+def test_budgets_are_the_plans_table():
+    assert neurons.budgets(neurons.GPT2) == [732, 1848, 3684, 11064, 18432]
+    assert neurons.budgets(neurons.QWEN) == [2328, 5832, 11664, 35016, 58368]
+    assert neurons.budgets(neurons.QWEN15) == [12544, 75264]
+
+
+def test_every_static_gate_1_config_validates_and_is_named_by_test_arm_budget_and_seed():
+    runs = by_name(neurons.gate1_static_configs(realloc()))
+    for name, c in runs.items():
+        RunConfig.model_validate(c)
+        assert neurons.key({"run": name})[1] == c["run"]["arm"]
+    assert len(runs) == 2 * 5 * 3 * (6 + 3 + 1) + 2 * 3 * 3 + 2 * 5 * 2 + 2 + 2 * 2 * 2
+    assert "ng-M-dual-K11064-s0" in runs and "nq-attribution-K58368-s1" in runs and "ng-topk-realloc-K732-s42" in runs
+
+
+def test_the_learned_arm_at_a_new_budget_is_t3s_run_with_per_step_logs_two_validation_points_and_an_average():
+    ours = by_name(neurons.gate1_static_configs(realloc()))["ng-M-dual-K11064-s42"]
+    theirs = t3.config("M-dual", 11064, 42, step_size=0.1, proportional_gain=1.0, lr=0.1, setting=t3.GPT2)
+    assert differing(ours, theirs) == {"run.name", "run.test", "log.every_steps", "log.validate_at", "eval.contexts",
+                                       "eval.matched", "trainable.mask.average_from_step"}
+    assert ours["trainable"]["mask"]["average_from_step"] == 2500 - 125 and ours["log"]["validate_at"] == [0.9, 1.0]
+    assert ours["eval"]["matched"] == {"target_l0": 11064.0, "split": "val", "contexts": 100, "tolerance": 0.001}
+
+
+def test_t3s_learned_runs_are_scored_again_from_their_checkpoints_by_runs_of_no_steps():
+    c = by_name(neurons.gate1_static_configs(realloc()))["nq-M-dual-K5832-s0"]
+    cfg = RunConfig.model_validate(c)
+    assert c["run"]["init_from"] == "starts/t3q-M-dual-K5832-s0" and cfg.n_steps == 0
+    t3_mask = t3.config("M-dual", 5832, 0, step_size=0.1, proportional_gain=1.0, lr=0.1, setting=t3.QWEN)["trainable"]
+    assert c["trainable"] == t3_mask                                     # the same mask, so its checkpoint loads
+    assert c["eval"]["contexts"] == 2000 and c["eval"]["matched"]["contexts"] == 400
+
+
+def test_the_references_and_baselines_are_the_masks_the_plan_defines():
+    runs = by_name(neurons.gate1_static_configs(realloc()))
+    assert runs["ng-L-pct-K1848-s0"]["trainable"]["mask"] == {"kind": "threshold", "bandwidth": 0.2, "initial_active": 1848.0, "per": "layer"}
+    assert runs["ng-topk-random-K1848-s1"]["trainable"]["mask"] == {"kind": "topk_layer", "k": [154] * 12, "score": "random", "seed": 1}
+    assert runs["ng-topk-inverse-K1848-s1"]["trainable"]["mask"]["score"] == "inverse"
+    assert runs["ng-attribution-K1848-s1"]["trainable"]["mask"] == {"kind": "topk_pooled", "k": 1848, "score": "attribution"}
+    greedy = runs["nq-topk-greedy-m10-K5832-s42"]
+    assert greedy["trainable"]["mask"] == {"kind": "topk_greedy", "k": 5832, "move_share": 0.1, "greedy_batches": 72}
+    assert greedy["eval"]["split"] == "val" and greedy["eval"]["contexts"] == 1000
+    corr = runs["ng-topk-uniform+corr-lr0.001-K11064-s42"]
+    assert corr["trainable"]["correction"] == "linear" and corr["trainable"]["train"] == "correction"
+    assert corr["objective"]["terms"] == [] and RunConfig.model_validate(corr).n_steps == 2500
+
+
+def test_the_larger_model_takes_four_contexts_a_step_for_t3s_steps_and_calibrates_on_as_many_tokens():
+    c = neurons.config("M-dual", neurons.QWEN15, 12544, 0)
+    cfg = RunConfig.model_validate(c)
+    assert cfg.n_steps == 5000 and c["data"]["batch_contexts"] == 4 and c["trainable"]["calibration_batches"] == 32
+
+
+# ------------------------------------------------------------------------------ the rules (task 8)
+
+
+def scored(test, arm, k, seed, kl, active=None):
+    e = {"kl": kl, "active": float(k if active is None else active)}
+    return {"run": f"{test}-{arm}-K{k}-s{seed}", "seed": seed, "steps": 0, "eval_matched": e}
+
+
+def cell(test, k, learned, others):
+    out = [scored(test, "M-dual", k, s, kl) for s, kl in zip(neurons.SEEDS, learned)]
+    for arm in neurons.UNTRAINED:
+        out += [scored(test, arm, k, s, others.get(arm, 2.0)) for s in neurons.SEEDS]
+    return out
+
+
+def test_a_lead_needs_thirty_percent_in_every_seed_and_a_fail_is_a_mean_under_fifteen():
+    finals = cell("ng", 1848, [0.69, 0.69, 0.69], {"topk-uniform": 1.0})
+    assert neurons.lead(finals, "M-dual", "topk-uniform", neurons.GPT2, 1848)["standing"] == "lead"   # 31%
+    finals = cell("ng", 1848, [0.65, 0.65, 0.72], {"topk-uniform": 1.0})
+    assert neurons.lead(finals, "M-dual", "topk-uniform", neurons.GPT2, 1848)["standing"] == "unresolved"
+    finals = cell("ng", 1848, [0.86, 0.86, 0.86], {"topk-uniform": 1.0})
+    assert neurons.lead(finals, "M-dual", "topk-uniform", neurons.GPT2, 1848)["standing"] == "fail"
+    off = cell("ng", 1848, [0.5, 0.5, 0.5], {"topk-uniform": 1.0})
+    off[0]["eval_matched"]["active"] = 1848 * 1.02
+    assert neurons.lead(off, "M-dual", "topk-uniform", neurons.GPT2, 1848)["standing"] == "off target"
+    missing = [f for f in finals if f["run"] != "ng-topk-uniform-K1848-s1"]
+    assert neurons.lead(missing, "M-dual", "topk-uniform", neurons.GPT2, 1848) is None
+
+
+def test_the_best_competitor_is_the_untrained_arm_with_the_lowest_kl_and_never_a_reference():
+    finals = cell("ng", 1848, [0.5] * 3, {"topk-greedy": 0.9})
+    finals += [scored("ng", "attribution", 1848, s, 0.1) for s in neurons.SEEDS]
+    assert neurons.best_untrained(finals, neurons.GPT2, 1848) == "topk-greedy"
+    assert neurons.best_untrained(finals[3:], neurons.GPT2, 1848) == "topk-greedy"
+    assert neurons.best_untrained([f for f in finals if "L-pct" not in f["run"]], neurons.GPT2, 1848) is None
+
+
+def all_cells(gpt2_learned, qwen_learned):
+    out = []
+    for setting, learned in ((neurons.GPT2, gpt2_learned), (neurons.QWEN, qwen_learned)):
+        for k, kl in zip(neurons.budgets(setting), learned):
+            out += cell(setting.test, k, [kl] * 3, {"topk-uniform": 1.0})
+    return out
+
+
+def test_gate_1_passes_with_three_leads_on_both_models_and_fails_with_three_fails_on_either():
+    assert neurons.gate1(all_cells([0.5] * 3 + [0.9] * 2, [0.5] * 3 + [0.95] * 2))["outcome"] == "pass"
+    assert neurons.gate1(all_cells([0.5] * 5, [0.9] * 3 + [0.5] * 2))["outcome"] == "fail"
+    assert neurons.gate1(all_cells([0.5] * 5, [0.5] * 2 + [0.8] * 3))["outcome"] == "unresolved"
+    assert neurons.gate1(all_cells([0.5] * 5, [0.5] * 5)[:-1])["outcome"] is None
+
+
+def test_gate_3_passes_with_a_lead_at_both_budgets():
+    finals = []
+    for k in neurons.QWEN15.budgets:
+        finals += [scored("nq15", "M-dual", k, s, 0.5) for s in neurons.SEEDS]
+        finals += [scored("nq15", "topk-uniform", k, s, 1.0) for s in neurons.SEEDS]
+    assert neurons.gate3(finals, ["topk-uniform"])["outcome"] == "pass"
+    assert neurons.gate3(finals[:-1], ["topk-uniform"])["outcome"] is None
+
+
+def test_the_share_at_which_kl_falls_under_a_tenth_of_a_nat_is_interpolated_in_log_share():
+    finals = []
+    for k, kl in zip(neurons.budgets(neurons.GPT2), [0.6, 0.3, 0.2, 0.05, 0.02]):
+        finals += [scored("ng", "M-dual", k, s, kl) for s in neurons.SEEDS]
+    crossing = neurons.kl_crossing(finals, neurons.GPT2, "M-dual")
+    assert 0.10 < crossing < 0.30
+    assert neurons.kl_crossing(finals, neurons.GPT2, "M-dual", level=0.01) is None

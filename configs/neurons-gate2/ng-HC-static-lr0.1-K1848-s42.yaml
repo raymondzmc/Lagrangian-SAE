@@ -30,6 +30,7 @@ trainable:
   mask:
     kind: hard_concrete
     initial_active: 1848.0
+    initial_log_alpha: 10.0
 objective:
   terms:
   - count: active
@@ -43,6 +44,9 @@ objective:
       step_size: 0.1
       proportional_gain: 1.0
       initial: 0.0
+    target_warmup:
+      start: 36864.0
+      steps: 2000
 optim:
   lr: 0.1
   betas:

@@ -495,3 +495,29 @@ def test_training_the_correction_moves_only_the_correction():
 def test_without_a_correction_a_mask_has_none():
     m = thresholds(unsettled(tiny_model()))
     assert not hasattr(m, "correction_weight") and "correction_weight" not in m.state_dict()
+
+
+# ------------------------------------------------------------------ the published forms (plan of 2026-11-17, task 12)
+
+
+def test_the_published_correction_starts_as_the_identity_on_the_masked_output_and_trains_both_maps():
+    model = unsettled(tiny_model())
+    m = corrected(model, kind="topk_layer", k=[3, 5])
+    section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "mask": {"kind": "topk_layer", "k": [3, 5]},
+                                                "calibration_batches": 2, "correction": "recon_skip", "train": "correction"})
+    r = NeuronMask(section, model, first_position=1)
+    r.prepare([tokens(seed=0), tokens(seed=1)])
+    assert torch.equal(r.masked_logits(tokens())[0], m.masked_logits(tokens())[0])   # identity start: the masked model
+    d = model.cfg.d_model
+    assert torch.equal(r.correction_recon[0], torch.eye(d)) and r.correction_weight.abs().sum() == 0
+    out = r.training_step(tokens(seed=2))
+    out.task_loss.backward()
+    assert bool((r.correction_recon.grad != 0).any()) and bool((r.correction_weight.grad != 0).any())
+
+
+def test_hard_concrete_gates_can_start_all_open():
+    model = unsettled(tiny_model())
+    m = make(model, kind="hard_concrete", initial_active=16.0, initial_log_alpha=10.0)
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    assert torch.equal(m.log_alpha, torch.full_like(m.log_alpha, 10.0))
+    assert m.expected_open().sum().item() == pytest.approx(N_LAYERS * N_NEURONS, rel=1e-3)

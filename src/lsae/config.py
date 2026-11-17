@@ -435,6 +435,7 @@ class HardConcreteMask(Strict):
     low: float = -0.1
     high: float = 1.1
     temperature: float = 2 / 3
+    initial_log_alpha: float | None = None  # every gate starts here (10: all open, as Edge Pruning's code does)
 
 
 class NeuronMaskSection(Strict):
@@ -448,7 +449,9 @@ class NeuronMaskSection(Strict):
     off_value: Literal["zero", "mean"] = "zero"
     # plan of 2026-11-17: a linear map from each MLP's input, added to its output and started at zero; and which
     # of the two is trained. Absent, and so no correction and the mask trained, in every run before.
-    correction: Literal["linear"] | None = None
+    # "linear": y + x S + b, S and b from zero (the skip term alone). "recon_skip": y R + x S + b with R from the
+    # identity, the form of Shabalin and Piotrowski (arXiv 2610.24521, appendix A.1), found by the source check of 17 Nov.
+    correction: Literal["linear", "recon_skip"] | None = None
     train: Literal["mask", "correction"] = "mask"
 
     @model_validator(mode="after")

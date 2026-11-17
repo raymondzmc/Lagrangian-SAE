@@ -3,7 +3,7 @@
 
 - ``M-layer``: one learned threshold per layer. Stops the direction if within 15% (learned CATS).
 - ``M-dual-perlayer``: one multiplier per layer at K / layers each. Within 15%: the cross-layer budget is not the source.
-- ``HC-static``: one static hard-concrete gate per neuron; its rate (0.03 or 0.1) chosen on a pilot at 5%, seed 42.
+- ``HC-static``: one static hard-concrete gate per neuron; its rate (0.1 or 0.8) chosen on a pilot; started all open with its count's target ramped to K at 5%, seed 42.
   Stops the direction if within 15% (existing circuit pruning).
 - ``M-dual-zero`` against ``topk-uniform-zero``: the gain with dropped neurons at zero, beside the gain at the mean.
 - ``M-fixed-x{0.25, 4}`` on seed 42 complete T3's fixed-coefficient sweep (x0.5, x1, x2 exist), at that multiple of the
@@ -20,7 +20,7 @@ KS = (1848, 3684)
 WITHIN = 0.15
 STOPPERS = ("M-layer", "HC-static")
 ABLATIONS = ("M-layer", "M-dual-perlayer", "HC-static", "M-dual-zero")
-HC_RATES = (0.03, 0.1)
+HC_RATES = (0.1, 0.8)  # Edge Pruning's mask learning rate is 0.8 (source check of 17 Nov); the plan had 0.03 and 0.1
 NEW_FACTORS = (0.25, 4.0)
 SWEEP = (0.25, 0.5, 1.0, 2.0, 4.0)
 G = neurons.GPT2

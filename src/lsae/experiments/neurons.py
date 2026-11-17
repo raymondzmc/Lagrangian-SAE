@@ -51,7 +51,9 @@ UNTRAINED = ("topk-uniform", "topk-pooled", "topk-contrib", "topk-pooled-contrib
              "topk-greedy")
 STATIC_UNTRAINED = ("topk-uniform", "topk-pooled", "topk-contrib", "topk-pooled-contrib", "M-pct", "L-pct")
 REFERENCES = ("attribution", "topk-random", "topk-inverse")
-MODIFYING = ("topk-uniform+corr", "M-dual+corr")
+# ``+rcorr``: the correction of Shabalin and Piotrowski (identity-started map on the masked output, skip from the
+# input, bias); ``+corr``: the skip term alone, the first form built, kept as a labelled ablation (seed 42 pilots)
+MODIFYING = ("topk-uniform+rcorr", "M-dual+rcorr", "topk-uniform+corr")
 LEARNED = "M-dual"
 
 
@@ -147,18 +149,23 @@ def config(arm: str, setting: t3.Setting, k: int, seed: int, *, per_layer: list[
             if lr is None:
                 raise ValueError(f"{arm} needs a learning rate")
             _learned(c, setting, k)
-            c["trainable"]["mask"] = {"kind": "hard_concrete", "initial_active": float(k)}
+            # the published recipe (source check of 17 Nov): every gate open at the start, the count's target moved
+            # linearly from all neurons to K over the first 80% of steps
+            c["trainable"]["mask"] = {"kind": "hard_concrete", "initial_active": float(k), "initial_log_alpha": 10.0}
+            c["objective"]["terms"][0]["target_warmup"] = {"start": float(layers * setting.n_neurons),
+                                                           "steps": round(0.8 * steps(setting))}
             c["optim"]["lr"] = float(lr)
-        elif arm.startswith("topk-uniform+corr") or arm == "M-dual+corr":
+        elif arm.startswith(("topk-uniform+corr", "topk-uniform+rcorr")) or arm in ("M-dual+corr", "M-dual+rcorr"):
             if lr is None:
                 raise ValueError(f"{arm} needs a learning rate")
-            if arm == "M-dual+corr":
+            if arm.startswith("M-dual"):
                 if start is None:
-                    raise ValueError("M-dual+corr needs the learned run it starts from")
+                    raise ValueError(f"{arm} needs the learned run it starts from")
                 c["run"]["init_from"] = f"starts/{start}"
             else:
                 c["trainable"]["mask"] = {"kind": "topk_layer", "k": [k // layers] * layers}
-            c["trainable"].update({"correction": "linear", "train": "correction"})
+            form = "recon_skip" if "+rcorr" in arm else "linear"
+            c["trainable"].update({"correction": form, "train": "correction"})
             c["optim"].update({"lr": float(lr), "train_contexts": setting.train_contexts})
             c["log"].update({"every_steps": 1, "validate_at": [0.9, 1.0]})
         else:
@@ -192,8 +199,8 @@ def gate1_static_configs(realloc: dict[tuple[str, int, int], list[int]]) -> list
             out += [config(arm, setting, k, SEEDS[0]) for arm in GREEDY_MOVES]
         out.append(config("M-dual-check", setting, budget(setting, 0.05), SEEDS[0]))
         for share in CORRECTION_SHARES:
-            out += [config(f"topk-uniform+corr-{rate_tag(lr)}", setting, budget(setting, share), SEEDS[0], lr=lr)
-                    for lr in CORRECTION_RATES]
+            out += [config(f"{name}-{rate_tag(lr)}", setting, budget(setting, share), SEEDS[0], lr=lr)
+                    for name in ("topk-uniform+corr", "topk-uniform+rcorr") for lr in CORRECTION_RATES]
     return out
 
 
@@ -235,13 +242,13 @@ def gate1_derived_configs(finals: list[dict]) -> list[dict]:
                 out += [config("topk-greedy", setting, k, seed, lr=move) for seed in SEEDS]
         for share in CORRECTION_SHARES:
             k = budget(setting, share)
-            lr = chosen_rate(finals, setting.test, k, "topk-uniform+corr", CORRECTION_RATES)
+            lr = chosen_rate(finals, setting.test, k, "topk-uniform+rcorr", CORRECTION_RATES)
             if lr is None:
                 continue
-            out += [config("topk-uniform+corr", setting, k, seed, lr=lr) for seed in SEEDS]
+            out += [config("topk-uniform+rcorr", setting, k, seed, lr=lr) for seed in SEEDS]
             for seed in SEEDS:
                 start = f"{OLD[setting.test]}-M-dual-K{k}-s{seed}" if k in setting.budgets else f"{setting.test}-M-dual-K{k}-s{seed}"
-                out.append(config("M-dual+corr", setting, k, seed, lr=lr, start=start))
+                out.append(config("M-dual+rcorr", setting, k, seed, lr=lr, start=start))
     return out
 
 
@@ -349,8 +356,8 @@ def gate3_configs(arms: list[str], finals: list[dict]) -> list[dict]:
                     out.append(config("topk-greedy", QWEN15, k, seed, lr=chosen_move(finals, QWEN.test, budget(QWEN, 0.05)) or 0.05))
                 else:
                     out.append(config(arm, QWEN15, k, seed))
-        lr = chosen_rate(finals, QWEN.test, budget(QWEN, 0.05), "topk-uniform+corr", CORRECTION_RATES) or CORRECTION_RATES[1]
-        out.append(config("topk-uniform+corr", QWEN15, k, SEEDS[0], lr=lr))
+        lr = chosen_rate(finals, QWEN.test, budget(QWEN, 0.05), "topk-uniform+rcorr", CORRECTION_RATES) or CORRECTION_RATES[1]
+        out.append(config("topk-uniform+rcorr", QWEN15, k, SEEDS[0], lr=lr))
     return out
 
 
@@ -431,8 +438,8 @@ def finals_by_name(runs_dir, pattern: str = "*") -> dict[str, dict]:
 # ----------------------------------------------------------------------------------- smoke
 
 
-SMOKE_ARMS = ("M-dual", "L-pct", "topk-random", "attribution", "topk-greedy-m10", "topk-uniform+corr-lr0.001",
-              "M-layer", "M-dual-perlayer", "HC-static-lr0.1", "M-dual-zero", "topk-uniform-zero")
+SMOKE_ARMS = ("M-dual", "L-pct", "topk-random", "attribution", "topk-greedy-m10", "topk-uniform+rcorr-lr0.001",
+              "M-layer", "M-dual-perlayer", "HC-static-lr0.8", "M-dual-zero", "topk-uniform-zero")
 
 
 def smoke_configs() -> list[dict]:
@@ -442,7 +449,7 @@ def smoke_configs() -> list[dict]:
 
     out = []
     for arm in SMOKE_ARMS:
-        lr = 0.1 if arm.startswith("HC") else 1e-3 if "corr" in arm else None
+        lr = 0.8 if arm.startswith("HC") else 1e-3 if "corr" in arm else None
         c = config(arm, GPT2, 1848, 42, lr=lr)
         c["run"].update({"name": f"smoke-{arm}", "test": "smoke"})
         c["data"].update({"token_file": "data/tokens/openwebtext-gpt2-s42-smoke.npy", "token_sha256": SMOKE_TOKEN_SHA256,

@@ -60,6 +60,32 @@ Standing on the existing arms, before any new run (mean over seeds, as T3 scored
 KL is 72%, 82% and 85% below the best untrained arm on GPT-2 and 60%, 53% and 39% below on Qwen2.5-0.5B. Gate 1 therefore turns on the new
 baselines and on 30% and 50% active, where the Qwen trend points down.
 
+
+### Changes after the source check (17 Nov, before the first run of each arm named)
+
+Task 12 read the sources (`reports/data/2026-11-baseline-sources.md`). Decided without the lead author:
+
+- **`L-pct` (CATS)** matches. Its calibration is T3's 4 batches (32,768 tokens on both models), not 1M, and each
+  layer's threshold is set with the earlier layers already masked. No code change.
+- **`topk-greedy`** is "greedy cross-layer allocation, ours, after TEAL". TEAL allocates within a block across its
+  matrices; with only the MLP's output projection sparsified it reduces to `L-pct`, which is the faithful TEAL
+  analogue in the paper.
+- **The correction** of Shabalin and Piotrowski is `y R + x S + b`, with R from the identity on the masked output, S
+  and b from zero (their appendix A.1, "recon+skip"). The arms that carry the rules are `topk-uniform+rcorr` and
+  `M-dual+rcorr`. The skip term alone (`+corr`, built first) is kept as a labelled ablation, seed 42 pilots only;
+  its 8 pilots were launched with wave A by mistake before this check. Their loss is FVU plus KL and they train
+  for about 164M tokens; ours trains on KL alone for the learned arm's steps (20.5M tokens on GPT-2, 10.2M on Qwen),
+  so the paper states the gap.
+- **`HC-static`** takes the published recipe: every gate starts open (log alpha 10), the count's target moves
+  linearly from all neurons to K over the first 80% of steps, and the rate grid is {0.1, 0.8} (Edge Pruning uses
+  0.8). Started at the target count, most gate samples were clamped at zero with no gradient.
+- **Gate 4.** MIB's neuron is an output dimension of a node, not an MLP hidden unit, so a per-token neuron mask is
+  not a valid MIB circuit. The pilot scores masks with MIB's faithfulness metric and splits on our own size axis
+  (the share of MLP neurons kept), labelled as not comparable to MIB's leaderboard. MIB releases GPT-2 small on
+  IOI only and Qwen2.5-0.5B on IOI and MCQA (not arithmetic), and does not run Edge Pruning; its mask-based method
+  with released numbers is UGS. The full comparison, if the pilot says yes, is on those three task-model pairs
+  against EAP-IG and UGS from MIB's released results.
+
 ---
 
 ## 2. Rules fixed before any run

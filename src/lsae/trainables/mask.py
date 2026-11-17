@@ -68,10 +68,12 @@ class NeuronMask(nn.Module):
                 raise ValueError(f"topk_greedy needs a budget that divides by {self.n_layers}: {cfg.mask.k}")
             self.register_buffer("greedy_k", torch.full((self.n_layers,), cfg.mask.k // self.n_layers, dtype=torch.long))
             self.greedy_history: list[dict] = []
-        if cfg.correction == "linear":
+        if cfg.correction is not None:
             d = model.cfg.d_model
             self.correction_weight = nn.Parameter(torch.zeros(self.n_layers, d, d))
             self.correction_bias = nn.Parameter(torch.zeros(self.n_layers, d))
+            if cfg.correction == "recon_skip":
+                self.correction_recon = nn.Parameter(torch.eye(d).repeat(self.n_layers, 1, 1))
         if cfg.train == "correction":
             for name in ("threshold", "log_alpha"):
                 if hasattr(self, name):
@@ -133,7 +135,8 @@ class NeuronMask(nn.Module):
         self.scale.copy_((total / n_tokens).clamp_min(1e-8))
         if self.cfg.mask.kind == "hard_concrete":
             share = self.cfg.mask.initial_active / (self.n_layers * self.n_neurons)
-            self.log_alpha.fill_(float(torch.logit(torch.tensor(share))) + self._open_shift())
+            start = self.cfg.mask.initial_log_alpha
+            self.log_alpha.fill_(start if start is not None else float(torch.logit(torch.tensor(share))) + self._open_shift())
         if self.cfg.mask.kind == "topk_greedy":
             self.prepared.fill_(True)
             self._allocate(greedy_batches[:self.cfg.mask.greedy_batches])
@@ -219,7 +222,7 @@ class NeuronMask(nn.Module):
     def load_mask(self, state: dict) -> None:
         """Another run's mask: its thresholds or gates, off values and scales; this run's correction, if it has
         one, and its own step count and averages start afresh."""
-        own = {"steps", "threshold_sum", "threshold_count", "correction_weight", "correction_bias"}
+        own = {"steps", "threshold_sum", "threshold_count", "correction_weight", "correction_bias", "correction_recon"}
         mine = self.state_dict()
         missing = sorted(set(mine) - set(state) - own)
         if missing:
@@ -337,6 +340,8 @@ class NeuronMask(nn.Module):
         return logits, counts, kept
 
     def _correct(self, layer: int, mlp_in: torch.Tensor, written: torch.Tensor) -> torch.Tensor:
+        if self.cfg.correction == "recon_skip":
+            written = written @ self.correction_recon[layer]
         return written + mlp_in @ self.correction_weight[layer] + self.correction_bias[layer]
 
     @torch.no_grad()

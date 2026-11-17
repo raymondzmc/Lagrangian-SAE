@@ -27,8 +27,9 @@ def test_gate_2s_static_runs_validate_and_differ_from_the_learned_mask_only_wher
     per = runs["ng-M-dual-perlayer-K1848-s0"]["objective"]["terms"]
     assert [t["count"] for t in per] == [f"active_l{i}" for i in range(12)] and {t["target"] for t in per} == {154.0}
     assert runs["ng-M-fixed-x4-K3684-s42"]["objective"]["terms"][0]["controller"] == {"kind": "fixed", "value": pytest.approx(4 * 0.37 / 3684)}
-    hc = runs["ng-HC-static-lr0.03-K1848-s42"]
-    assert hc["trainable"]["mask"] == {"kind": "hard_concrete", "initial_active": 1848.0} and hc["optim"]["lr"] == 0.03
+    hc = runs["ng-HC-static-lr0.8-K1848-s42"]
+    assert hc["trainable"]["mask"] == {"kind": "hard_concrete", "initial_active": 1848.0, "initial_log_alpha": 10.0}
+    assert hc["optim"]["lr"] == 0.8 and hc["objective"]["terms"][0]["target_warmup"] == {"start": 36864.0, "steps": 2000}
     assert runs["ng-M-dual-zero-K1848-s1"]["trainable"]["off_value"] == "zero"
 
 

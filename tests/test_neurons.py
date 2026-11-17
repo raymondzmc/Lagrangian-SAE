@@ -55,7 +55,7 @@ def test_every_static_gate_1_config_validates_and_is_named_by_test_arm_budget_an
     for name, c in runs.items():
         RunConfig.model_validate(c)
         assert neurons.key({"run": name})[1] == c["run"]["arm"]
-    assert len(runs) == 2 * 5 * 3 * (6 + 3 + 1) + 2 * 3 * 3 + 2 * 5 * 2 + 2 + 2 * 2 * 2
+    assert len(runs) == 2 * 5 * 3 * (6 + 3 + 1) + 2 * 3 * 3 + 2 * 5 * 2 + 2 + 2 * 2 * 2 * 2
     assert "ng-M-dual-K11064-s0" in runs and "nq-attribution-K58368-s1" in runs and "ng-topk-realloc-K732-s42" in runs
 
 
@@ -86,8 +86,9 @@ def test_the_references_and_baselines_are_the_masks_the_plan_defines():
     greedy = runs["nq-topk-greedy-m10-K5832-s42"]
     assert greedy["trainable"]["mask"] == {"kind": "topk_greedy", "k": 5832, "move_share": 0.1, "greedy_batches": 72}
     assert greedy["eval"]["split"] == "val" and greedy["eval"]["contexts"] == 1000
-    corr = runs["ng-topk-uniform+corr-lr0.001-K11064-s42"]
-    assert corr["trainable"]["correction"] == "linear" and corr["trainable"]["train"] == "correction"
+    corr = runs["ng-topk-uniform+rcorr-lr0.001-K11064-s42"]
+    assert corr["trainable"]["correction"] == "recon_skip" and corr["trainable"]["train"] == "correction"
+    assert runs["ng-topk-uniform+corr-lr0.001-K11064-s42"]["trainable"]["correction"] == "linear"   # the ablation
     assert corr["objective"]["terms"] == [] and RunConfig.model_validate(corr).n_steps == 2500
 
 

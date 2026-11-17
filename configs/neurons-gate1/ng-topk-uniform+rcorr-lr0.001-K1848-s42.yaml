@@ -1,7 +1,7 @@
 run:
-  name: ng-HC-static-lr0.03-K1848-s42
+  name: ng-topk-uniform+rcorr-lr0.001-K1848-s42
   test: ng
-  arm: HC-static-lr0.03
+  arm: topk-uniform+rcorr-lr0.001
   seed: 42
   out_dir: runs
   device: cuda
@@ -28,23 +28,26 @@ trainable:
   calibration_batches: 4
   off_value: mean
   mask:
-    kind: hard_concrete
-    initial_active: 1848.0
+    kind: topk_layer
+    k:
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+  correction: recon_skip
+  train: correction
 objective:
-  terms:
-  - count: active
-    target: 1848.0
-    sense: upper
-    penalty:
-      kind: hinge
-      rho: 0.0
-    controller:
-      kind: pi
-      step_size: 0.1
-      proportional_gain: 1.0
-      initial: 0.0
+  terms: []
 optim:
-  lr: 0.03
+  lr: 0.001
   betas:
   - 0.9
   - 0.999

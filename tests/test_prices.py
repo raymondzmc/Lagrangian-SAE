@@ -100,3 +100,31 @@ def test_a_neuron_is_read_only_with_enough_band_tokens_and_the_spread_is_unbound
     assert spread([1.0, 2.0, 3.0] * 10)["ratio"] == pytest.approx(
         spread([1.0, 2.0, 3.0] * 10)["p90"] / spread([1.0, 2.0, 3.0] * 10)["p10"])
     assert math.isinf(spread([-1.0, 0.5, 2.0] * 10)["ratio"])
+
+
+def test_a_finished_mask_run_is_read_for_its_prices_and_checked_by_toggling_neurons_from_each_fifth(tmp_path):
+    import json
+
+    from lsae.evaluation.prices import read_prices
+    from lsae.run import execute
+    from test_mask_run import mask_cfg
+
+    model = unsettled(tiny_model())
+    execute(mask_cfg(tmp_path, train_contexts=80), model=model)
+    run_dir = tmp_path / "runs" / "unit-mask"
+    rows = torch.cat([tokens(seed=s) for s in range(2)]).numpy()
+    out = read_prices(run_dir, model, rows, rows[:8], n_toggle=10, band_width=0.5, min_band_tokens=1, min_tokens=1)
+    assert json.loads((run_dir / "read-prices.json").read_text()) == out
+    assert out["toggled"] == min(10, out["read"]) and len(out["exact"]) == out["toggled"]
+    assert -1 <= out["rank_correlation_marginal_exact"] <= 1
+    assert {"p10", "p90", "ratio", "h_spread"} <= set(out)
+
+
+def test_the_prediction_needs_the_spread_in_every_seed():
+    from lsae.evaluation.prices import prediction
+
+    good = {"topk": [12.0, 15.0, 11.0], "learned": [2.0, 2.5, 2.9], "correlation": [0.8, 0.9, 0.75]}
+    assert prediction(**good) == "holds"
+    assert prediction(**{**good, "topk": [2.0, 2.5, 2.9]}) == "cut"
+    assert prediction(**{**good, "learned": [2.0, 3.5, 2.9]}) == "mixed"
+    assert prediction(**{**good, "correlation": [0.8, 0.6, 0.9]}).startswith("read on the exact figures")

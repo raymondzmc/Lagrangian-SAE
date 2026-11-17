@@ -105,7 +105,11 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
     run.write_config(cfg)
     model = model if model is not None else load_model(cfg.model.name, cfg.run.device)
 
-    trainable, objective, summary = train(cfg, model, None if cfg.is_toy else store.rows(cfg.data.train), run)
+    val_tokens = None
+    if cfg.log.validate_at:
+        n = cfg.eval.matched.contexts if cfg.eval.matched is not None else cfg.eval.contexts
+        val_tokens = store.rows(cfg.data.val)[:n]
+    trainable, objective, summary = train(cfg, model, None if cfg.is_toy else store.rows(cfg.data.train), run, val_tokens)
     run.save_checkpoint(checkpoint(cfg, trainable, objective))
     final = {
         "run": cfg.run.name,

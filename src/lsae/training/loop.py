@@ -30,8 +30,9 @@ def lr_factor(step: int, n_steps: int, warmup_steps: int, min_factor: float) -> 
     return min_factor + (1.0 - min_factor) * 0.5 * (1.0 + math.cos(math.pi * min(progress, 1.0)))
 
 
-def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
-    """Train one trainable under one objective. Returns (trainable, objective, summary)."""
+def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_tokens: np.ndarray | None = None):
+    """Train one trainable under one objective. Returns (trainable, objective, summary). ``val_tokens``: the rows a
+    neuron mask scores at the fractions of training in ``log.validate_at``."""
     torch.manual_seed(cfg.run.seed)
     device = cfg.run.device
     trainable = build_trainable(cfg, model).to(device)
@@ -91,6 +92,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
     tail = {term.count: [] for term in objective.terms}
     tokens_seen = 0
     started = time.time()
+    validate_after = {max(1, round(f * n_steps)) for f in cfg.log.validate_at} if n_steps > 0 else set()
+    validation = []
 
     for step, batch in enumerate(source):
         constant = optim.schedule == "constant"
@@ -141,6 +144,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
             if hasattr(trainable, "log_state"):
                 row.update(trainable.log_state())
             run.log(row)
+        if step + 1 in validate_after:
+            validation.append(_validate(cfg, model, trainable, val_tokens, step + 1))
         every = cfg.log.checkpoint_every_steps
         if every is not None and (step + 1) % every == 0:
             run.save_checkpoint(checkpoint(cfg, trainable, objective))
@@ -156,7 +161,17 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir):
         "activation_reader": source.reader,
         "objective": stats,
     }
+    if validation:
+        summary["validation"] = validation
     return trainable, objective, summary
+
+
+def _validate(cfg: RunConfig, model, trainable, val_tokens: np.ndarray, step: int) -> dict:
+    """A neuron mask's KL and count on the validation rows, at the gate it trains with."""
+    from lsae.evaluation.mask import evaluate_mask
+
+    scored = evaluate_mask(model, trainable, val_tokens, cfg.eval.batch_contexts, cfg.data.drop_first_position, cfg.run.device)
+    return {"step": step, "contexts": int(val_tokens.shape[0]), "kl": scored["kl"], "active": scored["active"]}
 
 
 def checkpoint(cfg: RunConfig, trainable, objective) -> dict:

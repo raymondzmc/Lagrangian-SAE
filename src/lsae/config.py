@@ -523,6 +523,8 @@ class OptimSection(Strict):
 class LogSection(Strict):
     every_steps: int
     checkpoint_every_steps: int | None
+    # plan of 2026-11-17: fractions of the run's steps after which a neuron mask scores its validation rows
+    validate_at: list[float] = []
 
 
 class MatchedSection(Strict):
@@ -583,6 +585,10 @@ class RunConfig(Strict):
         eval_span = getattr(self.data, self.eval.split)
         if self.eval.contexts > eval_span[1] - eval_span[0]:
             raise ValueError(f"eval.contexts exceeds the {self.eval.split} split")
+        if self.log.validate_at and self.trainable.kind != "neuron_mask":
+            raise ValueError("log.validate_at scores a neuron mask; other trainables do not use it")
+        if any(not 0 < f <= 1 for f in self.log.validate_at):
+            raise ValueError("log.validate_at holds fractions of the run, in (0, 1]")
         matched = self.eval.matched
         if matched is not None:
             if self.trainable.kind not in ("dictionary", "neuron_mask"):

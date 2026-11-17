@@ -240,3 +240,16 @@ def test_a_mask_run_can_start_from_another_runs_mask_and_train_only_a_correction
         assert torch.equal(after[key], base[key])
     assert bool((after["correction_weight"] != 0).any())
     assert final["eval"]["kl"] < json.loads((tmp_path / "runs" / "base" / "final.json").read_text())["eval"]["kl"]
+
+
+def test_a_mask_run_scores_its_validation_rows_at_the_fractions_of_training_asked_for(tmp_path):
+    d = mask_cfg(tmp_path, train_contexts=160).to_dict()            # 20 steps
+    d["log"]["validate_at"] = [0.9, 1.0]
+    final = execute(RunConfig.model_validate(d), model=unsettled(tiny_model()))
+    assert [v["step"] for v in final["validation"]] == [18, 20]
+    assert all(v["kl"] > 0 and v["active"] > 0 and v["contexts"] == 8 for v in final["validation"])
+    plain = execute(mask_cfg(tmp_path, name="plain", train_contexts=160), model=unsettled(tiny_model()))
+    assert "validation" not in plain
+    again = json.loads((tmp_path / "runs" / "unit-mask" / "metrics.jsonl").read_text().splitlines()[-1])
+    last = json.loads((tmp_path / "runs" / "plain" / "metrics.jsonl").read_text().splitlines()[-1])
+    assert again["kl"] == last["kl"] and again["active"] == last["active"]   # scoring does not change the training

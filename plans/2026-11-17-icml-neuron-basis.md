@@ -301,19 +301,24 @@ and the allocation's history beside them.
 **Files:** create `src/lsae/evaluation/prices.py`; modify `scripts/reads.py` (`price-neurons`),
 `scripts/tables.py` (`neuron-prices`); tests in `tests/test_prices.py`.
 
-**Produces:** `neuron_prices(model, mask, tokens, batch_contexts, first, min_tokens: int = 100) -> dict`
+**Produces:** `neuron_prices(model, mask, tokens, batch_contexts, first, band: float = 0.1, min_band_tokens: int = 200, min_tokens: int = 100) -> dict`
 with, per neuron, two quantities taken in the masked model:
-- `h` (the rule's estimator, SAE stage 1's carried over): the mean, over tokens where the neuron is kept,
-  of `0.5 * (dCE/da_i * (a_i - b_i))**2`.
-- `marginal` (reported, no rule): the mean of `-dKL/da_i * (a_i - b_i)` over tokens where the neuron's
-  magnitude is within 10% of its gate (its threshold, or the layer's k-th magnitude under top-k).
+- `marginal` (the rule's estimator): the mean of `-dKL/da_i * (a_i - b_i)` over the neuron's band tokens,
+  the scored tokens where its magnitude is within `band` (relative) of its gate. The gate is its threshold
+  times the common scale, or under top-k the layer's k-th largest magnitude at that token. The gradient is
+  that of the context's summed KL to the unmodified model with respect to the neuron's value in the masked
+  pass (`a_i` where kept, `b_i` where dropped). It is the first-order KL saved per token by keeping the
+  neuron there. A neuron is read only with `min_band_tokens` or more band tokens.
+- `h` (reported, no rule; SAE stage 1's estimator carried over): the mean, over tokens where the neuron is
+  kept, of `0.5 * (dCE/da_i * (a_i - b_i))**2`, for neurons kept on `min_tokens` or more.
 
-and over live neurons the 10th, 50th and 90th percentiles of each, the 90th-over-10th ratio, and the share
-of live neurons with a negative `marginal`.
-`exact_ablation(model, mask, tokens, neurons, ...) -> dict`: for each listed neuron, the rise in KL to the
-unmodified model when it is also dropped wherever it was kept, per kept token.
+and, over the neurons read, the 10th, 50th and 90th percentiles of each, the 90th-over-10th ratio, the
+number of neurons read, and the share with a `marginal` at or under zero.
+`exact_toggle(model, mask, tokens, neurons, band, ...) -> dict`: for each listed neuron, the exact change in
+KL to the unmodified model per band token when its keep decision is flipped on its band tokens (kept to
+dropped and dropped to kept, signed as the KL saved by keeping), one neuron at a time.
 
-- [ ] Tests: `h` and `marginal` match hand-computed values from autograd on the tiny model; `exact_ablation` matches a direct forward with that neuron forced off; a neuron kept on fewer than `min_tokens` is not live.
+- [ ] Tests: `marginal` and `h` match values computed in the test with autograd on the tiny model; band tokens are exactly those within the band of the gate, for a threshold mask and for per-layer top-k; `exact_toggle` matches two direct forward passes with that neuron's decision flipped on its band tokens; a neuron with fewer than `min_band_tokens` band tokens is not read; with a 90th percentile above zero and a 10th at or under zero the ratio is `inf`.
 - [ ] Implement, run the suite, commit.
 
 ### Task 11: downstream pilot
@@ -394,15 +399,23 @@ reference; both correction arms; the never-active shares.
 | `HC-static` | 8 (both rates at 5%, seed 42; then three seeds at both budgets) | **Stops the direction if within 15%:** it is existing circuit pruning |
 | `M-dual-zero` and `topk-uniform-zero` | 6 trained, 4 scorings | Is the gain tied to the mean off value? Read as the lead over top-k under the same off value |
 
-**Price read** (Task 10), on 1M test tokens, at 5%, three seeds, for `topk-uniform` and `M-dual`:
-- **Prediction, fixed now:** the 90th-over-10th ratio of `h` over live neurons is 10 or more under top-k
-  and under 3 under learned thresholds.
-- **Check:** `exact_ablation` on 200 live neurons per mask, 40 from each fifth of `h`, on 100,000 tokens.
-  The read stands only if the rank correlation between `h` and the exact figure is at least 0.7 in every
-  seed. Below that, contribution 2 is not claimed from `h`, and the report gives the exact figures alone.
+**Price read** (Task 10), on 1M test tokens, at 5%, three seeds, for `topk-uniform` and `M-dual`. The rule
+was set by the lead author on 17 Nov, before any read: the optimality condition equalises the price of the
+marginal token, the one at a neuron's threshold, and the average price over all kept tokens can differ
+widely across neurons even at the exact optimum. So the marginal read decides.
+- **Estimator:** `marginal`, the KL change per token for activations within 10% of each gate, over neurons
+  with 200 or more band tokens.
+- **Prediction, fixed now:** the 90th-over-10th ratio of `marginal` is 10 or more under top-k and under 3
+  under learned thresholds. A 10th percentile at or under zero makes the ratio unbounded: that counts as
+  10 or more, and as not under 3.
+- **Check:** `exact_toggle` on 200 of the neurons read per mask, 40 from each fifth of `marginal`, on
+  100,000 test tokens. The read stands only if the rank correlation between `marginal` and the exact
+  figure is at least 0.7 in every seed. Below that the prediction is read on the 200 exact figures alone,
+  and the report says so.
 - **If the prediction holds:** contribution 2 stands. **If the ratio under top-k is already under 3:**
-  the one-price argument does not explain the gain, and contribution 2 is cut.
-- `marginal` is reported beside `h` with no rule. See decision 8.
+  the one-price argument does not explain the gain, and contribution 2 is cut. **Anything else:** reported
+  as mixed, no claim.
+- `h`, the average over all kept tokens, is reported beside it with no rule.
 
 **Also logged:** the learned allocation by layer at all five budgets; rank agreement of thresholds between
 seeds (Spearman over all neurons, and the overlap of kept sets on 16 fixed contexts).
@@ -431,16 +444,25 @@ committed first.
 
 ### Gate 4: is the sparse basis useful? (25 Nov to 11 Dec, cap $25)
 
-**Pilot (25 to 28 Nov), GPT-2 small on IOI, MIB's data and metric:**
+**Pilot (25 to 28 Nov), GPT-2 small on IOI, MIB's data and metric.** Arms and rule as the lead author set
+them on 17 Nov:
 
-| Arm | Mask |
-|---|---|
-| A | The task-agnostic `M-dual` masks of gate 1 at the five budgets; dropped neurons take the counterfactual run's value |
-| B | Thresholds trained on the task's training split against KL to the full model, dropped neurons at their counterfactual value, T3's settings and 500 steps, at the same five budgets. Not in the source; see decision 9 |
-| Reference | Uniform top-k and the attribution reference under the same counterfactual replacement |
+| Arm | Mask | Rule |
+|---|---|---|
+| B, task-trained | Thresholds trained on the task's training split against KL to the full model, dropped neurons at their counterfactual value, T3's settings and 500 steps, at the five budgets | **The pilot's pass rule** |
+| A, task-agnostic | The `M-dual` masks of gate 1 at the five budgets; dropped neurons take the counterfactual run's value | Reported beside B, no rule |
+| Reference | Uniform top-k and the attribution reference under the same counterfactual replacement | Reported |
+| Re-initialised control | Arm B and uniform top-k on a re-initialised GPT-2 small, same task data, at 5%, three seeds | Below |
 
-- **Yes, if** for arm A or B the curve of faithfulness against share is monotone and the full-budget point
+- **Splits.** MIB's train and test splits stay separate. Thresholds are trained on the train split only.
+  The common scale is solved on MIB's validation split where the task has one, else on a tenth of the
+  train split held out from training. Every reported number is from the test split, scored once.
+- **Yes, if** for arm B the curve of faithfulness against share is monotone and the full-budget point
   reproduces the unmasked model within 1%.
+- **Re-initialised control, read with the pilot.** A random model has no task behaviour, so the control is
+  read on KL to its own unmasked output on the test split: arm B's lead over uniform top-k there must be
+  under half its lead on the trained model. If it is not, the mask is constructing its gain, and the
+  pilot's answer is no whatever the curve looks like.
 - **Read on 28 Nov.** The lead author confirms the target before any full run.
 
 **If yes (28 Nov to 11 Dec):** IOI, arithmetic and MCQA on GPT-2 small and Qwen2.5-0.5B with MIB's splits,
@@ -455,7 +477,7 @@ in the paper as gate 1 under another metric.
 
 | Control | Runs | Pass |
 |---|---|---|
-| Re-initialised GPT-2 small (`ngr`): `M-dual` and uniform top-k at 5%, three seeds | 3 trained, 3 scorings | The lead over top-k is under half of the trained model's |
+| Re-initialised GPT-2 small (`ngr`), task-agnostic: `M-dual` and uniform top-k on OpenWebText at 5%, three seeds | 3 trained, 3 scorings | The lead over top-k is under half of the trained model's |
 | Rank agreement of thresholds across seeds | none: gate 2's read | Reported; low agreement is a stated limit |
 | Agreement of kept sets with the attribution ranking, per layer | scorings on 16 contexts | Reported |
 
@@ -477,7 +499,7 @@ $0.47 an hour including set-up and reads; $0.50 is used here. The 1.5B figure is
 | 1 | 30 | $15 | $30 | 42 trained runs (14 h), about 340 scorings at about a minute with the model loaded once (7 h), greedy calibration (8 h), machine set-up (1 h) |
 | 2 | 9 | $5 | $15 | 32 trained GPT-2 runs (8 h), price read and scorings (1 h) |
 | 3 | 12 to 30 | $6 to $15 | $70 | 6 to 8 runs at 1.3 to 3 h, scorings, one greedy calibration |
-| 4 | 3 (pilot and controls); full runs unpriced until the pilot | $2 + | $25 | The full comparison is priced in the pilot's report |
+| 4 | 4 (pilot with its re-initialised control, and the other controls); full runs unpriced until the pilot | $2 + | $25 | The full comparison is priced in the pilot's report |
 | **Total** | | **about $30 to $40 plus gate 4's full runs** | **$145** | |
 
 | Money | USD |
@@ -505,7 +527,7 @@ the co-author cluster, or to the reserve with three models if the cluster slips.
 | Wed 25 to Sat 28 Nov | Task 11; gate 4 pilot; gate 4 controls | **28 Nov: pilot**, target confirmed |
 | Sat 28 Nov to Fri 11 Dec | Gate 4 full runs or fallback | |
 | **Fri 4 Dec** | | **Gate 3**; cluster and Gemma access confirmed or dropped |
-| Fri 11 Dec | | **Gate 4**; project A's week-5 check |
+| Fri 11 Dec | | **Gate 4** |
 | Fri 11 to Fri 18 Dec | Buffer; Gemma-2-2B on the cluster | |
 | **Fri 18 Dec** | Code frozen at one commit | **Decision** |
 
@@ -662,7 +684,6 @@ Odds are the source's judgment, not a calculation: 5% to 10% for an ICML accepta
 | A baseline is weaker than published | Task 12 finds a difference | Arm changed before its first run, as a deviation |
 | Scooped | A learned neuron mask from Goodfire, Transluce, or the ICLR 2027 submissions ReComp and Elastic Decoding | Checked at each read date; cite and differentiate, or move to the controls paper |
 | Cluster or Gemma access slips | Not confirmed by 4 Dec | Three models, 1.5B largest, on the reserve |
-| Collision with project A | A alive at its week-5 check on 11 Dec | The standing rule: A takes ICML, this project takes ARR January |
 | Absolute KL too high | No budget under 0.1 nats below 30% active | A stated limit |
 | Results lost with a machine | A collector that stops | Task 13; checkpoints fetched with results |
 
@@ -671,19 +692,26 @@ paper; a workshop with either. ARR January and ICML cannot hold the same manuscr
 
 ---
 
-## 11. Decisions needed from the lead author
+## 11. Decisions
+
+### Made by the lead author on 17 Nov, before any run
+
+| # | Decision | Answer |
+|---|---|---|
+| 1 | Does the standing rule on project A still hold? | No. The ICML route no longer depends on project A; the decision is read from the gates on 18 Dec. ("No, December is fine": the second half is read here as the December decision date standing.) |
+| 2 | Start the build and the timing pilot? | Yes |
+| 8 | Which price estimator carries gate 2's prediction? | The marginal read, over neurons with 200 or more band tokens, checked by exact toggling on 200 neurons; the average read is reported beside it |
+| 9 | Keep the task-trained arm in the gate 4 pilot? | Yes. The pass rule applies to it; the task-agnostic arm is reported with no rule; the re-initialised control runs inside the pilot; MIB's train and test splits stay separate |
+
+### Still open
 
 | # | Decision | Needed by |
 |---|---|---|
-| 1 | Does the standing rule on project A still hold? If A is alive on 11 Dec this project takes ARR January, and the ICML route exists only if A is dropped | 20 Nov |
-| 2 | Start the build (free) and the timing pilot ($0.50, cap $5)? | now |
 | 3 | Launch gates 1 and 2 at about $20 (caps $45)? | 20 Nov |
 | 4 | MIB as the downstream target | 25 Nov |
 | 5 | Cluster and Gemma-2-2B access: who runs it, from which date | 4 Dec |
 | 6 | The reciprocal reviewer | 12 Jan |
 | 7 | Draft the ARR fallback in parallel? Sections 2, 5 and 7 serve both papers | 20 Nov |
-| 8 | Which price estimator carries gate 2's prediction. The plan uses `h`, as the source says. `h` averages over all kept tokens, and one price is a statement about the marginal ones, so `h` may spread widely under learned thresholds even if the argument is right. `marginal` tests it directly | before the price read, 21 Nov |
-| 9 | Keep arm B in the gate 4 pilot (thresholds trained on the task)? Without it a task-agnostic mask meets task-specific circuits | 25 Nov |
 | 10 | Rerun wave 2 of the dead-latent check (about $8) or leave the warm-start question closed? The paper does not need it | any time |
 | 11 | Gate 3 on three seeds when a run is 2 GPU-hours or less (the source says two seeds) | 23 Nov |
 

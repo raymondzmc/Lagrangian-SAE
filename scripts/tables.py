@@ -20,6 +20,8 @@ import json
 import statistics
 from pathlib import Path
 
+import yaml
+
 from lsae.experiments import controller, crosslayer, dead, finetune, reading, screen, t3, t4, t4_derive, t5
 from lsae.experiments.reading import (LOSS_MARGIN_SHARE, compare, decisive, family_value, run_key, summarise,
                                       t1_outcome)
@@ -717,6 +719,23 @@ def dead_tables(finals: list[dict], runs: Path) -> None:
             t = reads[f["run"]]["thresholds"]
             decades = ", ".join(f"1e{row['log10_rate'][0]}: {row['median_threshold']:.3f}" for row in t["by_rate_decade"])
             print(f"| {f['run']} | {t['rank_correlation_with_firing_rate']:+.2f} | {t['rank_correlation_of_threshold_over_mean_activation_with_firing_rate']:+.2f} | {decades} |")
+    reach = []
+    for f in sorted(finals, key=lambda f: (run_key(f)[1], f["run"])):
+        rows = [row for row in _trace(runs, f["run"]) if "aux_reached" in row and row["dead_frac"] > 0]
+        if rows:
+            coefficient = yaml.safe_load((runs / f["run"] / "config.yaml").read_text())["trainable"]["aux"]["coefficient"]
+            late = [row for row in rows if row["step"] >= 30000]
+            reach.append((f, rows, late, coefficient))
+    if reach:
+        print("\nWhat the auxiliary loss can reach: the share of dead latents with a positive pre-activation somewhere in the batch, and the "
+              "loss's unweighted error (1 is no better than nothing), over the logged steps with a dead latent\n\n"
+              "| Run | Share reached, mean | from step 30,000 | Unweighted error, mean | lowest | Most silent at any logged step, by its own window | Silent at the end, by its own window |\n|---|---|---|---|---|---|---|")
+        for f, rows, late, coefficient in reach:
+            trace = _trace(runs, f["run"])
+            print(f"| {f['run']} | {percent(statistics.fmean(r['aux_reached'] for r in rows))} | "
+                  f"{percent(statistics.fmean(r['aux_reached'] for r in late)) if late else 'n/a'} | "
+                  f"{statistics.fmean(r['aux_loss'] / coefficient for r in rows):.3f} | {min(r['aux_loss'] / coefficient for r in rows):.3f} | "
+                  f"{percent(max(r['dead_frac'] for r in trace))} | {percent(trace[-1]['dead_frac'])} |")
     print("\nThe rule, read at each budget (the outcome is the one at k = 256)\n")
     for k in dead.KS:
         cell = dead.read_budget(finals, tuned, k)

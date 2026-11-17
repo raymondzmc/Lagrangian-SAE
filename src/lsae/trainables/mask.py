@@ -16,6 +16,11 @@ deciding what is kept:
 - ``topk_pooled``: the K largest of ``|a_i - b_i| / s_i`` over all layers, per token, ranked
   on the unmodified model's activations. Nothing to train.
 
+- ``hard_concrete``: one gate per neuron, the same at every token (Louizos et al. 2018). In training each
+  token draws ``z = clamp(sigmoid((log u - log(1 - u) + log_alpha) / T) * (high - low) + low, 0, 1)`` and the
+  neuron's value is ``b + (a - b) z``; the count is the expected number of open gates. At inference the K gates
+  with the largest ``log_alpha`` over all layers are kept at every token.
+
 Per-layer top-k can also keep k neurons at random (``score: random``, a reference) or the k smallest magnitudes
 (``inverse``). Pooled top-k can rank by ``|a_i - b_i| * |dCE/da_i|`` on the unmodified model (``attribution``, an
 upper reference: CE is the context's summed next-token loss over the scored positions; the last position, which
@@ -52,6 +57,8 @@ class NeuronMask(nn.Module):
         self.per_layer = kind == "threshold" and cfg.mask.per == "layer"
         if kind == "threshold":
             self.threshold = nn.Parameter(torch.zeros(self.n_layers, 1 if self.per_layer else self.n_neurons))
+        if kind == "hard_concrete":
+            self.log_alpha = nn.Parameter(torch.zeros(self.n_layers, self.n_neurons))
         averaging = kind == "threshold" and cfg.mask.average_from_step is not None
         if averaging:  # saved, so that a finished run can be scored at its average again
             self.register_buffer("threshold_sum", torch.zeros_like(self.threshold, dtype=torch.float64))
@@ -105,6 +112,9 @@ class NeuronMask(nn.Module):
         for tokens in batches:
             total += (self._clean_activations(tokens)[:, self.first:] - self.baseline).abs().sum((0, 1))
         self.scale.copy_((total / n_tokens).clamp_min(1e-8))
+        if self.cfg.mask.kind == "hard_concrete":
+            share = self.cfg.mask.initial_active / (self.n_layers * self.n_neurons)
+            self.log_alpha.fill_(float(torch.logit(torch.tensor(share))) + self._open_shift())
         if self.cfg.mask.kind != "threshold":
             self.prepared.fill_(True)
             return
@@ -135,6 +145,19 @@ class NeuronMask(nn.Module):
     def _scale(self, layer: int) -> torch.Tensor:
         """What a layer's magnitudes are measured in: each neuron's scale, or with per-layer thresholds their mean."""
         return self.scale[layer].mean(-1, keepdim=True) if self.per_layer else self.scale[layer]
+
+    def _open_shift(self) -> float:
+        hc = self.cfg.mask
+        return hc.temperature * float(torch.log(torch.tensor(-hc.low / hc.high)))
+
+    def expected_open(self) -> torch.Tensor:
+        """Each hard-concrete gate's probability of being open, [layers, neurons]."""
+        return torch.sigmoid(self.log_alpha - self._open_shift())
+
+    def _static_keep(self) -> torch.Tensor:
+        chosen = self.log_alpha.detach().flatten().topk(round(self.cfg.mask.initial_active)).indices
+        return torch.zeros(self.n_layers * self.n_neurons, dtype=torch.bool, device=self.log_alpha.device).scatter_(
+            0, chosen, True).view(self.n_layers, self.n_neurons)
 
     def averaged_threshold(self) -> torch.Tensor:
         """The mean of each threshold over the steps it was kept for."""
@@ -201,6 +224,16 @@ class NeuronMask(nn.Module):
             bandwidth = self.cfg.mask.bandwidth
             estimate = torch.sign(deviation) * self._scale(layer) * jumprelu(magnitude, theta, bandwidth)
             return out.detach() + estimate - estimate.detach(), step(magnitude, theta, bandwidth).sum(-1), keep
+        if kind == "hard_concrete":
+            if not training:
+                keep = self._static_keep()[layer].expand_as(acts)
+                return off + deviation * keep, keep.sum(-1).to(acts.dtype), keep
+            hc = self.cfg.mask
+            u = torch.rand_like(acts).clamp(1e-6, 1 - 1e-6)
+            gate = torch.sigmoid((torch.log(u) - torch.log1p(-u) + self.log_alpha[layer]) / hc.temperature)
+            z = (gate * (hc.high - hc.low) + hc.low).clamp(0.0, 1.0)
+            expected = self.expected_open()[layer].sum().expand(acts.shape[:-1])
+            return off + deviation * z, expected, z.detach() > 0
         if kind == "topk_layer":
             how = self.cfg.mask.score
             score = deviation.detach().abs()

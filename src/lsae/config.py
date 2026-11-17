@@ -416,11 +416,21 @@ class TopKPooledMask(Strict):
     score: Literal["scaled", "contribution", "attribution"] = "scaled"
 
 
+class HardConcreteMask(Strict):
+    """One hard-concrete gate per neuron, the same at every token (Louizos et al. 2018); plan of 2026-11-17."""
+
+    kind: Literal["hard_concrete"]
+    initial_active: float  # the expected number of open gates at the start
+    low: float = -0.1
+    high: float = 1.1
+    temperature: float = 2 / 3
+
+
 class NeuronMaskSection(Strict):
     """The model's own MLP neurons, kept or zeroed per token; the model's weights stay frozen."""
 
     kind: Literal["neuron_mask"]
-    mask: Annotated[ThresholdMask | TopKLayerMask | TopKPooledMask, Field(discriminator="kind")]
+    mask: Annotated[ThresholdMask | TopKLayerMask | TopKPooledMask | HardConcreteMask, Field(discriminator="kind")]
     calibration_batches: int  # training batches used for per-neuron scales and the initial thresholds
     # What a dropped neuron is set to, and what magnitude is measured from: zero, or the neuron's
     # mean activation on the calibration batches. A GELU neuron that is "off" is not at zero.

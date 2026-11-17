@@ -418,3 +418,40 @@ def test_attribution_keeps_the_k_largest_activation_times_loss_gradient_and_fall
     score[:, -1] = ((acts - m.baseline).abs() / m.scale).flatten(2)[:, -1]
     expected = torch.zeros_like(score, dtype=torch.bool).scatter(-1, score.topk(10).indices, True)
     assert torch.equal(kept.flatten(2), expected)
+
+
+# ------------------------------------------------------------------ static hard-concrete gates (plan of 2026-11-17, task 4)
+
+
+def hard_concrete(model, active=16.0):
+    m = make(model, kind="hard_concrete", initial_active=active)
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    return m
+
+
+def test_hard_concrete_gates_start_with_the_asked_expected_number_open():
+    m = hard_concrete(unsettled(tiny_model()))
+    assert m.log_alpha.shape == (N_LAYERS, N_NEURONS)
+    assert m.expected_open().sum().item() == pytest.approx(16.0, abs=0.5)
+
+
+def test_at_inference_the_same_k_neurons_are_kept_at_every_token_and_they_are_the_largest_gates():
+    m = hard_concrete(unsettled(tiny_model()))
+    with torch.no_grad():
+        m.log_alpha.copy_(torch.randn(N_LAYERS, N_NEURONS, generator=torch.Generator().manual_seed(0)))
+    kept = m.kept(tokens())
+    assert (kept.sum((-1, -2)) == 16).all()
+    assert (kept == kept[:1, :1]).all()                                 # one set for every token
+    top = m.log_alpha.flatten().topk(16).indices
+    assert kept[0, 0].flatten()[top].all()
+
+
+def test_the_divergence_reaches_the_gates_and_the_expected_count_rises_with_every_gate():
+    m = hard_concrete(unsettled(tiny_model()))
+    out = m.training_step(tokens(seed=2))
+    out.task_loss.backward(retain_graph=True)
+    assert m.log_alpha.grad is not None and bool((m.log_alpha.grad != 0).any())
+    m.log_alpha.grad = None
+    out.counts["active"].ste.mean().backward()
+    assert bool((m.log_alpha.grad > 0).all())
+    assert out.counts["active"].hard.shape == (8 * 11,)

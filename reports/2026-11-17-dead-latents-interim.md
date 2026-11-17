@@ -203,3 +203,13 @@ first place. The latter half is what read 3 tests on the warm-start runs.
 
 Wave 2 finishes about 08:00 UTC. Each machine is read, fetched, checked and destroyed by the watcher. Then
 `python scripts/tables.py dead` reads the rule at k = 256, and the final report follows in this format.
+
+## Addendum, 2026-11-17 19:55 UTC: wave 2 lost
+
+The watcher that was to read, fetch and destroy wave 2's machines was a background task of the Claude Code session.
+It stopped when the session ended, before any queue had finished. Each machine then reached its own deadline
+(436 minutes, about 11:30 UTC) and deleted itself with its disk. None of wave 2's ten runs or reads reached the
+laptop. The instance listing is empty, and the machines are recorded as lost in `fleet/ledger.json`.
+
+Wave 2 cost $16.94 by the invoices, so the plan has spent $28.10 against the agreed $22, $6.10 over the cap. Wave 1's
+results and everything above are unaffected. Rerunning wave 2 needs a new go-ahead.

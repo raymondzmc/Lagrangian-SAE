@@ -10,13 +10,14 @@ One line per test. Outcomes go in `reports/`.
 | T4 reproduce a published miss | done | Mixed: the JumpReLU baseline ends 3% to 27% over its target depending on coefficient and budget, the multiplier within 0.8%; cross-layer TopK is on target at equal or lower error. `reports/2026-11-12-t4.md` |
 | T5 toy faithfulness | done | Negative: a floor on second-layer L0 recovers the two-step circuit in 2 of 10 seeds. `reports/2026-11-12-t5.md` |
 | Threshold controller, free gate under KL, cross-layer gate (plan of 2026-11-14) | done | One threshold held by dual ascent ties BatchTopK at every batch size, budget and scale tried (Pythia-70M, GPT-2 small, cross-layer transcoder) and ships within 0.9% of k. Per-latent thresholds after a BatchTopK start are ahead by 0.0005 to 0.0048, past a margin once. The free gate under a KL fine-tune fails its rule (3b), so 4c and 5b were not run. Cross-layer: the "one gate" claim is not made, since one threshold calibrated after training also deploys BatchTopK without loss; the paper's per-latent estimate is what misses. `reports/2026-11-16-threshold-plan-results.md` |
+| Dead latents and the warm start's lead (plan of 2026-11-16) | paused | Pilots done: a 0.5M-token window at 1/8 removes BatchTopK's dead latents at k = 16 and lifts it past the untuned warm start; at k = 256 it halves them with almost no gain, since the auxiliary loss reaches under 3% of them. The comparison (wave 2) was lost with its machines, and the plan is $6.10 over its $22 cap; a rerun needs a go-ahead. `reports/2026-11-17-dead-latents-interim.md` |
 | Small-scale screen (not in the plan) | done | Three ways to keep the Lagrangian formulation match BatchTopK on a Pythia-70M testbed (three seeds, 38M tokens); none beats it by the margin. Best: BatchTopK warm start, then thresholds under the multiplier, kernel 0.03 (+0.001 to +0.0016 explained variance). `reports/2026-11-13-screen.md` |
 
 Week-1 decision: `reports/2026-11-12-week1-decision.md`. The outcomes select the
 neuron-basis branch; the report recommends one test at 2B to 4B scale before choosing a
-venue. The lead author decides. Spent on vast.ai: $256.49 of $467.41 ($184.77 in week 1, $1.83 on the
-screen and its two addenda, $69.89 on the plan of 2026-11-14); credit $210.92; no machine is
-running (checked 2026-11-16 07:56 UTC).
+venue. The lead author decides. Spent on vast.ai: $284.59 of $467.41 ($184.77 in week 1, $1.83 on the
+screen and its two addenda, $69.89 on the plan of 2026-11-14, $28.10 on the plan of 2026-11-16, of which
+$16.94 bought nothing); credit $182.82; no machine is running (checked 2026-11-17 19:51 UTC).
 
 ## Changes to the plan
 

@@ -1,0 +1,34 @@
+"""What must be on the laptop before a rented machine is destroyed, and a command runner with a dry mode."""
+
+import subprocess
+from pathlib import Path
+
+
+def missing(runs_dir: str | Path, configs: list[str], failed: list[str] | tuple[str, ...] = (), read_output: str | None = None,
+            allow_failed: bool = False) -> list[str]:
+    """One line per thing a machine's runs still lack here: the result, the checkpoint, and the read's output
+    when a read was asked for. A run that failed on the machine blocks, unless failures are allowed."""
+    problems = []
+    for name in configs:
+        run = Path(runs_dir) / name
+        if name in failed:
+            if not allow_failed:
+                problems.append(f"{name}: failed on the machine")
+            continue
+        wanted = ["final.json", "checkpoint.pt"] + ([read_output] if read_output else [])
+        for file in wanted:
+            if not (run / file).exists():
+                problems.append(f"{name}: no {file}")
+                break
+    return problems
+
+
+def act(command: list[str], dry: bool, timeout: int | None = None) -> int:
+    """Run a command and return its exit status; on a dry run print it and return 0."""
+    if dry:
+        print("DRY " + " ".join(command), flush=True)
+        return 0
+    done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    for line in (done.stdout + done.stderr).splitlines()[-6:]:
+        print("  " + line[:300], flush=True)
+    return done.returncode

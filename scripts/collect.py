@@ -1,0 +1,88 @@
+"""Collect a batch of rented machines without a session to watch them. Started detached, from the repository root:
+
+    source scripts/load_env.sh
+    nohup caffeinate -i .venv/bin/python scripts/collect.py <label> [--read '<command>' --read-output <file>] \
+        [--allow-failed] > logs/collect-<label>.log 2>&1 &
+
+Every ``--pause`` seconds (600), for each machine with the label whose queue has finished: run the read on the machine
+if one was given, fetch its results, logs and checkpoints, and destroy it only when every run it was given has its
+``final.json``, its ``checkpoint.pt`` and the read's output file here (``lsae.ops.collect.missing``). A machine that
+lacks something is left to its own deadline and reported on a line starting ALERT; its checkpoints have been
+fetched by then. A machine that cannot be reached is tried again at the next look. Stops when no machine with the
+label is live. ``--allow-failed``: a run that failed on the machine does not hold the machine (a timing pilot whose
+first config is expected to run out of memory). ``LSAE_DRY=1`` prints every command instead of running it.
+
+The laptop has to stay on and awake until this stops: a machine's deadline protects the bill, not the results.
+"""
+
+import argparse
+import os
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import fleet as cli  # noqa: E402  the fleet script: its ledger, ssh and the report it asks a machine for
+
+from lsae.ops import collect, fleet  # noqa: E402
+
+PYTHON = str(cli.ROOT / ".venv/bin/python")
+FLEET = [PYTHON, str(cli.ROOT / "scripts/fleet.py")]
+
+
+def stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("label")
+    parser.add_argument("--read", help="a command run in the repository on each finished machine before fetching")
+    parser.add_argument("--read-output", help="the file that command writes into each run's directory")
+    parser.add_argument("--allow-failed", action="store_true")
+    parser.add_argument("--pause", type=int, default=600)
+    parser.add_argument("--read-timeout", type=int, default=3600)
+    args = parser.parse_args()
+    dry = os.environ.get("LSAE_DRY") == "1"
+    alerted: set[int] = set()
+    while True:
+        machines = [m for m in cli.ledger().live() if m["label"] == args.label]
+        if not machines:
+            print(f"{stamp()} stopping: no machine labelled {args.label} is live", flush=True)
+            return
+        for m in sorted(machines, key=lambda m: m["id"]):
+            if m["id"] in alerted or m["state"] not in ("working", "finished"):
+                continue
+            report = cli.ssh(m, cli.REPORT)
+            if report.returncode != 0:
+                print(f"{stamp()} {m['id']}: not reached; trying again at the next look", flush=True)
+                continue
+            state = fleet.job_state(report.stdout)
+            if not state["finished"] and not (state["failed"] and state["stage"] != "runs"):
+                print(f"{stamp()} {m['id']}: {state['stage']} {len(state['done'])}/{len(m['configs'])} done", flush=True)
+                continue
+            print(f"{stamp()} {m['id']}: finished, {len(state['done'])}/{len(m['configs'])} done, failed {state['failed']}", flush=True)
+            if args.read and state["finished"]:
+                command = f"cd {cli.WORKDIR} && source scripts/remote/threads.sh && {args.read} > logs/read.log 2>&1; echo read exit $?; tail -2 logs/read.log"
+                collect.act(FLEET + ["run", str(m["id"]), command, "--timeout", str(args.read_timeout)], dry, args.read_timeout + 60)
+            collect.act(FLEET + ["fetch", str(m["id"]), "--checkpoints"], dry, 1800)
+            lacking = collect.missing(cli.ROOT / "runs", m["configs"], state["failed"], args.read_output, args.allow_failed)
+            if not state["finished"]:
+                lacking.append(f"set-up failed at {state['stage']}")
+            if lacking and not dry:
+                alerted.add(m["id"])
+                print(f"{stamp()} ALERT {m['id']} is kept until its deadline: {'; '.join(lacking)}", flush=True)
+                continue
+            force = ["--force"] if state["failed"] else []  # the fleet's own check asks for every run; ours has passed
+            collect.act(FLEET + ["destroy", str(m["id"])] + force, dry, 300)
+        if dry:
+            return
+        if all(m["id"] in alerted for m in machines):
+            print(f"{stamp()} stopping: every machine left needs a person", flush=True)
+            return
+        time.sleep(args.pause)
+
+
+if __name__ == "__main__":
+    main()

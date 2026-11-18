@@ -729,6 +729,13 @@ paper; a workshop with either. ARR January and ICML cannot hold the same manuscr
 | 8 | Which price estimator carries gate 2's prediction? | The marginal read, over neurons with 200 or more band tokens, checked by exact toggling on 200 neurons; the average read is reported beside it |
 | 9 | Keep the task-trained arm in the gate 4 pilot? | Yes. The pass rule applies to it; the task-agnostic arm is reported with no rule; the re-initialised control runs inside the pilot; MIB's train and test splits stay separate |
 
+### Made by the lead author on 18 Nov, after gates 0 to 3 and gate 4's pilot
+
+| # | Decision | Answer |
+|---|---|---|
+| 4 | Gate 4's full comparison against MIB's methods | **Stopped at the pilot.** The pilot (yes by its rule) is the downstream evidence; the route is decided now. |
+| 5 | Cluster and Gemma-2-2B | Available from a later date, not yet given. Gemma-2-2B and the final runs wait for it. |
+
 ### Still open
 
 | # | Decision | Needed by |

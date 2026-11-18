@@ -104,7 +104,7 @@ def cmd_plan(args) -> None:
         if (ROOT / "runs" / cfg.run.name / "final.json").exists():
             print(f"already finished here, left out: {cfg.run.name}")
             continue
-        if cfg.trainable.kind == "neuron_mask" and cfg.run.test in ("ng", "nq", "nq15", "ngl", "nql"):
+        if cfg.trainable.kind == "neuron_mask" and cfg.run.test in ("ng", "nq", "nq15", "ngl", "nql", "nq15l"):
             from lsae.experiments import neurons  # the plan of 2026-11-17's masks, timed from T3's runs
             runs.append((str(path), neurons.run_hours(cfg)))
             continue

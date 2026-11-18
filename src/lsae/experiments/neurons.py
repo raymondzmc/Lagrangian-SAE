@@ -42,8 +42,8 @@ QWEN15 = dataclasses.replace(t3.QWEN, test="nq15", model="Qwen/Qwen2.5-1.5B", n_
                              budgets=(12544, 75264),  # 448 and 2,688 neurons a layer: 5% and 30% of 250,880
                              train_contexts=20000,    # 5,000 steps of 4 contexts of 256 tokens
                              pilot_contexts=4000, eval_contexts=2000, pilot_eval_contexts=96)
-SETTINGS = {"ng": GPT2, "t3": GPT2, "nq": QWEN, "t3q": QWEN, "nq15": QWEN15, "ngl": GPT2, "nql": QWEN}
-LONG = {"ng": "ngl", "nq": "nql"}  # runs of a cell the convergence rule doubled
+SETTINGS = {"ng": GPT2, "t3": GPT2, "nq": QWEN, "t3q": QWEN, "nq15": QWEN15, "ngl": GPT2, "nql": QWEN, "nq15l": QWEN15}
+LONG = {"ng": "ngl", "nq": "nql", "nq15": "nq15l"}  # runs of a cell the convergence rule doubled
 CONTEXTS_A_STEP = {"ng": 8, "nq": 8, "nq15": 4}
 SOLVE_CONTEXTS = {"ng": 100, "nq": 400, "nq15": 400}
 MODELS = {"gpt2": GPT2, "qwen": QWEN, "qwen15": QWEN15}
@@ -550,4 +550,16 @@ def doubled_realloc_configs(finals: list[dict], cells: set[tuple[str, int]]) -> 
                 c = config("topk-realloc", SETTINGS[test], k, seed, per_layer=per_layer)
                 c["run"].update({"name": f"{LONG[test]}-topk-realloc-K{k}-s{seed}", "test": LONG[test]})
                 out.append(c)
+    return out
+
+
+def doubled_gate3_configs(finals: list[dict], cells: set[tuple[str, int]]) -> list[dict]:
+    """Gate 3's doubled cells: the learned mask on three seeds and the correction on seed 42 (at the rate chosen on
+    Qwen2.5-0.5B at the same share), with twice the steps. The untrained arms are not trained and are not rerun."""
+    out = []
+    for test, k in sorted(cells):
+        share = round(k / (QWEN15.n_layers * QWEN15.n_neurons), 2)
+        out += [config(LEARNED, QWEN15, k, seed, long=True) for seed in SEEDS]
+        lr = chosen_rate(finals, QWEN.test, budget(QWEN, share), "topk-uniform+rcorr", CORRECTION_RATES) or CORRECTION_RATES[1]
+        out.append(config("topk-uniform+rcorr", QWEN15, k, SEEDS[0], lr=lr, long=True))
     return out

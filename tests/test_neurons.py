@@ -206,3 +206,15 @@ def test_doubled_runs_have_their_own_names_and_the_rule_reads_them_in_place_of_t
     assert {c["optim"]["lr"] for c in corr if "rcorr" in c["run"]["arm"]} == {1e-4}
     starts = {c["run"].get("init_from") for c in corr if c["run"]["arm"] == "M-dual+rcorr"}
     assert starts == {f"starts/nql-M-dual-K35016-s{s}" for s in neurons.SEEDS}
+
+
+def test_gate_3s_doubled_cells_run_the_learned_mask_on_three_seeds_and_the_correction_on_one_at_twice_the_steps():
+    pilots = [validated("nq", f"topk-uniform+rcorr-lr{lr:g}", k, 42, kl, kl) for k in (5832, 35016) for lr, kl in ((1e-4, 0.2), (1e-3, 0.6))]
+    configs = {c["run"]["name"]: c for c in neurons.doubled_gate3_configs(pilots, {("nq15", 12544), ("nq15", 75264)})}
+    assert set(configs) == {f"nq15l-M-dual-K{k}-s{s}" for k in (12544, 75264) for s in neurons.SEEDS} | {
+        f"nq15l-topk-uniform+rcorr-K{k}-s42" for k in (12544, 75264)}
+    c = RunConfig.model_validate(configs["nq15l-M-dual-K75264-s0"])
+    assert c.n_steps == 10000 and not c.optim.repeat and c.data.batch_contexts == 4
+    short = [scored("nq15", "M-dual", 12544, s, 0.7) for s in neurons.SEEDS]
+    long = [scored("nq15l", "M-dual", 12544, s, 0.6) for s in neurons.SEEDS]
+    assert neurons.mean_kl(short + long, neurons.QWEN15, "M-dual", 12544) == pytest.approx(0.6)

@@ -773,7 +773,7 @@ def _neuron_rows(finals: list[dict], setting) -> None:
 
 def neuron_tables(finals: list[dict], runs: Path) -> None:
     """The plan of 2026-11-17, gates 1 and 3: every arm at a matched count, the best untrained arm, the rule."""
-    finals = [f for f in finals if f["run"].split("-")[0] in ("ng", "nq", "nq15", "ngl", "nql")]
+    finals = [f for f in finals if f["run"].split("-")[0] in ("ng", "nq", "nq15", "ngl", "nql", "nq15l")]
     for setting in (neurons.GPT2, neurons.QWEN, neurons.QWEN15):
         if any(neurons.key(f)[0] == setting.test for f in finals):
             _neuron_rows(finals, setting)
@@ -929,7 +929,7 @@ TABLES = {"gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
-TEST_OF = {"gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3"), "neurons": ("ng", "nq", "nq15", "ngl", "nql"), "neuron-ablations": ("ng", "ngl", "t3"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
+TEST_OF = {"gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
 
 
 def main() -> None:

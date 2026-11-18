@@ -16,6 +16,7 @@
 """
 
 import argparse
+import dataclasses
 import json
 import statistics
 from pathlib import Path
@@ -772,10 +773,12 @@ def _neuron_rows(finals: list[dict], setting) -> None:
 
 def neuron_tables(finals: list[dict], runs: Path) -> None:
     """The plan of 2026-11-17, gates 1 and 3: every arm at a matched count, the best untrained arm, the rule."""
-    finals = [f for f in finals if f["run"].split("-")[0] in ("ng", "nq", "nq15")]
+    finals = [f for f in finals if f["run"].split("-")[0] in ("ng", "nq", "nq15", "ngl", "nql")]
     for setting in (neurons.GPT2, neurons.QWEN, neurons.QWEN15):
         if any(neurons.key(f)[0] == setting.test for f in finals):
             _neuron_rows(finals, setting)
+            if setting.test in neurons.LONG and any(neurons.key(f)[0] == neurons.LONG[setting.test] for f in finals):
+                _neuron_rows(finals, dataclasses.replace(setting, test=neurons.LONG[setting.test]))
     print("\n### The best untrained arm, the learned mask's lead over it, and the reference\n\n| Model | K | Best untrained | Lead by seed | "
           "Standing | Learned KL over attribution KL |\n|---|---|---|---|---|---|")
     for setting in (neurons.GPT2, neurons.QWEN, neurons.QWEN15):
@@ -827,7 +830,7 @@ def _threshold_agreement(runs: Path, names: list[str]) -> float | None:
 def neuron_ablation_tables(finals: list[dict], runs: Path) -> None:
     """The plan of 2026-11-17, gate 2: each ablation against the learned mask, the zero off value, the sweep."""
     t3_finals = {f["run"]: f for f in finals if f["run"].startswith("t3-")}
-    finals = [f for f in finals if f["run"].startswith("ng-")]
+    finals = [f for f in finals if f["run"].startswith(("ng-", "ngl-"))]
     reading = neuron_ablations.reading(finals)
     print("| Ablation | K | Learned mask's lead, by seed | Mean | Within 15% |\n|---|---|---|---|---|")
     for ablation, by_k in reading["rows"].items():
@@ -873,12 +876,60 @@ def neuron_ablation_tables(finals: list[dict], runs: Path) -> None:
         print(f"- K = {k}: {'checkpoints not all here' if agreement is None else f'{agreement:.3f}'}")
 
 
-TABLES = {"neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
+def neuron_price_tables(finals: list[dict], runs: Path) -> None:
+    """Gate 2's price read (plan of 2026-11-17): the marginal read, its exact check, the average beside it, the prediction."""
+    from lsae.evaluation.prices import prediction
+
+    reads = {f["run"]: json.loads((runs / f["run"] / "read-prices.json").read_text())
+             for f in finals if (runs / f["run"] / "read-prices.json").exists()}
+    print("| Run | Neurons read | Marginal p10 | p50 | p90 | 90th over 10th | Share at or under zero | Rank agreement with the exact toggle | "
+          "Exact p10 | Exact p90 | Exact ratio | Average read (h) ratio |\n|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for name, r in sorted(reads.items()):
+        e = r["exact_spread"]
+        print(f"| {name} | {r['read']} | {r['p10']:.2e} | {r['p50']:.2e} | {r['p90']:.2e} | {r['ratio']:.3g} | {r['share_not_positive']:.0%} | "
+              f"{r['rank_correlation_marginal_exact']:+.2f} | {e['p10']:.2e} | {e['p90']:.2e} | {e['ratio']:.3g} | {r['h_spread']['ratio']:.1f} |")
+    topk = [r for n, r in sorted(reads.items()) if "topk-uniform" in n]
+    learned = [r for n, r in sorted(reads.items()) if "M-dual" in n]
+    if topk and learned:
+        correlation = [r["rank_correlation_marginal_exact"] for r in topk + learned]
+        verdict = prediction([r["ratio"] for r in topk], [r["ratio"] for r in learned], correlation)
+        line = f"\nPrediction (10 or more under top-k, under 3 under learned thresholds, every seed): {verdict}"
+        if verdict.startswith("read on the exact"):
+            exact = prediction([r["exact_spread"]["ratio"] for r in topk], [r["exact_spread"]["ratio"] for r in learned], [1.0] * len(correlation))
+            line += f"; on the exact figures alone: {exact}"
+        print(line)
+
+
+def gate4_pilot_table(finals: list[dict], runs: Path) -> None:
+    """Gate 4's pilot (plan of 2026-11-17): faithfulness on MIB's IOI test split against the share of MLP neurons kept."""
+    path = runs / "g4-pilot-gpt2" / "final.json"
+    if not path.exists():
+        print("the pilot has not run")
+        return
+    f = json.loads(path.read_text())
+    print(f"Examples kept: {f['examples']}\n")
+    print("| Arm | K | Share kept | Faithfulness, by seed | Mean | Last-position KL, mean |\n|---|---|---|---|---|---|")
+    for arm in ("B", "A", "topk-uniform", "attribution"):
+        cells: dict = {}
+        for r in f["arms"].get(arm, []):
+            cells.setdefault(r["k"], []).append(r)
+        for k, rows in sorted(cells.items()):
+            print(f"| {arm} | {k} | {statistics.fmean(r['share'] for r in rows):.3f} | {', '.join(format(r['faithfulness'], '.3f') for r in rows)} | "
+                  f"{statistics.fmean(r['faithfulness'] for r in rows):.3f} | {statistics.fmean(r['kl_last'] for r in rows):.4f} |")
+    print(f"\nEvery neuron kept: faithfulness {f['full_budget']['faithfulness']:.4f}")
+    r = f["reinitialised"]
+    print(f"\nRe-initialised GPT-2 small at K = {r['k']}: arm B's lead over top-k on the last position's KL "
+          f"{', '.join(f'{v:+.1%}' for v in r['lead_over_topk_random'])}; on the trained model {', '.join(f'{v:+.1%}' for v in r['lead_over_topk_trained'])}")
+    a = f["answer"]
+    print(f"\nThe pilot's answer: {a['answer']} (curve monotone and ending at the model: {a['curve_ok']}; control gains under half: {a['control_ok']})")
+
+
+TABLES = {"gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables, "neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
           "crosslayer": crosslayer_tables, "controller": controller_tables, "sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
-TEST_OF = {"neurons": ("ng", "nq", "nq15"), "neuron-ablations": ("ng", "t3"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
+TEST_OF = {"gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3"), "neurons": ("ng", "nq", "nq15", "ngl", "nql"), "neuron-ablations": ("ng", "ngl", "t3"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
 
 
 def main() -> None:

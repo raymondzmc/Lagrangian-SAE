@@ -248,7 +248,8 @@ def cmd_launch_script(args) -> None:
         return
     command = ROOT / "fleet" / f"command-{args.label}.sh"
     command.write_text(args.command + "\n")
-    files = [str(command.relative_to(ROOT))] + list(args.send)
+    send = [path for item in args.send for path in item.split()]  # a list passed as one word (zsh does not split) is split here
+    files = [str(command.relative_to(ROOT))] + send
     sent = subprocess.run(f"COPYFILE_DISABLE=1 tar --no-xattrs -czf - {' '.join(repr(f) for f in files)} | ssh -F {ssh_config(m)} "
                           f"-p {m['port']} root@{m['host']} \"tar -C {WORKDIR} -xzf - --no-same-owner\"",
                           shell=True, capture_output=True, text=True, cwd=ROOT, timeout=1800)
@@ -260,7 +261,8 @@ def cmd_launch_script(args) -> None:
     if started.returncode != 0:
         print(f"{m['id']}: launch failed: {started.stderr.strip()[:200]}")
         return
-    book.update(m["id"], state="working", commit=commit, configs=[], expect=list(args.expect), launched=time.time())
+    expect = [path for item in args.expect for path in item.split()]
+    book.update(m["id"], state="working", commit=commit, configs=[], expect=expect, launched=time.time())
     print(f"{m['id']}: {commit[:7]} shipped, running {args.command[:80]}; expects {len(args.expect)} files")
 
 

@@ -11,7 +11,7 @@ Interpretability work increasingly reads a language model through its own MLP ne
 them active per token with a hand-set top-k in every layer. We treat that sparsity as a constraint: one budget on the
 number of active neurons across all layers, held by a Lagrange multiplier, with one learned threshold per neuron
 trained against the KL divergence from the unmodified model. At 2% to 10% of neurons active, on GPT-2 small,
-Qwen2.5-0.5B and Qwen2.5-1.5B, the learned mask leaves 36% to 81% less KL than the best of seven training-free masks,
+Qwen2.5-0.5B and Qwen2.5-1.5B, the learned mask leaves 36% to 81% less KL than the best of eight training-free masks,
 including per-layer thresholds, greedy allocation across layers and re-allocated top-k, in every seed. The gain needs
 per-neuron, input-dependent thresholds; it does not come from sharing the budget across layers. Trained on a task, the
 mask gives a clean faithfulness curve on IOI, and the same training gains nothing on a re-initialised model. Two
@@ -77,7 +77,7 @@ seed; under 15% on average is a fail. These rules were fixed before any run [pla
 
 ## 3 The neuron basis
 
-**Baselines.** Seven training-free masks, each given a small grid chosen on validation data: uniform per-layer top-k
+**Baselines.** Eight training-free masks, each given a small grid chosen on validation data: uniform per-layer top-k
 (the literature's method); pooled top-k over layers; both ranked by magnitude times output-weight norm; per-neuron
 percentile thresholds; one threshold per layer (the CATS and TEAL analogue); re-allocated top-k with the learned
 mask's own per-layer counts; and greedy allocation across layers on the KL (ours, after TEAL's greedy idea). As
@@ -127,7 +127,7 @@ dead-latent loss is tuned [2026-11-17 dead-latent interim].
 
 **The budget in one run.** A cross-layer transcoder under the published quadratic target-L0 penalty ends 3% to 27%
 over target; under one multiplier, within 0.8% in all six runs [T4]. On the neuron basis a fixed coefficient reaches
-the multiplier's KL at the same count, but a five-value sweep around the multiplier's own value lands 17% to 66% off
+the multiplier's KL at the same count, but a five-value sweep around the multiplier's own value lands 17% to 73% off
 the budget (Table 3).
 
 **Cross-layer gates.** The per-latent thresholds published for cross-layer BatchTopK miss the budget at inference by

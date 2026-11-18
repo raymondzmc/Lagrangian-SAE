@@ -21,6 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest==8.4.1"]
 ops = ["vastai>=1.11"]
+paper = ["matplotlib==3.9.2", "contourpy==1.2.1"]  # the figures of paper/, made on the laptop from runs/
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -365,6 +365,7 @@ def cmd_status(args) -> None:
 def cmd_fetch(args) -> None:
     book = ledger()
     only = set(args.ids)
+    failed = False
     for m in sorted(book.live(), key=lambda m: m["id"]):
         if m["state"] not in ("working", "finished") or (only and m["id"] not in only):
             continue
@@ -374,6 +375,10 @@ def cmd_fetch(args) -> None:
                                 env={**os.environ, "LSAE_SSH_OPTIONS": f"-F {ssh_config(m)}"})
         lines = [line for line in (result.stdout + result.stderr).splitlines() if line and not line.startswith("logs are in")]
         print(f"{m['id']}: " + " | ".join(lines)[:300])
+        if result.returncode != 0:
+            failed = True
+    if failed:
+        sys.exit(1)  # a fetch that failed, or that merge_runs refused, is not a fetch the collector can rely on
 
 
 def _destroy(book: fleet.Ledger, m: dict, state: str) -> None:

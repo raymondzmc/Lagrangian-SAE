@@ -145,36 +145,48 @@ class Ledger:
 
     def __init__(self, path: str | Path):
         self.path = Path(path)
-        self.data = json.loads(self.path.read_text()) if self.path.exists() else {"machines": [], "bad": {}}
+        self.data = self._read()
+
+    def _read(self) -> dict:
+        return json.loads(self.path.read_text()) if self.path.exists() else {"machines": [], "bad": {}}
+
+    def _change(self, edit) -> None:
+        """Read the file again, apply ``edit`` to it and write it back, under a lock: several collectors and fleet
+        commands write this file at once, and a write from a stale copy lost an update on 18 Nov."""
+        import fcntl
+
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path.with_suffix(".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.data = self._read()
+            edit(self.data)
+            temporary = self.path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(self.data, indent=1) + "\n")
+            temporary.replace(self.path)
 
     def _save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self.data, indent=1) + "\n")
+        self._change(lambda data: None)
 
     def add(self, machine: dict) -> None:
-        self.data["machines"].append(machine)
-        self._save()
+        self._change(lambda data: data["machines"].append(machine))
 
     def get(self, instance_id: int) -> dict:
         return next(m for m in self.data["machines"] if m["id"] == instance_id)
 
     def update(self, instance_id: int, **fields) -> None:
-        self.get(instance_id).update(fields)
-        self._save()
+        self._change(lambda data: next(m for m in data["machines"] if m["id"] == instance_id).update(fields))
 
     def live(self) -> list[dict]:
         return [m for m in self.data["machines"] if m["state"] not in GONE]
 
     def mark_bad(self, machine_id: int, reason: str) -> None:
-        self.data["bad"][str(machine_id)] = reason
-        self._save()
+        self._change(lambda data: data["bad"].__setitem__(str(machine_id), reason))
 
     def bad_machines(self) -> set[int]:
         return {int(key) for key in self.data["bad"]}
 
     def mark_bad_host(self, host_id: int, reason: str) -> None:
-        self.data.setdefault("bad_hosts", {})[str(host_id)] = reason
-        self._save()
+        self._change(lambda data: data.setdefault("bad_hosts", {}).__setitem__(str(host_id), reason))
 
     def bad_hosts(self) -> set[int]:
         return {int(key) for key in self.data.get("bad_hosts", {})}

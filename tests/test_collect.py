@@ -55,3 +55,32 @@ def test_a_machine_that_ran_one_command_is_held_until_every_expected_file_is_her
     assert collect.missing(tmp_path / "runs", [], expect=["out.json"], root=tmp_path) == []
     assert collect.missing(tmp_path / "runs", [], expect=["out.json", "other.json"], root=tmp_path) == ["other.json: not here"]
     assert collect.missing(tmp_path / "runs", [], failed=["script"], expect=["out.json"], root=tmp_path) == ["script: failed on the machine"]
+
+
+# ------------------------------------------------------------------ found by the final review of 18 Nov
+
+
+def test_a_failed_step_that_set_up_survives_does_not_count_as_a_failed_set_up():
+    assert collect.decide(finished=False, failed=["smoke-tokens"], stage="runs", lacking=[]) == "wait"
+
+
+def test_a_machine_whose_fetch_failed_is_kept_even_when_its_files_are_here():
+    assert collect.decide(finished=True, failed=[], stage="runs", lacking=[], fetched=False) == "keep"
+
+
+def test_a_command_that_runs_past_its_time_is_reported_and_does_not_raise():
+    assert collect.act(["sleep", "5"], dry=False, timeout=0.3) != 0
+
+
+def test_two_ledgers_updating_different_machines_keep_both_writes(tmp_path):
+    from lsae.ops.fleet import Ledger
+
+    path = tmp_path / "ledger.json"
+    first = Ledger(path)
+    first.add({"id": 1, "state": "ready"})
+    first.add({"id": 2, "state": "ready"})
+    a, b = Ledger(path), Ledger(path)                 # two processes, each with its own copy
+    a.update(1, state="working")
+    b.update(2, state="destroyed")
+    final = Ledger(path)
+    assert final.get(1)["state"] == "working" and final.get(2)["state"] == "destroyed"

@@ -31,18 +31,24 @@ def act(command: list[str], dry: bool, timeout: int | None = None) -> int:
     if dry:
         print("DRY " + " ".join(command), flush=True)
         return 0
-    done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f"  timed out after {timeout} s: {' '.join(command)[:200]}", flush=True)
+        return 124
     for line in (done.stdout + done.stderr).splitlines()[-6:]:
         print("  " + line[:300], flush=True)
     return done.returncode
 
 
-SET_UP = ("bootstrap", "unit-tests", "cuda-smoke", "tokens", "qwen-tokens", "smoke-tokens")
+# set-up steps whose failure stops the job before any run (smoke-tokens is logged as failed but the job goes on)
+SET_UP = ("bootstrap", "unit-tests", "cuda-smoke", "tokens", "qwen-tokens")
 
 
-def decide(finished: bool, failed: list[str], stage: str | None, lacking: list[str]) -> str:
+def decide(finished: bool, failed: list[str], stage: str | None, lacking: list[str], fetched: bool = True) -> str:
     """What to do with a machine: "wait" while its queue runs, "destroy" when everything it owes is here or when its
-    set-up failed (no run ever started, so there is nothing to lose), "keep" when it finished owing something."""
+    set-up failed (no run ever started, so there is nothing to lose), "keep" when it finished owing something or its
+    last fetch failed (what is here may be a partial copy)."""
     if not finished:
         return "destroy" if any(name in SET_UP for name in failed) else "wait"
-    return "keep" if lacking else "destroy"
+    return "keep" if lacking or not fetched else "destroy"

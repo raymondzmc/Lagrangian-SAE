@@ -402,18 +402,20 @@ def test_attribution_keeps_the_k_largest_activation_times_loss_gradient_and_fall
     batch = tokens(seed=3)
     kept = m.kept(batch)
     assert (kept.sum((-1, -2)) == 10).all()
-    # the score, computed here with autograd on the unmodified model
-    leaves = {}
+    # the score, computed here with autograd on the unmodified model: the total derivative of the loss with respect to
+    # each layer's activations, through every later layer (a shift added to each layer, not a detached copy)
+    shifts, acts = {}, {}
 
-    def keep_leaf(layer, acts):
-        leaves[layer] = acts.detach().requires_grad_(True)
-        return leaves[layer]
+    def shift(layer, value):
+        acts[layer] = value.detach()
+        shifts[layer] = torch.zeros_like(value, requires_grad=True)
+        return value + shifts[layer]
 
-    logits = fused_forward(model, batch, mlp_post=keep_leaf).logits
+    logits = fused_forward(model, batch, mlp_post=shift).logits
     loss = torch.nn.functional.cross_entropy(logits[:, :-1].flatten(0, 1), batch[:, 1:].flatten(), reduction="none")
-    loss.view(batch.shape[0], -1)[:, 1:].sum().backward()
-    acts = torch.stack([leaves[l].detach() for l in range(N_LAYERS)], dim=2)
-    grads = torch.stack([leaves[l].grad for l in range(N_LAYERS)], dim=2)
+    total = torch.autograd.grad(loss.view(batch.shape[0], -1)[:, 1:].sum(), [shifts[l] for l in range(N_LAYERS)])
+    grads = torch.stack(total, dim=2)
+    acts = torch.stack([acts[l] for l in range(N_LAYERS)], dim=2)
     score = ((acts - m.baseline).abs() * grads.abs()).flatten(2)
     score[:, -1] = ((acts - m.baseline).abs() / m.scale).flatten(2)[:, -1]
     expected = torch.zeros_like(score, dtype=torch.bool).scatter(-1, score.topk(10).indices, True)

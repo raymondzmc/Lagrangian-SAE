@@ -242,19 +242,22 @@ class NeuronMask(nn.Module):
 
     def _attribution(self, tokens: torch.Tensor) -> torch.Tensor:
         """``|a - b| * |dCE/da|`` on the unmodified model, [contexts, positions, layers, neurons]; the last position
-        gets ``|a - b| / s`` instead."""
-        leaves = {}
+        gets ``|a - b| / s`` instead. The derivative is the total one, through every later layer: a zero shift is
+        added to each layer's activations and differentiated (until 18 Nov a detached copy cut the later MLPs out)."""
+        values, shifts = {}, {}
 
-        def keep_leaf(layer: int, acts: torch.Tensor) -> torch.Tensor:
-            leaves[layer] = acts.detach().requires_grad_(True)
-            return leaves[layer]
+        def shift(layer: int, acts: torch.Tensor) -> torch.Tensor:
+            values[layer] = acts.detach()
+            shifts[layer] = torch.zeros_like(acts, requires_grad=True)
+            return acts + shifts[layer]
 
         with torch.enable_grad():
-            logits = forward(self.model, tokens, mlp_post=keep_leaf).logits
+            logits = forward(self.model, tokens, mlp_post=shift).logits
             loss = torch.nn.functional.cross_entropy(logits[:, :-1].flatten(0, 1), tokens[:, 1:].flatten(), reduction="none")
-            loss.view(tokens.shape[0], -1)[:, self.first:].sum().backward()
-        acts = torch.stack([leaves[layer].detach() for layer in range(self.n_layers)], dim=2)
-        grads = torch.stack([leaves[layer].grad for layer in range(self.n_layers)], dim=2)
+            total = torch.autograd.grad(loss.view(tokens.shape[0], -1)[:, self.first:].sum(),
+                                        [shifts[layer] for layer in range(self.n_layers)])
+        acts = torch.stack([values[layer] for layer in range(self.n_layers)], dim=2)
+        grads = torch.stack(total, dim=2)
         magnitude = (acts - self.baseline).abs()
         score = magnitude * grads.abs()
         score[:, -1] = magnitude[:, -1] / self.scale

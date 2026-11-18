@@ -11,14 +11,14 @@ One line per test. Outcomes go in `reports/`.
 | T5 toy faithfulness | done | Negative: a floor on second-layer L0 recovers the two-step circuit in 2 of 10 seeds. `reports/2026-11-12-t5.md` |
 | Threshold controller, free gate under KL, cross-layer gate (plan of 2026-11-14) | done | One threshold held by dual ascent ties BatchTopK at every batch size, budget and scale tried (Pythia-70M, GPT-2 small, cross-layer transcoder) and ships within 0.9% of k. Per-latent thresholds after a BatchTopK start are ahead by 0.0005 to 0.0048, past a margin once. The free gate under a KL fine-tune fails its rule (3b), so 4c and 5b were not run. Cross-layer: the "one gate" claim is not made, since one threshold calibrated after training also deploys BatchTopK without loss; the paper's per-latent estimate is what misses. `reports/2026-11-16-threshold-plan-results.md` |
 | Dead latents and the warm start's lead (plan of 2026-11-16) | paused | Pilots done: a 0.5M-token window at 1/8 removes BatchTopK's dead latents at k = 16 and lifts it past the untuned warm start; at k = 256 it halves them with almost no gain, since the auxiliary loss reaches under 3% of them. The comparison (wave 2) was lost with its machines, and the plan is $6.10 over its $22 cap; a rerun needs a go-ahead. `reports/2026-11-17-dead-latents-interim.md` |
-| A sparsity budget for the neuron basis: ICML 2027 gates (plan of 2026-11-17) | running | Gate 0: no stop. Gate 1 **passes**: the learned mask leads every training-free arm by 50% to 81% at all five budgets on GPT-2 small and by 36% to 60% at 2% to 10% on Qwen2.5-0.5B, and fails there at 30% and 50%. Gate 2 does not stop the direction; the price read is mixed (contribution 2 not claimed). A trained correction on plain top-k beats the learned mask. Gate 4 pilot: yes; the full comparison waits for the lead author. Gate 3 (Qwen2.5-1.5B) running. `reports/2026-11-18-gates-1-2.md`, `reports/2026-11-18-gate-4-pilot.md` |
+| A sparsity budget for the neuron basis: ICML 2027 gates (plan of 2026-11-17) | waiting for the lead author | Gate 0: no stop. Gate 1 **passes** (GPT-2 small at every budget, Qwen2.5-0.5B at 2% to 10%). Gate 2: no stop; the price read is mixed, contribution 2 cut as stated. Gate 3 **unresolved**: +57% at 5%, −133% at 30% on Qwen2.5-1.5B. Gate 4 pilot: yes. A trained correction on top-k beats every mask. The full gate 4 comparison waits for decision 4. `reports/2026-11-18-decision.md` |
 | Small-scale screen (not in the plan) | done | Three ways to keep the Lagrangian formulation match BatchTopK on a Pythia-70M testbed (three seeds, 38M tokens); none beats it by the margin. Best: BatchTopK warm start, then thresholds under the multiplier, kernel 0.03 (+0.001 to +0.0016 explained variance). `reports/2026-11-13-screen.md` |
 
 Week-1 decision: `reports/2026-11-12-week1-decision.md`. The outcomes select the
 neuron-basis branch; the report recommends one test at 2B to 4B scale before choosing a
-venue. The lead author decides. Spent on vast.ai: $284.59 of $467.41 ($184.77 in week 1, $1.83 on the
+venue. The lead author decides. Spent on vast.ai: $335.35 of $467.41 ($184.77 in week 1, $1.83 on the
 screen and its two addenda, $69.89 on the plan of 2026-11-14, $28.10 on the plan of 2026-11-16, of which
-$16.94 bought nothing); credit $182.82; no machine is running (checked 2026-11-17 19:51 UTC).
+$16.94 bought nothing, $50.76 on the plan of 2026-11-17 to gate 3); credit $132.06; no machine is running (checked 2026-11-18 09:03 UTC).
 
 ## Changes to the plan
 

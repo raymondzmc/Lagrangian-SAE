@@ -97,7 +97,8 @@ and budget.
 **A stronger class.** A trained linear correction to the masked model (Shabalin and Piotrowski 2026: an
 identity-started map on the masked MLP output, plus a skip from the MLP input) on plain uniform top-k halves the
 learned mask's KL at 5% on all three models (0.17 against 0.32 on GPT-2 small; 0.43 against 0.88 on Qwen2.5-0.5B;
-0.38 against 0.71 on Qwen2.5-1.5B, one seed), and learned thresholds add nothing under it. It changes what the model
+0.38 against 0.71 on Qwen2.5-1.5B, one seed). Whether learned thresholds help under a correction is open: our run of
+the combination let the count drift off budget. The correction changes what the model
 computes, and we put it beside the masks, not among them.
 
 ## 4 What produces the gain

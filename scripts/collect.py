@@ -46,6 +46,11 @@ def main() -> None:
     parser.add_argument("--read-timeout", type=int, default=3600)
     args = parser.parse_args()
     dry = os.environ.get("LSAE_DRY") == "1"
+    if not dry:
+        try:  # a session of its own, so that the end of the session that started it does not take it down (seen 18 Nov)
+            os.setsid()
+        except OSError:
+            pass  # already a session leader
     alerted: set[int] = set()
     saved: set[int] = set()
     while True:

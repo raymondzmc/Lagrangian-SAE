@@ -758,7 +758,8 @@ def _neuron_rows(finals: list[dict], setting) -> None:
         test, arm, k, seed = neurons.key(f)
         if test == setting.test and "eval_matched" in f:
             by_cell.setdefault((k, arm), []).append(f)
-    print(f"\n### {setting.model}\n\n| K | Share | Arm | Seeds | Active, matched (on target) | KL | Loss increase | Never kept | "
+    doubled = setting.test in neurons.LONG.values()
+    print(f"\n### {setting.model}{' (doubled cells: twice the steps; these runs are the ones the rule reads)' if doubled else ''}\n\n| K | Share | Arm | Seeds | Active, matched (on target) | KL | Loss increase | Never kept | "
           "Lead of the learned mask, by seed |\n|---|---|---|---|---|---|---|---|---|")
     total = setting.n_layers * setting.n_neurons
     order = [neurons.LEARNED, *neurons.UNTRAINED, *neurons.REFERENCES, *neurons.MODIFYING]
@@ -782,8 +783,9 @@ def neuron_tables(finals: list[dict], runs: Path) -> None:
     print("\n### The best untrained arm, the learned mask's lead over it, and the reference\n\n| Model | K | Best untrained | Lead by seed | "
           "Standing | Learned KL over attribution KL |\n|---|---|---|---|---|---|")
     for setting in (neurons.GPT2, neurons.QWEN, neurons.QWEN15):
+        competitors = neurons.UNTRAINED if setting.test != "nq15" else [a for a in neurons.gate3_arms(finals) if a in neurons.UNTRAINED]
         for k in neurons.budgets(setting):
-            best = neurons.best_untrained(finals, setting, k)
+            best = neurons.best_untrained(finals, setting, k, competitors)
             lead = neurons.lead(finals, neurons.LEARNED, best, setting, k) if best else None
             mine, ref = neurons.mean_kl(finals, setting, neurons.LEARNED, k), neurons.mean_kl(finals, setting, "attribution", k)
             if best is None and mine is None:

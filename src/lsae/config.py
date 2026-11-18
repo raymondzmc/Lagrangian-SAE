@@ -532,6 +532,7 @@ class OptimSection(Strict):
     min_lr_factor: float
     max_grad_norm: float | None
     train_contexts: int
+    repeat: bool = False  # read the train split again, in a fresh order, once it is used up (plan of 2026-11-17)
 
 
 class LogSection(Strict):
@@ -594,7 +595,7 @@ class RunConfig(Strict):
         if self.is_toy:
             return self
         train_rows = self.data.train[1] - self.data.train[0]
-        if self.optim.train_contexts > train_rows:
+        if self.optim.train_contexts > train_rows and not self.optim.repeat:
             raise ValueError(f"optim.train_contexts exceeds the train split ({train_rows} contexts)")
         eval_span = getattr(self.data, self.eval.split)
         if self.eval.contexts > eval_span[1] - eval_span[0]:

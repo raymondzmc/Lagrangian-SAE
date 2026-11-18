@@ -17,7 +17,7 @@ from lsae.build import build_objective, build_trainable
 from lsae.config import RunConfig
 from lsae.data import fused
 from lsae.data.activations import ActivationSource, MultiSiteSource, TokenSource
-from lsae.data.tokens import context_order
+from lsae.data.tokens import context_order, training_order
 from lsae.toy import ToySource
 from lsae.training.runlog import RunDir
 
@@ -40,7 +40,7 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
     section = cfg.trainable
     if not cfg.is_toy:
         full_order = context_order(train_tokens.shape[0], cfg.data.order_seed)
-        order = full_order[:cfg.optim.train_contexts]
+        order = training_order(train_tokens.shape[0], cfg.optim.train_contexts, cfg.data.order_seed)
 
     # Scales and thresholds are set from the first batches of the training stream,
     # which are then trained on like any others.

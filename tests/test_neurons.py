@@ -1,5 +1,5 @@
 """The plan of 2026-11-17 (plans/2026-11-17-icml-neuron-basis.md): settings, budgets and the timing pilot."""
-
+import pytest
 from lsae.config import RunConfig
 from lsae.experiments import neurons, t3
 
@@ -166,3 +166,43 @@ def test_the_share_at_which_kl_falls_under_a_tenth_of_a_nat_is_interpolated_in_l
     crossing = neurons.kl_crossing(finals, neurons.GPT2, "M-dual")
     assert 0.10 < crossing < 0.30
     assert neurons.kl_crossing(finals, neurons.GPT2, "M-dual", level=0.01) is None
+
+
+# ------------------------------------------------------------------------------ the convergence rule
+
+
+def validated(test, arm, k, seed, kl90, kl100):
+    return {"run": f"{test}-{arm}-K{k}-s{seed}", "validation": [{"step": 1, "kl": kl90}, {"step": 2, "kl": kl100}]}
+
+
+def test_a_cell_doubles_its_steps_when_its_validation_kl_moves_more_than_one_percent_over_the_last_tenth():
+    finals = [validated("ng", "M-dual", 11064, s, 0.0577, 0.0575) for s in neurons.SEEDS]
+    finals += [validated("ng", "M-dual", 18432, s, 0.0212, 0.0208) for s in neurons.SEEDS]
+    finals += [validated("ng", "M-dual-check", 1848, 42, 0.356, 0.352)]
+    assert neurons.doubled_cells(finals) == {("ng", 18432), ("ng", 1848)}
+
+
+def test_a_doubled_cell_trains_every_arm_for_twice_the_steps_and_the_learned_arm_afresh():
+    c = neurons.config("M-dual", neurons.GPT2, 1848, 0, long=True)
+    cfg = RunConfig.model_validate(c)
+    assert cfg.n_steps == 5000 and "init_from" not in c["run"] or c["run"].get("init_from") is None
+    assert c["trainable"]["mask"]["average_from_step"] == 5000 - 250
+    hc = neurons.config("HC-static", neurons.GPT2, 1848, 0, lr=0.1, long=True)
+    assert RunConfig.model_validate(hc).n_steps == 5000 and hc["objective"]["terms"][0]["target_warmup"]["steps"] == 4000
+    corr = neurons.config("topk-uniform+rcorr", neurons.QWEN, 35016, 0, lr=1e-4, long=True)
+    assert RunConfig.model_validate(corr).n_steps == 10000
+
+
+def test_doubled_runs_have_their_own_names_and_the_rule_reads_them_in_place_of_the_short_ones():
+    c = neurons.config("M-dual", neurons.GPT2, 1848, 0, long=True)
+    assert c["run"]["name"] == "ngl-M-dual-K1848-s0" and c["run"]["test"] == "ngl"
+    short = [scored("ng", "M-dual", 1848, s, 0.5) for s in neurons.SEEDS]
+    long = [scored("ngl", "M-dual", 1848, s, 0.4) for s in neurons.SEEDS]
+    base = [scored("ng", "topk-uniform", 1848, s, 1.0) for s in neurons.SEEDS]
+    assert neurons.lead(short + base, "M-dual", "topk-uniform", neurons.GPT2, 1848)["mean"] == pytest.approx(0.5)
+    assert neurons.lead(short + long + base, "M-dual", "topk-uniform", neurons.GPT2, 1848)["mean"] == pytest.approx(0.6)
+    pilots = [validated("nq", f"topk-uniform+rcorr-lr{lr:g}", 35016, 42, kl, kl) for lr, kl in ((1e-4, 0.2), (1e-3, 0.6))]
+    corr = neurons.doubled_configs(pilots, {("nq", 35016)})
+    assert {c["optim"]["lr"] for c in corr if "rcorr" in c["run"]["arm"]} == {1e-4}
+    starts = {c["run"].get("init_from") for c in corr if c["run"]["arm"] == "M-dual+rcorr"}
+    assert starts == {f"starts/nql-M-dual-K35016-s{s}" for s in neurons.SEEDS}

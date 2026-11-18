@@ -58,6 +58,13 @@ def context_order(n_contexts: int, seed: int | None) -> np.ndarray:
     return np.random.default_rng(seed).permutation(n_contexts)
 
 
+def training_order(n_contexts: int, n_read: int, seed: int | None) -> np.ndarray:
+    """The first ``n_read`` contexts of a split's training order; past the end of the split, it is read again in a
+    fresh order (the seed plus the number of passes already made)."""
+    passes = [context_order(n_contexts, None if seed is None else seed + i) for i in range(-(-n_read // n_contexts))]
+    return np.concatenate(passes)[:n_read] if passes else np.arange(0)
+
+
 def join_token_files(paths: list[str | Path], out: str | Path) -> dict:
     """The files' rows end to end as one file, whose manifest names each part, its hash and the rows it became."""
     parts, joined, start = [], [], 0

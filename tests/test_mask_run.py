@@ -253,3 +253,19 @@ def test_a_mask_run_scores_its_validation_rows_at_the_fractions_of_training_aske
     again = json.loads((tmp_path / "runs" / "unit-mask" / "metrics.jsonl").read_text().splitlines()[-1])
     last = json.loads((tmp_path / "runs" / "plain" / "metrics.jsonl").read_text().splitlines()[-1])
     assert again["kl"] == last["kl"] and again["active"] == last["active"]   # scoring does not change the training
+
+
+def test_a_run_allowed_to_repeat_reads_its_split_again_in_a_fresh_order_once_it_is_used_up(tmp_path):
+    from lsae.data.tokens import context_order, training_order
+
+    order = training_order(10, 25, seed=3)
+    assert len(order) == 25 and sorted(order[:10]) == list(range(10)) and sorted(order[10:20]) == list(range(10))
+    assert list(order[:10]) == list(context_order(10, 3)) and list(order[10:20]) != list(order[:10])
+    assert list(training_order(10, 7, seed=3)) == list(context_order(10, 3)[:7])
+    d = mask_cfg(tmp_path, train_contexts=160).to_dict()
+    d["data"]["train"] = [0, 80]
+    with pytest.raises(ValueError, match="exceeds"):
+        RunConfig.model_validate(d)
+    d["optim"]["repeat"] = True
+    final = execute(RunConfig.model_validate(d), model=unsettled(tiny_model()))
+    assert final["steps"] == 20

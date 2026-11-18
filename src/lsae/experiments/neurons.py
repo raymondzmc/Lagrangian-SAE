@@ -42,7 +42,8 @@ QWEN15 = dataclasses.replace(t3.QWEN, test="nq15", model="Qwen/Qwen2.5-1.5B", n_
                              budgets=(12544, 75264),  # 448 and 2,688 neurons a layer: 5% and 30% of 250,880
                              train_contexts=20000,    # 5,000 steps of 4 contexts of 256 tokens
                              pilot_contexts=4000, eval_contexts=2000, pilot_eval_contexts=96)
-SETTINGS = {"ng": GPT2, "t3": GPT2, "nq": QWEN, "t3q": QWEN, "nq15": QWEN15}
+SETTINGS = {"ng": GPT2, "t3": GPT2, "nq": QWEN, "t3q": QWEN, "nq15": QWEN15, "ngl": GPT2, "nql": QWEN}
+LONG = {"ng": "ngl", "nq": "nql"}  # runs of a cell the convergence rule doubled
 CONTEXTS_A_STEP = {"ng": 8, "nq": 8, "nq15": 4}
 SOLVE_CONTEXTS = {"ng": 100, "nq": 400, "nq15": 400}
 MODELS = {"gpt2": GPT2, "qwen": QWEN, "qwen15": QWEN15}
@@ -63,7 +64,7 @@ def budget(setting: t3.Setting, share: float) -> int:
 
 
 def budgets(setting: t3.Setting) -> list[int]:
-    return list(setting.budgets) if setting is QWEN15 else [budget(setting, share) for share in SHARES]
+    return list(setting.budgets) if setting.test == "nq15" else [budget(setting, share) for share in SHARES]
 
 
 def steps(setting: t3.Setting) -> int:
@@ -73,16 +74,17 @@ def steps(setting: t3.Setting) -> int:
 # ----------------------------------------------------------------------------------- configs
 
 
-def _finish(c: dict, setting: t3.Setting, arm: str, k: int, seed: int) -> dict:
+def _finish(c: dict, setting: t3.Setting, arm: str, k: int, seed: int, long: bool = False) -> dict:
     contexts = CONTEXTS_A_STEP[setting.test]
-    c["run"].update({"name": f"{setting.test}-{arm}-K{k}-s{seed}", "test": setting.test, "arm": arm})
+    test = LONG[setting.test] if long else setting.test
+    c["run"].update({"name": f"{test}-{arm}-K{k}-s{seed}", "test": test, "arm": arm})
     c["data"]["batch_contexts"] = contexts
     split = c["eval"]["split"]
     scored = setting.eval_contexts if split == "test" else setting.val[1] - setting.val[0]
     c["eval"].update({"contexts": scored, "batch_contexts": contexts,
                       "matched": {"target_l0": float(k), "split": "val", "contexts": SOLVE_CONTEXTS[setting.test],
                                   "tolerance": 0.001}})
-    if setting is QWEN15:
+    if setting.test == "nq15":
         c["trainable"]["calibration_batches"] = 32  # the 16 batches of 8 contexts the smaller model calibrates on
     return c
 
@@ -99,10 +101,15 @@ def _learned(c: dict, setting: t3.Setting, k: int) -> dict:
 
 
 def config(arm: str, setting: t3.Setting, k: int, seed: int, *, per_layer: list[int] | None = None,
-           lr: float | None = None, start: str | None = None, coefficient: float | None = None) -> dict:
+           lr: float | None = None, start: str | None = None, coefficient: float | None = None, long: bool = False) -> dict:
     """One run of the plan. ``per_layer``: topk-realloc's allocation. ``lr``: a pilot's or the chosen rate of a
     correction or a static mask. ``start``: the run whose mask a zero-step rescoring or a correction starts from.
-    ``coefficient``: a fixed coefficient per active neuron."""
+    ``coefficient``: a fixed coefficient per active neuron. ``long``: twice the steps, for a cell the convergence
+    rule doubled (the learned arm is then trained afresh, not T3's run scored again)."""
+    if long:
+        setting = dataclasses.replace(setting, train_contexts=2 * setting.train_contexts)
+        if arm == LEARNED:
+            start = None
     layers = setting.n_layers
     if arm in ("topk-uniform", "topk-pooled", "topk-contrib", "topk-pooled-contrib", "M-pct", "topk-realloc",
                "topk-uniform-zero"):
@@ -170,7 +177,9 @@ def config(arm: str, setting: t3.Setting, k: int, seed: int, *, per_layer: list[
             c["log"].update({"every_steps": 1, "validate_at": [0.9, 1.0]})
         else:
             raise ValueError(f"unknown arm {arm!r}")
-    return _finish(c, setting, arm, k, seed)
+    if c["optim"]["train_contexts"] > setting.train[1] - setting.train[0]:
+        c["optim"]["repeat"] = True  # a doubled Qwen cell: a second pass over the 40,000 training contexts
+    return _finish(c, setting, arm, k, seed, long)
 
 
 def rate_tag(lr: float) -> str:
@@ -267,9 +276,13 @@ def key(final: dict) -> tuple[str, str, int, int]:
 
 
 def _cell(finals: list[dict], setting: t3.Setting, arm: str, k: int) -> dict[int, dict]:
-    """The matched scores of an arm at one model and K, by seed; only this plan's runs (T3's are rescored here)."""
-    return {key(f)[3]: f["eval_matched"] for f in finals
-            if "eval_matched" in f and key(f)[0] == setting.test and key(f)[1:3] == (arm, k)}
+    """The matched scores of an arm at one model and K, by seed; only this plan's runs (T3's are rescored here). Where
+    the convergence rule doubled the cell and the arm has doubled runs, those are read in place of the short ones."""
+    def runs(test):
+        return {key(f)[3]: f["eval_matched"] for f in finals
+                if "eval_matched" in f and key(f)[0] == test and key(f)[1:3] == (arm, k)}
+    long = runs(LONG[setting.test]) if setting.test in LONG else {}
+    return long or runs(setting.test)
 
 
 def on_target(scored: dict, k: int) -> bool:
@@ -483,3 +496,58 @@ def run_hours(cfg) -> float:
         seconds += GREEDY_SECONDS[model]
     seconds += len(cfg.log.validate_at) * SCORING_SECONDS[model] / 3
     return seconds / 3600
+
+
+
+# ----------------------------------------------------------------------------------- the convergence rule
+
+CONVERGED = 0.01  # the validation KL may move this much, relatively, between 90% and 100% of training
+
+
+def doubled_cells(finals: list[dict]) -> set[tuple[str, int]]:
+    """Cells (test, K) whose learned runs' validation KL moved by more than 1%, as a mean over the runs read, between
+    90% and 100% of training: their trained arms run again with twice the steps."""
+    changes: dict = {}
+    for f in finals:
+        v = f.get("validation")
+        test, arm, k, _ = key(f)
+        if arm in (LEARNED, "M-dual-check") and v and len(v) > 1:
+            changes.setdefault((test, k), []).append(v[-1]["kl"] / v[0]["kl"] - 1)
+    return {cell for cell, values in changes.items() if abs(statistics.fmean(values)) > CONVERGED}
+
+
+def doubled_configs(finals: list[dict], cells: set[tuple[str, int]]) -> list[dict]:
+    """Every trained arm of a doubled cell, with twice the steps: the learned mask, the published correction on top-k
+    and on the learned mask (which starts from the doubled learned run), and gate 2's trained ablations at that K."""
+    from lsae.experiments import neuron_ablations
+
+    out = []
+    for test, k in sorted(cells):
+        setting = SETTINGS[test]
+        for seed in SEEDS:
+            out.append(config(LEARNED, setting, k, seed, long=True))
+            share = round(k / (setting.n_layers * setting.n_neurons), 2)
+            lr = chosen_rate(finals, test, k, "topk-uniform+rcorr", CORRECTION_RATES)
+            if share in CORRECTION_SHARES and lr is not None:
+                out.append(config("topk-uniform+rcorr", setting, k, seed, lr=lr, long=True))
+                out.append(config("M-dual+rcorr", setting, k, seed, lr=lr, start=f"{LONG[test]}-M-dual-K{k}-s{seed}", long=True))
+            if test == "ng" and k in neuron_ablations.KS:
+                out += [config(arm, setting, k, seed, long=True) for arm in ("M-layer", "M-dual-perlayer", "M-dual-zero")]
+                hc = chosen_rate(finals, test, neuron_ablations.KS[0], "HC-static", neuron_ablations.HC_RATES)
+                if hc is not None:
+                    out.append(config("HC-static", setting, k, seed, lr=hc, long=True))
+    return out
+
+
+def doubled_realloc_configs(finals: list[dict], cells: set[tuple[str, int]]) -> list[dict]:
+    """Re-allocated top-k in a doubled cell, from the doubled learned runs' allocations (scored, not trained)."""
+    out = []
+    for test, k in sorted(cells):
+        for seed in SEEDS:
+            f = next((f for f in finals if f["run"] == f"{LONG[test]}-{LEARNED}-K{k}-s{seed}"), None)
+            if f is not None:
+                per_layer = t3.round_allocation(f["eval_matched"]["active_per_layer"], total=k)
+                c = config("topk-realloc", SETTINGS[test], k, seed, per_layer=per_layer)
+                c["run"].update({"name": f"{LONG[test]}-topk-realloc-K{k}-s{seed}", "test": LONG[test]})
+                out.append(c)
+    return out

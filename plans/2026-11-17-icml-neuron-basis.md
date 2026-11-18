@@ -735,6 +735,7 @@ paper; a workshop with either. ARR January and ICML cannot hold the same manuscr
 |---|---|---|
 | 4 | Gate 4's full comparison against MIB's methods | **Stopped at the pilot.** The pilot (yes by its rule) is the downstream evidence; the route is decided now. |
 | 5 | Cluster and Gemma-2-2B | Available from a later date, not yet given. Gemma-2-2B and the final runs wait for it. |
+| route | The route, under "any gate unresolved" | **ICML 2027**, with the low-share claim on three models, the IOI pilot as the downstream section, and the controls. |
 
 ### Still open
 

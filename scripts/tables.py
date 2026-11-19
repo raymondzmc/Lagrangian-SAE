@@ -890,16 +890,22 @@ def neuron_price_tables(finals: list[dict], runs: Path) -> None:
         e = r["exact_spread"]
         print(f"| {name} | {r['read']} | {r['p10']:.2e} | {r['p50']:.2e} | {r['p90']:.2e} | {r['ratio']:.3g} | {r['share_not_positive']:.0%} | "
               f"{r['rank_correlation_marginal_exact']:+.2f} | {e['p10']:.2e} | {e['p90']:.2e} | {e['ratio']:.3g} | {r['h_spread']['ratio']:.1f} |")
-    topk = [r for n, r in sorted(reads.items()) if "topk-uniform" in n]
-    learned = [r for n, r in sorted(reads.items()) if "M-dual" in n]
-    if topk and learned:
+    models = {"GPT-2 small": ("ng", "t3"), "Qwen2.5-0.5B": ("nq", "t3q"), "Qwen2.5-1.5B": ("nq15", "nq15l")}
+    print()
+    for model, tests in models.items():
+        mine = {n: r for n, r in reads.items() if n.split("-")[0] in tests}
+        topk = [r for n, r in sorted(mine.items()) if "topk-uniform" in n]
+        learned = [r for n, r in sorted(mine.items()) if "M-dual" in n]
+        if not (topk and learned):
+            continue
         correlation = [r["rank_correlation_marginal_exact"] for r in topk + learned]
         verdict = prediction([r["ratio"] for r in topk], [r["ratio"] for r in learned], correlation)
-        line = f"\nPrediction (10 or more under top-k, under 3 under learned thresholds, every seed): {verdict}"
         if verdict.startswith("read on the exact"):
             exact = prediction([r["exact_spread"]["ratio"] for r in topk], [r["exact_spread"]["ratio"] for r in learned], [1.0] * len(correlation))
-            line += f"; on the exact figures alone: {exact}"
-        print(line)
+            verdict += f"; on the exact figures alone: {exact}"
+        width = lambda rows: statistics.fmean(r["p90"] - r["p10"] for r in rows)  # noqa: E731
+        print(f"- {model}: prediction {verdict}. Width of the marginal read (90th minus 10th percentile): "
+              f"{width(topk):.2e} under top-k, {width(learned):.2e} under learned thresholds ({width(topk) / width(learned):.1f} times narrower)")
 
 
 def gate4_pilot_table(finals: list[dict], runs: Path) -> None:

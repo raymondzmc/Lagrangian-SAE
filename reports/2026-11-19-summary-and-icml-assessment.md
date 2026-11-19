@@ -1,7 +1,8 @@
-# Everything run for the neuron-basis plan, and whether ICML 2027 is feasible
+# The neuron-basis plan in one document: what was run, what it shows, what is left, and ICML 2027
 
-Plan: `plans/2026-11-17-icml-neuron-basis.md`. Written 2026-11-19 for the lead author. Covers every run from 17 Nov
-to 19 Nov, including runs that failed, were lost, were superseded or were never run, and ends with an assessment
+Plan: `plans/2026-11-17-icml-neuron-basis.md`. Written 2026-11-19 for the lead author, as the single document to read. It covers every run
+from 17 Nov to 19 Nov, including runs that failed, were lost, were superseded or were never run; what the evidence
+supports; what is in hand for the submission; what is still open and what each open item waits on; and an assessment
 of the ICML 2027 route (abstract 14 Jan, paper 22 Jan).
 
 ## 1. In one paragraph
@@ -94,7 +95,36 @@ commit it ran from.
 | The mask is a faithful circuit downstream | **A pilot**: one task, one model, on its own size axis; a clean curve and a passing control | gate 4 pilot |
 | The learned mask is the best sparse neuron basis | **No**: top-k with a trained correction halves its KL at 5% | gates 1 to 3 |
 
-## 5. Is ICML 2027 feasible?
+## 6. What is in hand for the submission
+
+| Piece | Where | State |
+|---|---|---|
+| Full paper draft, on the narrower claim | `paper/draft.md` | written; section 4 covers two models; Gemma-2-2B marked **[cluster]** |
+| Figures 1, 3, 5 | `paper/figures/`, made by `scripts/figures.py` from `runs/` | done |
+| Appendix of full tables | `paper/appendix.md`, made by `scripts/make_appendix.sh` from `runs/` | done; the batch-size sweep, dead latents and the negatives still to be added from the reports |
+| Impact and compute statements | `paper/statements.md` | drafted; cluster hours to be added |
+| Anonymised code archive | `bash scripts/make_anonymous_archive.sh <out.zip> <identifying words>` | works; its own suite passes on the archive (643 tests) |
+| Gate reports and the decision memo | `reports/2026-11-17-gate-0.md`, `2026-11-18-gates-1-2.md`, `2026-11-18-gate-3.md`, `2026-11-18-gate-4-pilot.md`, `2026-11-19-final-matrix-qwen.md`, `2026-11-18-decision.md` | done; corrected after the final code review |
+
+## 7. What is still open, and what each item waits on
+
+| Item | Plan date | Waits on |
+|---|---|---|
+| Gemma-2-2B: the learned mask and the best baselines at 5% and 30%, the price read, the comparison with the Gemma Scope transcoders | 11 to 18 Dec, final runs from 21 Dec | the co-author cluster (Gemma's weights need the lead author's Hugging Face login, which never goes on a rented machine); no date yet |
+| Code freeze and the frozen-commit reruns of every headline number | 18 and 21 Dec | the date; on rented machines they would need a new approval |
+| The correction under the learned mask, trained properly (thresholds and correction together at K) | not in the plan; proposed in section 5 | a yes (about $5 to $10 on rented machines) |
+| Gate 4's full comparison against MIB's methods | 28 Nov to 11 Dec | stopped by the lead author on 18 Nov |
+| All tables generated from the final runs; no new experiments after | 4 Jan | the final runs |
+| Full draft to the co-authors | 8 Jan | the final runs and the lead author |
+| OpenReview profiles of all six authors checked | 12 Jan | the authors |
+| Abstract registered; author list final; reciprocal reviewer named | 14 Jan | the lead author |
+| Internal freeze; two co-authors read as hostile reviewers | 19 Jan | the co-authors |
+| Paper submitted | 22 Jan | the lead author |
+
+Nothing is running and nothing is billing. Credit: $120.04 (19 Nov). The plan's reserve has about $27 left after the
+final matrix's rented part.
+
+## 8. Is ICML 2027 feasible?
 
 **Logistically, yes.** A full draft exists (`paper/draft.md`), its figures are generated from the runs, and every
 number in it traces to a report. What is left before 22 Jan is small in compute and large in people:

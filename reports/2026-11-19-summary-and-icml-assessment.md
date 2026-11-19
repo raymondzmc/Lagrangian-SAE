@@ -95,7 +95,7 @@ commit it ran from.
 | The mask is a faithful circuit downstream | **A pilot**: one task, one model, on its own size axis; a clean curve and a passing control | gate 4 pilot |
 | The learned mask is the best sparse neuron basis | **No**: top-k with a trained correction halves its KL at 5% | gates 1 to 3 |
 
-## 6. What is in hand for the submission
+## 5. What is in hand for the submission
 
 | Piece | Where | State |
 |---|---|---|
@@ -106,13 +106,13 @@ commit it ran from.
 | Anonymised code archive | `bash scripts/make_anonymous_archive.sh <out.zip> <identifying words>` | works; its own suite passes on the archive (643 tests) |
 | Gate reports and the decision memo | `reports/2026-11-17-gate-0.md`, `2026-11-18-gates-1-2.md`, `2026-11-18-gate-3.md`, `2026-11-18-gate-4-pilot.md`, `2026-11-19-final-matrix-qwen.md`, `2026-11-18-decision.md` | done; corrected after the final code review |
 
-## 7. What is still open, and what each item waits on
+## 6. What is still open, and what each item waits on
 
 | Item | Plan date | Waits on |
 |---|---|---|
 | Gemma-2-2B: the learned mask and the best baselines at 5% and 30%, the price read, the comparison with the Gemma Scope transcoders | 11 to 18 Dec, final runs from 21 Dec | the co-author cluster (Gemma's weights need the lead author's Hugging Face login, which never goes on a rented machine); no date yet |
 | Code freeze and the frozen-commit reruns of every headline number | 18 and 21 Dec | the date; on rented machines they would need a new approval |
-| The correction under the learned mask, trained properly (thresholds and correction together at K) | not in the plan; proposed in section 5 | a yes (about $5 to $10 on rented machines) |
+| The correction under the learned mask, trained properly (thresholds and correction together at K) | not in the plan; proposed in section 7 | a yes (about $5 to $10 on rented machines) |
 | Gate 4's full comparison against MIB's methods | 28 Nov to 11 Dec | stopped by the lead author on 18 Nov |
 | All tables generated from the final runs; no new experiments after | 4 Jan | the final runs |
 | Full draft to the co-authors | 8 Jan | the final runs and the lead author |
@@ -124,7 +124,7 @@ commit it ran from.
 Nothing is running and nothing is billing. Credit: $120.04 (19 Nov). The plan's reserve has about $27 left after the
 final matrix's rented part.
 
-## 8. Is ICML 2027 feasible?
+## 7. Is ICML 2027 feasible?
 
 **Logistically, yes.** A full draft exists (`paper/draft.md`), its figures are generated from the runs, and every
 number in it traces to a report. What is left before 22 Jan is small in compute and large in people:

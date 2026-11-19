@@ -937,7 +937,7 @@ TABLES = {"gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
-TEST_OF = {"gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
+TEST_OF = {"gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3", "nq", "t3q", "nq15", "nq15l"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
 
 
 def main() -> None:

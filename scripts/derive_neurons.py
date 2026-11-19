@@ -26,13 +26,15 @@ def main() -> None:
     by_name = neurons.finals_by_name(args.runs)
     finals = [f for name, f in by_name.items() if name.split("-")[0] in ("ng", "nq", "nq15")]
     t3_finals = {name: f for name, f in by_name.items() if name.startswith("t3-")}
+    t3q_finals = {name: f for name, f in by_name.items() if name.startswith("t3q-")}
     if args.gate3:
         arms = neurons.gate3_arms(finals)
         made = [write(c, Path("configs/neurons-gate3")) for c in neurons.gate3_configs(arms, finals)]
         print(f"gate 3 arms {arms}; wrote {len(made)} configs to configs/neurons-gate3")
         return
     out = Path("configs/neurons-derived")
-    configs = neurons.gate1_derived_configs(finals) + neuron_ablations.derived_configs(finals, t3_finals)
+    configs = (neurons.gate1_derived_configs(finals) + neuron_ablations.derived_configs(finals, t3_finals)
+               + neuron_ablations.derived_configs(finals, t3q_finals, neuron_ablations.QWEN))
     new = [c for c in configs if not (out / f"{c['run']['name']}.yaml").exists()]
     for c in new:
         write(c, out)
@@ -44,7 +46,7 @@ def main() -> None:
                 print(f"  {setting.test} K{k}: greedy move {move:g}")
         for share in neurons.CORRECTION_SHARES:
             k = neurons.budget(setting, share)
-            lr = neurons.chosen_rate(finals, setting.test, k, "topk-uniform+corr", neurons.CORRECTION_RATES)
+            lr = neurons.chosen_rate(finals, setting.test, k, "topk-uniform+rcorr", neurons.CORRECTION_RATES)
             if lr is not None:
                 print(f"  {setting.test} K{k}: correction rate {lr:g}")
     lr = neurons.chosen_rate(finals, "ng", neuron_ablations.KS[0], "HC-static", neuron_ablations.HC_RATES)

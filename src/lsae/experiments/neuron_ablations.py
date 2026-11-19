@@ -16,13 +16,30 @@ import math
 
 from lsae.experiments import neurons
 
+import dataclasses
+
 KS = (1848, 3684)
+QWEN_KS = (5832, 11664)
 WITHIN = 0.15
 STOPPERS = ("M-layer", "HC-static")
 ABLATIONS = ("M-layer", "M-dual-perlayer", "HC-static", "M-dual-zero")
 HC_RATES = (0.1, 0.8)  # Edge Pruning's mask learning rate is 0.8 (source check of 17 Nov); the plan had 0.03 and 0.1
 NEW_FACTORS = (0.25, 4.0)
 SWEEP = (0.25, 0.5, 1.0, 2.0, 4.0)
+
+
+@dataclasses.dataclass(frozen=True)
+class Spec:
+    """One model's grid: its setting, the two budgets, T3's test prefix and the seed T3's fixed-coefficient sweep ran on."""
+
+    setting: object
+    ks: tuple[int, int]
+    old: str
+    sweep_seed: int
+
+
+GPT2 = Spec(neurons.GPT2, KS, "t3", 42)
+QWEN = Spec(neurons.QWEN, QWEN_KS, "t3q", 0)  # the final run matrix: the grid repeated on the second model
 G = neurons.GPT2
 
 
@@ -31,15 +48,16 @@ def implied(t3_final: dict, k: int) -> float:
     return t3_final["objective"]["active"]["mean_last_10pct"] / k
 
 
-def configs(t3_finals: dict[str, dict]) -> list[dict]:
-    """Gate 2's runs that need no result of this plan (``t3_finals``: T3's finished runs by name)."""
-    out = []
-    for k in KS:
+def configs(t3_finals: dict[str, dict], spec: Spec = GPT2) -> list[dict]:
+    """The grid's runs that need no result of this plan (``t3_finals``: T3's finished runs by name)."""
+    out, setting = [], spec.setting
+    for k in spec.ks:
         for seed in neurons.SEEDS:
-            out += [neurons.config(arm, G, k, seed) for arm in ("M-layer", "M-dual-perlayer", "M-dual-zero", "topk-uniform-zero")]
-        multiplier = implied(t3_finals[f"t3-M-dual-K{k}-s{neurons.SEEDS[0]}"], k)
-        out += [neurons.config(f"M-fixed-x{factor:g}", G, k, neurons.SEEDS[0], coefficient=factor * multiplier) for factor in NEW_FACTORS]
-    out += [neurons.config(f"HC-static-{neurons.rate_tag(lr)}", G, KS[0], neurons.SEEDS[0], lr=lr) for lr in HC_RATES]
+            out += [neurons.config(arm, setting, k, seed) for arm in ("M-layer", "M-dual-perlayer", "M-dual-zero", "topk-uniform-zero")]
+        multiplier = implied(t3_finals[f"{spec.old}-M-dual-K{k}-s{spec.sweep_seed}"], k)
+        out += [neurons.config(f"M-fixed-x{factor:g}", setting, k, spec.sweep_seed, coefficient=factor * multiplier)
+                for factor in NEW_FACTORS]
+    out += [neurons.config(f"HC-static-{neurons.rate_tag(lr)}", setting, spec.ks[0], neurons.SEEDS[0], lr=lr) for lr in HC_RATES]
     return out
 
 
@@ -54,14 +72,14 @@ def interpolated_coefficient(sweep: list[tuple[float, float]], k: int) -> float 
     return None
 
 
-def sweep_points(finals: list[dict], t3_finals: dict[str, dict], k: int) -> list[tuple[float, float]] | None:
-    """(coefficient, count as trained) for the five factors at seed 42; None until all five are in."""
-    multiplier = implied(t3_finals[f"t3-M-dual-K{k}-s{neurons.SEEDS[0]}"], k)
+def sweep_points(finals: list[dict], t3_finals: dict[str, dict], k: int, spec: Spec = GPT2) -> list[tuple[float, float]] | None:
+    """(coefficient, count as trained) for the five factors at the sweep's seed; None until all five are in."""
+    multiplier = implied(t3_finals[f"{spec.old}-M-dual-K{k}-s{spec.sweep_seed}"], k)
     by_name = {f["run"]: f for f in finals}
     points = []
     for factor in SWEEP:
-        name = f"ng-M-fixed-x{factor:g}-K{k}-s{neurons.SEEDS[0]}"
-        old = f"t3-M-fixed-x{factor:g}-K{k}-s{neurons.SEEDS[0]}"
+        name = f"{spec.setting.test}-M-fixed-x{factor:g}-K{k}-s{spec.sweep_seed}"
+        old = f"{spec.old}-M-fixed-x{factor:g}-K{k}-s{spec.sweep_seed}"
         f = by_name.get(name) or t3_finals.get(old)
         if f is None:
             return None
@@ -69,33 +87,34 @@ def sweep_points(finals: list[dict], t3_finals: dict[str, dict], k: int) -> list
     return points
 
 
-def derived_configs(finals: list[dict], t3_finals: dict[str, dict]) -> list[dict]:
-    out = []
-    lr = neurons.chosen_rate(finals, G.test, KS[0], "HC-static", HC_RATES)
+def derived_configs(finals: list[dict], t3_finals: dict[str, dict], spec: Spec = GPT2) -> list[dict]:
+    out, setting = [], spec.setting
+    lr = neurons.chosen_rate(finals, setting.test, spec.ks[0], "HC-static", HC_RATES)
     if lr is not None:
-        out += [neurons.config("HC-static", G, k, seed, lr=lr) for k in KS for seed in neurons.SEEDS]
-    for k in KS:
-        points = sweep_points(finals, t3_finals, k)
+        out += [neurons.config("HC-static", setting, k, seed, lr=lr) for k in spec.ks for seed in neurons.SEEDS]
+    for k in spec.ks:
+        points = sweep_points(finals, t3_finals, k, spec)
         coefficient = interpolated_coefficient(points, k) if points else None
         if coefficient is not None:
-            out.append(neurons.config("M-fixed-interp", G, k, neurons.SEEDS[0], coefficient=coefficient))
+            out.append(neurons.config("M-fixed-interp", setting, k, spec.sweep_seed, coefficient=coefficient))
     return out
 
 
-def within(finals: list[dict], ablation: str, k: int) -> bool | None:
+def within(finals: list[dict], ablation: str, k: int, spec: Spec = GPT2) -> bool | None:
     """Whether the learned mask's mean lead over ``ablation`` at K is under 15%; None until both have every seed."""
-    result = neurons.lead(finals, neurons.LEARNED, ablation, G, k)
+    result = neurons.lead(finals, neurons.LEARNED, ablation, spec.setting, k)
     return None if result is None else result["mean"] < WITHIN
 
 
-def reading(finals: list[dict]) -> dict:
+def reading(finals: list[dict], spec: Spec = GPT2) -> dict:
     """Each ablation at both budgets, and which of the two that can stop the direction do (within 15% at both)."""
-    rows = {ablation: {k: neurons.lead(finals, neurons.LEARNED, ablation, G, k) for k in KS} for ablation in ABLATIONS}
-    zero = {k: neurons.lead(finals, "M-dual-zero", "topk-uniform-zero", G, k) for k in KS}
+    s, ks = spec.setting, spec.ks
+    rows = {ablation: {k: neurons.lead(finals, neurons.LEARNED, ablation, s, k) for k in ks} for ablation in ABLATIONS}
+    zero = {k: neurons.lead(finals, "M-dual-zero", "topk-uniform-zero", s, k) for k in ks}
     stops = []
     complete = True
     for ablation in STOPPERS:
-        verdicts = [within(finals, ablation, k) for k in KS]
+        verdicts = [within(finals, ablation, k, spec) for k in ks]
         if None in verdicts:
             complete = False
         elif all(verdicts):

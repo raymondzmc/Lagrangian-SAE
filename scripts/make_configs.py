@@ -24,7 +24,9 @@ GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.t
               "crosslayer-smoke": lambda: [crosslayer.smoke_config()], "dead-first": dead.first_wave_configs,
               "neurons-timing": neurons.timing_configs,
               "neurons-gate1": lambda: neurons.gate1_static_configs(neurons.t3_realloc("runs")),
-              "neurons-gate2": lambda: neuron_ablations.configs(neurons.finals_by_name("runs", "t3-M-dual-*"))}
+              "neurons-gate2": lambda: neuron_ablations.configs(neurons.finals_by_name("runs", "t3-M-dual-*")),
+              "neurons-qwen-ablations": lambda: neuron_ablations.configs(neurons.finals_by_name("runs", "t3q-M-dual-*"),
+                                                                         neuron_ablations.QWEN)}
 
 
 def write(config: dict, directory: Path) -> Path:

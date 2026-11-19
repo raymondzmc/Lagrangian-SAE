@@ -1,7 +1,9 @@
 """Gate 2's price read on neurons (plan of 2026-11-17): ``python scripts/read_prices.py <run patterns>``.
 
-Each run's mask is read on the first 978 test contexts (about 1M tokens) and checked by the exact toggle on 200 of
-its neurons over the next 98 test contexts (about 100,000 tokens); ``read-prices.json`` goes into its directory.
+Each run's mask is read on the first ``--read-contexts`` test contexts (978 by default: about 1M GPT-2 tokens) and
+checked by the exact toggle on 200 of its neurons over the next ``--toggle-contexts`` (98: about 100,000 tokens);
+``read-prices.json`` goes into its directory. Qwen's test split holds 2,000 contexts of 256 tokens, so its read uses
+1,800 and 200 (about 460,000 and 51,000 tokens).
 Runs on a GPU. A run without a checkpoint, or already read, is named and left out.
 """
 
@@ -21,6 +23,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("patterns", nargs="+")
     parser.add_argument("--runs", type=Path, default=Path("runs"))
+    parser.add_argument("--read-contexts", type=int, default=READ_CONTEXTS)
+    parser.add_argument("--toggle-contexts", type=int, default=TOGGLE_CONTEXTS)
     args = parser.parse_args()
     models = {}
     for run_dir in sorted({p for pattern in args.patterns for p in args.runs.glob(pattern)}):
@@ -35,8 +39,8 @@ def main() -> None:
         if key not in models:
             models[key] = load_model(*key)
         start = cfg["data"]["test"][0]
-        rows = TokenStore(cfg["data"]["token_file"]).rows((start, start + READ_CONTEXTS + TOGGLE_CONTEXTS))
-        out = read_prices(run_dir, models[key], rows[:READ_CONTEXTS], rows[READ_CONTEXTS:])
+        rows = TokenStore(cfg["data"]["token_file"]).rows((start, start + args.read_contexts + args.toggle_contexts))
+        out = read_prices(run_dir, models[key], rows[:args.read_contexts], rows[args.read_contexts:])
         print(f"{run_dir.name}: read {out['read']} neurons, spread {out['ratio']}, marginal against exact "
               f"{out['rank_correlation_marginal_exact']}", flush=True)
 

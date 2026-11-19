@@ -54,3 +54,18 @@ def test_an_ablation_within_fifteen_percent_at_both_budgets_stops_the_direction_
     assert reading["stops"] == ["M-layer"]                              # the per-layer multiplier cannot stop it
     assert ab.within(finals, "HC-static", 1848) is False
     assert ab.reading([f for f in finals if f["run"] != "ng-HC-static-K3684-s1"])["stops"] is None
+
+
+# ------------------------------------------------------------------ the final run matrix: the same grid on Qwen2.5-0.5B
+
+
+def test_the_ablation_grid_repeats_on_qwen_at_five_and_ten_percent_with_t3s_qwen_sweep_seed():
+    t3q = {f"t3q-M-dual-K{k}-s0": {"objective": {"active": {"mean_last_10pct": 0.55}}} for k in ab.QWEN_KS}
+    runs = by_name(ab.configs(t3q, ab.QWEN))
+    assert ab.QWEN_KS == (5832, 11664)
+    assert len(runs) == 2 * 3 * 4 + 2 * 2 + 2
+    assert "nq-M-layer-K5832-s1" in runs and "nq-M-fixed-x4-K11664-s0" in runs and "nq-HC-static-lr0.8-K5832-s42" in runs
+    assert runs["nq-M-fixed-x0.25-K5832-s0"]["objective"]["terms"][0]["controller"]["value"] == pytest.approx(0.25 * 0.55 / 5832)
+    for c in runs.values():
+        RunConfig.model_validate(c)
+    assert ab.configs(T3) == ab.configs(T3, ab.GPT2)                    # GPT-2's grid is as it was

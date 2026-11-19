@@ -773,3 +773,26 @@ The conditions most likely to give a wrong table without failing a test.
 - ICML 2026 author instructions: https://icml.cc/Conferences/2026/AuthorInstructions (the same).
 - Project results: `reports/2026-11-12-t3.md`, `reports/2026-11-16-threshold-plan-results.md`, `reports/2026-11-17-dead-latents-interim.md`, and the run directories named above.
 - Prior art: the research notes in `.claude/skills/sparsity-budget-experiments/references/`. They record that Shabalin and Piotrowski's paper was read in part; Task 12 reads the method sections before any baseline is run.
+
+## Addendum, 19 Nov: the joint correction test (approved by the lead author on 19 Nov, $5 to $10)
+
+**Question.** Do learned thresholds help once a trained correction is allowed? The first attempt froze the thresholds
+and let the count drift 12% to 33% off budget, so it could not answer.
+
+**Arm `M-dual+rcorr-joint`.** Learned per-neuron thresholds (T3's settings, started at per-neuron percentiles) and
+the published correction (`y R + x S + b`, R from the identity) trained together from the first step, under the same
+multiplier on the count as the learned mask, for the learned mask's steps in that cell. The thresholds keep T3's
+learning rate (0.1); the correction takes the rate its pilot chose for that cell, as `topk-uniform+rcorr` did.
+
+**Comparator.** `topk-uniform+rcorr` in the same cell, at the same steps and correction rate (the doubled runs where
+the convergence rule doubled the cell).
+
+**Cells.** GPT-2 small at 5% (doubled: 5,000 steps) and 30% (2,500); Qwen2.5-0.5B at 5% (5,000) and 30% (doubled:
+10,000, two passes over the training split). Three seeds each: 12 runs. Scored at a matched count like every arm.
+
+**Rule, fixed before any run.**
+- **Joint beats top-k + correction** in a cell if its KL is lower in every seed and lower by at least 15% on average
+  (the plan's fail threshold), and **leads** if lower by at least 30% in every seed (the plan's lead).
+- **The correction becomes part of the method** (the paper's framing changes) if the joint arm beats top-k +
+  correction at 5% on both models. 30% is reported beside it with no rule.
+- **Otherwise** the correction stays a stronger competitor, as now.

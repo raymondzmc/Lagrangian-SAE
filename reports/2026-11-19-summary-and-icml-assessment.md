@@ -6,7 +6,7 @@ of the ICML 2027 route (abstract 14 Jan, paper 22 Jan).
 
 ## 1. In one paragraph
 
-585 runs finished and are on the laptop (168 of them trained a mask, the rest scored a fixed or untrained one),
+582 runs finished and are on the laptop (168 of them trained a mask, the rest scored a fixed or untrained one),
 plus 18 price reads and one downstream pilot, on three models: GPT-2 small, Qwen2.5-0.5B and Qwen2.5-1.5B. Gate 1
 passed, gate 2 did not stop the direction, gate 3 was unresolved, and gate 4 stopped at a pilot that said yes. The
 result that survives every check is narrow and strong: at 2% to 10% of MLP neurons active, learned per-neuron
@@ -17,20 +17,20 @@ for the final matrix; credit $120.04; no machine is running.
 
 ## 2. What was run, block by block
 
-| Block | Purpose | Runs finished | Trained | Report |
-|---|---|---|---|---|
-| Gate 0 | timing on Qwen2.5-1.5B | 1 of 2 (8 contexts ran out of memory, as the pilot was meant to test) | 1 | `2026-11-17-gate-0.md` |
-| Gate 1, wave A | learned mask at 30% and 50%; T3's runs rescored; every untrained arm and reference at five budgets; re-allocation at T3's budgets | 326 | 23 | `2026-11-18-gates-1-2.md` |
-| Gates 1 and 2, wave B | per-layer threshold (CATS), greedy pilots, correction pilots, static-gate pilots | 60 | 10 | the same |
-| Gates 1 and 2, wave C | the choices of wave A: greedy at its move, the correction at its rate, the static gate, re-allocation at 30% and 50%, the interpolated coefficient | 71 | 20 | the same |
-| Gates 1 and 2, wave D | the convergence rule's four doubled cells (GPT-2 5% and 50%, Qwen 30% and 50%), every trained arm at twice the steps | 30 | 30 | the same |
-| Gates 1 and 2, after D | corrections from the doubled learned runs; re-allocation from them | 18 | 6 | the same |
-| Gate 2, ablations on GPT-2 | per-layer threshold, per-layer multiplier, static gate, zero off value, fixed-coefficient sweep | included above | | the same |
-| Gate 2, price read | GPT-2, top-k and the learned mask at 5% | 6 reads | | the same |
-| Gate 3 | Qwen2.5-1.5B at 5% and 30% against the best untrained arms on Qwen2.5-0.5B | 26, then 8 doubled, then 6 re-allocations | 9 + 8 | `2026-11-18-gate-3.md` |
-| Gate 4 pilot | GPT-2 small on MIB's IOI: task-trained thresholds, the task-agnostic mask, references, re-initialised control | 1 job (15 task-trained masks, 3 on the random model) | 18 | `2026-11-18-gate-4-pilot.md` |
-| Final review reruns | attribution reference with the corrected gradient | 30 | 0 | `2026-11-18-gates-1-2.md` |
-| Final matrix, rented part | gate 2's grid on Qwen2.5-0.5B; price reads on both Qwen models | 36 runs, 12 reads | 33 | `2026-11-19-final-matrix-qwen.md` |
+| Block | Purpose | Runs finished | Report |
+|---|---|---|---|
+| Gate 0 | timing on Qwen2.5-1.5B | 1 of 2 (8 contexts ran out of memory, as the pilot was meant to test) | `2026-11-17-gate-0.md` |
+| Gate 1, wave A | learned mask at 30% and 50%; T3's runs rescored; every untrained arm and reference at five budgets; re-allocation at T3's budgets | 326 | `2026-11-18-gates-1-2.md` |
+| Gates 1 and 2, wave B | per-layer threshold (CATS), greedy pilots, correction pilots, static-gate pilots | 60 | the same |
+| Gates 1 and 2, wave C | the choices of wave A: greedy at its move, the correction at its rate, the static gate, re-allocation at 30% and 50%, the interpolated coefficient | 71 | the same |
+| Gates 1 and 2, wave D | the convergence rule's four doubled cells (GPT-2 5% and 50%, Qwen 30% and 50%), every trained arm at twice the steps | 30 | the same |
+| Gates 1 and 2, after D | corrections from the doubled learned runs; re-allocation from them | 18 | the same |
+| Gate 2, ablations on GPT-2 | per-layer threshold, per-layer multiplier, static gate, zero off value, fixed-coefficient sweep | included above | the same |
+| Gate 2, price read | GPT-2, top-k and the learned mask at 5% | 6 reads | the same |
+| Gate 3 | Qwen2.5-1.5B at 5% and 30% against the best untrained arms on Qwen2.5-0.5B | 26, then 8 doubled, then 6 re-allocations | `2026-11-18-gate-3.md` |
+| Gate 4 pilot | GPT-2 small on MIB's IOI: task-trained thresholds, the task-agnostic mask, references, re-initialised control | 1 job (15 task-trained masks, 3 on the random model) | `2026-11-18-gate-4-pilot.md` |
+| Final review reruns | attribution reference with the corrected gradient | 30 | `2026-11-18-gates-1-2.md` |
+| Final matrix, rented part | gate 2's grid on Qwen2.5-0.5B; price reads on both Qwen models | 36 runs, 12 reads | `2026-11-19-final-matrix-qwen.md` |
 
 Totals on the laptop for this plan: GPT-2 small 247 runs and 30 doubled; Qwen2.5-0.5B 246 and 18 doubled; Qwen2.5-1.5B
 27 and 14 doubled; 18 price reads; the pilot. Every run has a config file, a checkpoint and a `final.json` naming the

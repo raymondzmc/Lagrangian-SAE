@@ -107,15 +107,18 @@ computes, and we put it beside the masks, not among them.
 
 *Figure 3. The learned mask's KL reduction over each ablation on GPT-2 small, mean of three seeds.*
 
-- **Per-neuron thresholds are needed.** One learned threshold per layer leaves 78% to 79% more of the KL gap open.
+- **Per-neuron thresholds are needed.** One learned threshold per layer has 78% to 79% more KL on GPT-2 small and
+  32% to 49% more on Qwen2.5-0.5B.
 - **Input dependence is needed.** A static mask, one hard-concrete gate per neuron trained under the same multiplier
-  (Louizos et al. 2018, started open as Edge Pruning does), is 95% to 96% behind.
-- **The shared budget is not the source.** One multiplier per layer at K/L each comes within 1% to 2%.
+  (Louizos et al. 2018, started open as Edge Pruning does), is 95% to 96% behind on GPT-2 small and 88% to 93% on
+  Qwen2.5-0.5B (it does not reach its budget in training; inference keeps exactly K).
+- **The shared budget is not the source.** One multiplier per layer at K/L each comes within 1% to 2% on both models.
 - **Nor the off value.** With dropped neurons at zero instead of their mean, the lead over top-k under the same off
-  value is 88% to 92%.
-- **Prices.** We measured the KL each neuron saves at its margin. Under learned thresholds the prices are about 25
-  times tighter than under top-k, but neither the first-order estimate nor exact toggling shows them equalised, and
-  the two disagree in rank; we report the spreads and make no claim about one price [gates 1 and 2].
+  value is 88% to 92% on GPT-2 small and 47% to 63% on Qwen2.5-0.5B.
+- **Prices.** We measured the KL each neuron saves at its margin. Under learned thresholds the spread of prices
+  narrows by 25.7 times on GPT-2 small, but only 1.5 and 1.3 times on the two Qwen models, where the gain is also
+  smaller. Neither the first-order estimate nor exact toggling shows the prices equalised, and the two disagree in
+  rank, so we report the spreads and make no claim about one price [gates 1 and 2; final matrix].
 - **Seeds agree.** The learned thresholds of different seeds correlate at 0.85 to 0.87 (Spearman, all neurons).
 
 ## 5 Controls: where a projection exists, the formulation loses nothing

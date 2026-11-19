@@ -15,7 +15,7 @@ layers is again not the source. With dropped neurons at zero the lead over top-k
 its dropped neurons go to zero.
 
 **The price read is mixed on all three models,** as on GPT-2 alone: the marginal read and the exact toggle disagree
-in rank (−0.05 to +0.41), and the spread is unbounded under both masks. One pattern holds across models and is
+in rank (−0.12 to +0.41), and the spread is unbounded under both masks. One pattern holds across models and is
 reported descriptively, with no rule: the width of the marginal read (90th minus 10th percentile) narrows under
 learned thresholds by 25.7 times on GPT-2 small, 1.5 times on Qwen2.5-0.5B and 1.3 times on Qwen2.5-1.5B, in the
 same order as the learned mask's gains at 5% (79%, 53%, 57% — the 1.5B gain does not fit the order).

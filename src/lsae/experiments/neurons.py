@@ -497,7 +497,7 @@ GREEDY_SECONDS = {"gpt2": 240, "Qwen/Qwen2.5-0.5B": 480, "Qwen/Qwen2.5-1.5B": 90
 def run_hours(cfg) -> float:
     """An estimate of one mask run's GPU-hours, from T3's and gate 0's measured seconds a step."""
     model = cfg.model.name
-    seconds = SCORING_SECONDS[model] + cfg.n_steps * SECONDS_A_STEP[model]
+    seconds = SCORING_SECONDS[model] + cfg.n_steps * cfg.optim.accumulate * SECONDS_A_STEP[model]
     if cfg.trainable.mask.kind == "topk_greedy":
         seconds += GREEDY_SECONDS[model]
     seconds += len(cfg.log.validate_at) * SCORING_SECONDS[model] / 3
@@ -646,3 +646,56 @@ def joint_reading(finals: list[dict]) -> dict:
     low = [(model, k) for model, k, _ in JOINT_CELLS if k in (budget(MODELS[model], 0.05),)]
     method = None if not complete else all(cells[c]["standing"] in ("leads", "beats") for c in low)
     return {"cells": cells, "method": method}
+
+
+# ----------------------------------------------------------------------------------- the diagnosis (plan of 2026-11-20)
+
+SNAPSHOTS_0 = [i / 20 for i in range(21)]   # step 0: 21 snapshots, before the first step to the end
+SNAPSHOTS_2 = [i / 10 for i in range(11)]
+
+
+def _renamed(c: dict, arm: str, k: int) -> dict:
+    c["run"].update({"name": f"{c['run']['test']}-{arm}-K{k}-s{c['run']['seed']}", "arm": arm})
+    return c
+
+
+def diagnosis_configs(step: int | str, final_multiplier: float | None = None) -> list[dict]:
+    """Step 0: the drifting cell (Qwen2.5-0.5B 30%) and two healthy ones (GPT-2 30%, Qwen2.5-0.5B 5%), seed 42, each
+    gate 1's learned run again with 21 snapshots. Step 2: the drifting cell with one suspect removed per run (four
+    times the batch by accumulation; the multiplier frozen at gate 1's final value, ``final_multiplier``; one budget
+    per layer; a kernel of 0.4), top-k with the correction again with its validation KL at 20 points, and rate 0.01
+    for four times the steps; 11 snapshots each."""
+    seed = SEEDS[0]
+    if step == "check":  # the diagnosis at full size before the real runs: the drifting cell for 40 steps
+        c = _renamed(config(LEARNED, QWEN, DRIFT_K, seed), f"{LEARNED}-snapcheck", DRIFT_K)
+        c["optim"].update({"train_contexts": 40 * CONTEXTS_A_STEP[QWEN.test], "warmup_steps": 10})
+        c["trainable"]["mask"]["average_from_step"] = 38
+        c["log"].update({"snapshot_at": [0.0, 0.5, 1.0], "validate_at": [1.0]})
+        return [c]
+    if step == 0:
+        out = []
+        for setting, k in ((QWEN, DRIFT_K), (GPT2, budget(GPT2, 0.30)), (QWEN, budget(QWEN, 0.05))):
+            c = _renamed(config(LEARNED, setting, k, seed), f"{LEARNED}-snap", k)
+            c["log"]["snapshot_at"] = list(SNAPSHOTS_0)
+            out.append(c)
+        return out
+    if final_multiplier is None:
+        raise ValueError("step 2 needs gate 1's final multiplier at the drifting cell")
+    k, n = DRIFT_K, steps(QWEN)
+    acc = _renamed(config(LEARNED, QWEN, k, seed), f"{LEARNED}-acc4", k)
+    acc["optim"].update({"accumulate": 4, "train_contexts": 4 * QWEN.train_contexts, "repeat": True})
+    frozen = _renamed(config(LEARNED, QWEN, k, seed), f"{LEARNED}-frozen", k)
+    frozen["objective"]["terms"][0]["controller"] = {"kind": "fixed", "value": float(final_multiplier)}
+    perlayer = _renamed(config("M-dual-perlayer", QWEN, k, seed), "M-dual-perlayer-snap", k)
+    wide = _renamed(config(LEARNED, QWEN, k, seed), f"{LEARNED}-bw0.4", k)
+    wide["trainable"]["mask"]["bandwidth"] = 0.4
+    long = _renamed(config(LEARNED, QWEN, k, seed), f"{LEARNED}-lr0.01-long", k)
+    long["optim"].update({"lr": 0.01, "train_contexts": 4 * QWEN.train_contexts, "repeat": True})
+    long["trainable"]["mask"]["average_from_step"] = 4 * n - round(AVERAGE_SHARE * 4 * n)
+    out = [acc, frozen, perlayer, wide, long]
+    for c in out:
+        c["log"]["snapshot_at"] = list(SNAPSHOTS_2)
+    corr = config("topk-uniform+rcorr", QWEN, k, seed, lr=1e-4)
+    corr = _renamed(corr, "topk-uniform+rcorr-curve", k)
+    corr["log"]["validate_at"] = [i / 20 for i in range(1, 21)]
+    return out + [corr]

@@ -1,0 +1,336 @@
+"""The drift diagnosis (plans/2026-11-20-debug-high-percentage-activations): measurements on a threshold mask's
+snapshots. Every function takes the model, the mask (loaded with the snapshot's state) and token rows; nothing here
+trains anything.
+
+- ``matched``: KL at the count K, the common scale on the thresholds solved on one set of rows, scored on another.
+- ``units``: per layer, the thresholds against the kernel width and the step size, and the share of a neuron's
+  tokens that fall inside the kernel's band around its threshold (all in units of the neuron's mean magnitude).
+- ``direction``: for sampled neurons, the threshold's real effect on KL (moved up and down by ``delta``) against
+  the derivative training uses.
+- ``consistency``: per neuron, the mean of the per-batch training gradient over its spread, for KL alone and for
+  the whole loss (KL plus the multiplier's hinge on the count).
+- ``layer_damage``: the KL recovered at a matched count when one layer's thresholds are put back to the start's.
+- ``budgets_or_choice``: (a) the start's thresholds at the drifted per-layer counts; (b) the drifted thresholds at
+  the start's per-layer counts.
+- ``starvation``: neurons kept per token, and how KL depends on it.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import torch
+
+from lsae.data.fused import forward
+from lsae.evaluation.mask import evaluate_mask, solve_mask_scale
+
+
+def _device(mask) -> torch.device:
+    return next(iter(mask.buffers())).device
+
+
+def _batches(rows: np.ndarray, batch_contexts: int, device) -> list[torch.Tensor]:
+    return [torch.from_numpy(np.array(rows[i:i + batch_contexts], dtype=np.int64)).to(device)
+            for i in range(0, rows.shape[0] - batch_contexts + 1, batch_contexts)]
+
+
+@torch.no_grad()
+def _kl_and_counts(model, mask, batches: list[torch.Tensor], first: int):
+    """Per-token KL [tokens] and per-token per-layer counts [tokens, layers] at the mask's inference gate."""
+    kls, counts = [], []
+    for batch in batches:
+        clean = forward(model, batch).logits.log_softmax(-1)
+        logits, count = mask.masked_logits(batch)
+        masked = logits.log_softmax(-1)
+        kls.append((clean.exp() * (clean - masked)).sum(-1)[:, first:].flatten())
+        counts.append(count[:, first:].flatten(0, 1))
+    return torch.cat(kls), torch.cat(counts)
+
+
+def _kl(model, mask, batches, first) -> float:
+    return float(_kl_and_counts(model, mask, batches, first)[0].mean())
+
+
+def matched(model, mask, solve_rows, score_rows, batch_contexts: int, first: int, target: float) -> dict:
+    """KL and count at K: the common scale solved on ``solve_rows``, then ``score_rows`` scored."""
+    solved = solve_mask_scale(model, mask, solve_rows, batch_contexts, first, target)
+    mask.gate_scale = solved["gate_scale"]
+    try:
+        scored = evaluate_mask(model, mask, score_rows, batch_contexts, bool(first), str(_device(mask)))
+    finally:
+        mask.gate_scale = 1.0
+    return {"kl": scored["kl"], "active": scored["active"], "gate_scale": solved["gate_scale"],
+            "active_per_layer": scored["active_per_layer"]}
+
+
+# ---------------------------------------------------------------------------------------------- units
+
+
+@torch.no_grad()
+def units(model, mask, rows, batch_contexts: int, first: int, lr: float) -> list[dict]:
+    """Per layer: the thresholds' quartiles, the kernel width and the peak step over the median threshold, the
+    share of tokens kept, and the share inside the kernel's band (|m - theta| < width / 2), as means over neurons."""
+    band_half = mask.cfg.mask.bandwidth / 2
+    n = mask.n_layers
+    inside = torch.zeros(n, mask.n_neurons, dtype=torch.float64, device=_device(mask))
+    kept = torch.zeros_like(inside)
+    tokens = 0
+
+    def visit(layer: int, acts: torch.Tensor) -> torch.Tensor:
+        magnitude = (acts[:, first:] - mask.baseline[layer]).abs() / mask._scale(layer)
+        theta = mask.threshold[layer]
+        inside[layer] += ((magnitude - theta).abs() < band_half).flatten(0, 1).double().sum(0)
+        kept[layer] += (magnitude > theta).flatten(0, 1).double().sum(0)
+        return mask._mask_layer(layer, acts, None, training=False)[0]
+
+    for batch in _batches(rows, batch_contexts, _device(mask)):
+        forward(model, batch, mlp_post=visit)
+        tokens += batch.shape[0] * (batch.shape[1] - first)
+    out = []
+    for layer in range(n):
+        theta = mask.threshold[layer].float()
+        median = float(theta.median())
+        out.append({"layer": layer, "theta_q25": float(theta.quantile(0.25)), "theta_median": median,
+                    "theta_q75": float(theta.quantile(0.75)), "width_over_theta": mask.cfg.mask.bandwidth / median,
+                    "step_over_theta": lr / median, "kept_share": float((kept[layer] / tokens).mean()),
+                    "band_share": float((inside[layer] / tokens).mean())})
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- the gradient
+
+
+def _threshold_grad(mask, batch: torch.Tensor, objective=None) -> torch.Tensor:
+    """The gradient training computes for the thresholds on one batch: KL alone, or with ``objective`` the whole loss."""
+    mask.threshold.grad = None
+    with torch.enable_grad():
+        out = mask.training_step(batch)
+        loss = out.task_loss if objective is None else out.task_loss + objective.loss(out.counts).to(out.task_loss.device)
+        loss.backward()
+    grad = mask.threshold.grad.detach().clone()
+    mask.threshold.grad = None
+    return grad
+
+
+def _spearman(a: np.ndarray, b: np.ndarray) -> float:
+    if len(a) < 3:
+        return float("nan")
+    ra, rb = np.argsort(np.argsort(a)), np.argsort(np.argsort(b))
+    return float(np.corrcoef(ra, rb)[0, 1])
+
+
+def direction(model, mask, rows, batch_contexts: int, first: int, n_neurons: int, delta: float, seed: int = 0) -> dict:
+    """For ``n_neurons`` drawn at random: the central difference of the KL on ``rows`` as the threshold moves by
+    ``delta`` either way, against the derivative training uses (mean over the same batches). Sign agreement and
+    rank correlation over the neurons whose moved threshold changed the KL."""
+    batches = _batches(rows, batch_contexts, _device(mask))
+    grad = sum(_threshold_grad(mask, b) for b in batches) / len(batches)
+    generator = np.random.default_rng(seed)
+    picks = [(int(generator.integers(mask.n_layers)), int(generator.integers(mask.n_neurons))) for _ in range(n_neurons)]
+    finite, estimated = [], []
+    for layer, neuron in picks:
+        original = float(mask.threshold[layer, neuron])
+        values = []
+        for shift in (delta, -delta):
+            with torch.no_grad():
+                mask.threshold[layer, neuron] = original + shift
+            values.append(_kl(model, mask, batches, first))
+        with torch.no_grad():
+            mask.threshold[layer, neuron] = original
+        finite.append((values[0] - values[1]) / (2 * delta))
+        estimated.append(float(grad[layer, neuron]))
+    finite, estimated = np.array(finite), np.array(estimated)
+    moved = finite != 0
+    agree = np.sign(finite[moved]) == np.sign(estimated[moved])
+    return {"neurons": n_neurons, "delta": delta, "moved": int(moved.sum()),
+            "sign_agreement": float(agree.mean()) if moved.any() else float("nan"),
+            "rank_correlation": _spearman(finite[moved], estimated[moved]),
+            "median_abs_finite": float(np.median(np.abs(finite[moved]))) if moved.any() else 0.0,
+            "median_abs_estimated": float(np.median(np.abs(estimated[moved]))) if moved.any() else 0.0}
+
+
+def consistency(model, mask, rows, batch_contexts: int, objective=None) -> dict:
+    """Per neuron, |mean| over spread of the per-batch gradient over the batches of ``rows``: for KL alone, and with
+    ``objective`` (its multiplier as the snapshot left it) for the whole loss. Medians over neurons whose gradient
+    is not always zero, and the share of those under 0.5."""
+    batches = _batches(rows, batch_contexts, _device(mask))
+    out = {"batches": len(batches)}
+    for name, obj in (("kl", None), ("total", objective)):
+        if name == "total" and objective is None:
+            continue
+        grads = torch.stack([_threshold_grad(mask, b, obj) for b in batches]).flatten(1).double()
+        live = (grads != 0).any(0)
+        mean, sd = grads[:, live].mean(0), grads[:, live].std(0)
+        ratio = (mean.abs() / sd.clamp_min(1e-30)).cpu().numpy()
+        out[name] = {"neurons": int(live.sum()), "median_ratio": float(np.median(ratio)),
+                     "share_under_half": float((ratio < 0.5).mean())}
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- where the damage is
+
+
+def layer_damage(model, mask, start_threshold: torch.Tensor, solve_rows, score_rows, batch_contexts: int, first: int,
+                 target: float) -> dict:
+    """The drifted mask at K, the start's at K, and for each layer the drifted mask with that layer put back to the
+    start's thresholds, at K: KL and the KL recovered."""
+    drifted = mask.threshold.detach().clone()
+    base = matched(model, mask, solve_rows, score_rows, batch_contexts, first, target)
+    rows = []
+    try:
+        with torch.no_grad():
+            mask.threshold.copy_(start_threshold)
+        start = matched(model, mask, solve_rows, score_rows, batch_contexts, first, target)
+        for layer in range(mask.n_layers):
+            with torch.no_grad():
+                mask.threshold.copy_(drifted)
+                mask.threshold[layer] = start_threshold[layer]
+            r = matched(model, mask, solve_rows, score_rows, batch_contexts, first, target)
+            rows.append({"layer": layer, "kl": r["kl"], "recovered": base["kl"] - r["kl"]})
+    finally:
+        with torch.no_grad():
+            mask.threshold.copy_(drifted)
+    return {"drifted_kl": base["kl"], "start_kl": start["kl"], "layers": rows}
+
+
+@torch.no_grad()
+def solve_layer_counts(model, mask, rows, batch_contexts: int, first: int, targets: list[float], rounds: int = 30,
+                       tolerance: float = 0.01) -> list[float]:
+    """Scale each layer's thresholds so that the layer keeps ``targets[layer]`` neurons per token on ``rows``:
+    bisection on each layer's log scale at once (a layer's count moves a little with the layers before it, so the
+    bracket is widened whenever it no longer holds). Leaves the scaled thresholds in the mask; returns the counts."""
+    batches = _batches(rows, batch_contexts, _device(mask))
+    base = mask.threshold.detach().clone()
+    n = mask.n_layers
+    low, high = torch.full((n,), -8.0), torch.full((n,), 8.0)
+    log_scale = torch.zeros(n)
+    counts = None
+    for _ in range(rounds):
+        mask.threshold.copy_(base * log_scale.exp().to(base.device)[:, None])
+        counts = _kl_and_counts(model, mask, batches, first)[1].mean(0).cpu()
+        target = torch.tensor(targets, dtype=counts.dtype)
+        if ((counts - target).abs() <= tolerance * target).all():
+            break
+        above = counts > target           # keeps too many: raise the thresholds
+        low = torch.where(above, log_scale, low)
+        high = torch.where(above, high, log_scale)
+        log_scale = (low + high) / 2
+    return counts.tolist()
+
+
+def budgets_or_choice(model, mask, start_threshold: torch.Tensor, solve_rows, score_rows, batch_contexts: int,
+                      first: int, target: float) -> dict:
+    """(a) the start's thresholds at the drifted mask's per-layer counts; (b) the drifted thresholds at the start's
+    per-layer counts. Both against the drifted and the start's masks at K, all scored on ``score_rows``."""
+    drifted = mask.threshold.detach().clone()
+    try:
+        d = matched(model, mask, solve_rows, score_rows, batch_contexts, first, target)
+        with torch.no_grad():
+            mask.threshold.copy_(start_threshold)
+        s = matched(model, mask, solve_rows, score_rows, batch_contexts, first, target)
+        solve_layer_counts(model, mask, solve_rows, batch_contexts, first, d["active_per_layer"])
+        a = evaluate_mask(model, mask, score_rows, batch_contexts, bool(first), str(_device(mask)))
+        with torch.no_grad():
+            mask.threshold.copy_(drifted)
+        solve_layer_counts(model, mask, solve_rows, batch_contexts, first, s["active_per_layer"])
+        b = evaluate_mask(model, mask, score_rows, batch_contexts, bool(first), str(_device(mask)))
+    finally:
+        with torch.no_grad():
+            mask.threshold.copy_(drifted)
+    return {"drifted": {"kl": d["kl"], "active": d["active"]}, "start": {"kl": s["kl"], "active": s["active"]},
+            "start_choice_drifted_budgets": {"kl": a["kl"], "active": a["active"]},
+            "drifted_choice_start_budgets": {"kl": b["kl"], "active": b["active"]},
+            "per_layer": {"drifted": d["active_per_layer"], "start": s["active_per_layer"]}}
+
+
+def starvation(model, mask, solve_rows, score_rows, batch_contexts: int, first: int, target: float) -> dict:
+    """At K: the distribution of neurons kept per token (over K), the KL of the tenth of tokens with the fewest
+    against the rest, and the rank correlation of count and KL over tokens."""
+    solved = solve_mask_scale(model, mask, solve_rows, batch_contexts, first, target)
+    mask.gate_scale = solved["gate_scale"]
+    try:
+        kl, counts = _kl_and_counts(model, mask, _batches(score_rows, batch_contexts, _device(mask)), first)
+    finally:
+        mask.gate_scale = 1.0
+    total = counts.sum(-1).double().cpu().numpy() / target
+    kl = kl.double().cpu().numpy()
+    fewest = total <= np.quantile(total, 0.1)
+    return {"count_over_k": {q: float(np.quantile(total, q)) for q in (0.01, 0.1, 0.5, 0.9, 0.99)},
+            "share_under_half_k": float((total < 0.5).mean()),
+            "kl_fewest_tenth": float(kl[fewest].mean()), "kl_rest": float(kl[~fewest].mean()),
+            "rank_correlation_count_kl": _spearman(total, kl)}
+
+
+# ---------------------------------------------------------------------------------------------- one run
+
+SIZES = {"solve": 100, "score": 400, "damage": 200, "direction": 32, "consistency": 128, "units": 64}  # contexts
+
+
+def _load_snapshot(mask, path) -> dict:
+    snap = torch.load(path, map_location=_device(mask), weights_only=True)
+    mask.load_state_dict(snap["trainable"])
+    mask.use_averaged = False   # the thresholds as they were at that step
+    mask.gate_scale = 1.0
+    return snap
+
+
+def diagnose(run_dir, model=None, sizes: dict | None = None, neurons: int = 200, delta: float = 0.05,
+             mid_fraction: float | None = None, curve_only: bool = False) -> dict:
+    """One run's snapshots, each scored at K on the same validation rows; then, unless ``curve_only``, the
+    measurements at the start, at ``mid`` (the worst snapshot after warm-up, or the one nearest ``mid_fraction``
+    of training) and at the end, with the layer and budget checks at ``mid``. Rows are taken from the validation
+    split in turn, so that no two measurements share rows: solving, scoring, direction, consistency, units."""
+    from pathlib import Path
+
+    from lsae.build import build_objective
+    from lsae.evaluation.mask import mask_budget
+    from lsae.run import load_run
+
+    sizes = {**SIZES, **(sizes or {})}
+    run_dir = Path(run_dir)
+    cfg, store, model, mask = load_run(run_dir, model)
+    first = 1 if cfg.data.drop_first_position else 0
+    batch = cfg.eval.batch_contexts
+    target = mask_budget(cfg)
+    val = store.rows(cfg.data.val)
+    cuts = np.cumsum([0] + [sizes[k] for k in ("solve", "score", "direction", "consistency", "units")])
+    if cuts[-1] > val.shape[0]:
+        raise ValueError(f"the validation split has {val.shape[0]} rows; the diagnosis needs {cuts[-1]}")
+    solve, score, along, spread, unit_rows = (val[cuts[i]:cuts[i + 1]] for i in range(5))
+    snaps = sorted((run_dir / "snapshots").glob("step-*.pt"))
+    if not snaps:
+        raise ValueError(f"{run_dir.name} has no snapshots")
+
+    trajectory = []
+    for path in snaps:
+        snap = _load_snapshot(mask, path)
+        r = matched(model, mask, solve, score, batch, first, target)
+        trajectory.append({"step": snap["step"], "kl": r["kl"], "active": r["active"], "gate_scale": r["gate_scale"],
+                           "multiplier": [s.get("value") for s in snap["objective"]] if snap.get("objective") else None})
+    out = {"run": run_dir.name, "target": target, "sizes": sizes, "trajectory": trajectory}
+    if curve_only:
+        return out
+
+    n_steps = trajectory[-1]["step"]
+    if mid_fraction is None:
+        mid = max((p for p in trajectory if p["step"] > cfg.optim.warmup_steps), key=lambda p: p["kl"])["step"]
+    else:
+        mid = min(trajectory, key=lambda p: abs(p["step"] - mid_fraction * n_steps))["step"]
+    points = {"start": trajectory[0]["step"], "mid": mid, "end": n_steps}
+    by_step = {int(torch.load(p, weights_only=True, map_location="cpu")["step"]): p for p in snaps}
+    start_threshold = torch.load(by_step[points["start"]], map_location=_device(mask), weights_only=True)["trainable"]["threshold"]
+    measured = {}
+    for name, step in points.items():
+        snap = _load_snapshot(mask, by_step[step])
+        objective = build_objective(cfg.objective)
+        if snap.get("objective"):
+            objective.load_state(snap["objective"])
+        m = {"units": units(model, mask, unit_rows, batch, first, cfg.optim.lr),
+             "direction": direction(model, mask, along, batch, first, neurons, delta),
+             "consistency": consistency(model, mask, spread, batch, objective),
+             "starvation": starvation(model, mask, solve, score, batch, first, target)}
+        if name == "mid":
+            m["layer_damage"] = layer_damage(model, mask, start_threshold, solve, score[:sizes["damage"]], batch, first, target)
+            m["budgets_or_choice"] = budgets_or_choice(model, mask, start_threshold, solve, score, batch, first, target)
+        measured[name] = m
+    out.update({"points": points, "measured": measured})
+    return out

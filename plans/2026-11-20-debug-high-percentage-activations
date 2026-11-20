@@ -1,0 +1,78 @@
+# Debugging the high-share drift on Qwen2.5
+
+Nov 20, 2026 · @Raymond
+
+The drift of the learned mask on Qwen2.5 at 30% and 50% of neurons active has three candidate causes, and they can be separated mostly by measurements on saved checkpoints plus a few short runs, for roughly $4 to $6. The code was not visible when this was written, so step 1 includes checks of things assumed here.
+
+## What the evidence already suggests
+
+Noise in the training signal looks more likely than a wrong training signal, but neither is tested.
+
+- **The symptom:** on Qwen at 30% and 50%, in all 24 runs, the mask's KL drops in the first 1% of training, climbs two to four times, and only partly recovers. On GPT-2 at every share, and on Qwen at 2% to 10%, KL falls steadily.
+- **Points to noise:** the damage partly recovers when the learning rate decays, and a narrower kernel (fewer tokens per estimate, so noisier) made it much worse (KL 0.325). A systematically wrong signal would not recover as the rate shrinks.
+- **It is not only the cut-offs:** top-k plus the trained correction, which trains no cut-offs, also rises on Qwen at 30% (x1.56).
+- **Part of the early low may not be a true low:** it was measured on training batches with up to 4% more neurons active than the budget.
+- **The fix so far:** a rate of 0.01 in place of 0.1 removes the rise (x1.06) and reaches KL 0.114 on one seed.
+
+### The three candidate causes
+
+| Cause | What it means |
+| --- | --- |
+| Noise | The per-neuron training signal is too noisy at high shares, and the optimiser turns noise into full-size random steps |
+| Wrong signal | The estimated direction for each cut-off disagrees with the real effect of moving it |
+| Control dynamics | The multiplier that holds the count, or budget moving between layers, fights the cut-offs |
+
+## Step 0: make the curve trustworthy
+
+One rerun, about $0.50, produces the checkpoints every later step uses.
+
+- [ ] Rerun one seed of Qwen2.5-0.5B at 30% at rate 0.1, saving about 20 checkpoints across training.
+- [ ] Score each checkpoint at a matched count on the same validation data.
+- [ ] Confirm the drop, climb and partial recovery still appear on that fixed data at a fixed count.
+
+## Step 1: measurements on frozen checkpoints
+
+Six measurements need no training. Each is taken at the start and at the worst checkpoint, with GPT-2 at 30% and Qwen at 5% as healthy comparisons.
+
+| Check | How | What it tells you |
+| --- | --- | --- |
+| Units | Per layer: the cut-off value, kernel width and step size relative to the activation scale; the share of tokens inside the kernel band | Whether a 0.1 step or a 0.2 kernel is huge relative to Qwen's small cut-offs at 30% |
+| Is the direction right? | For about 500 neurons, nudge the cut-off up and down and measure the real change in KL; compare with the direction training computes | Low agreement only on Qwen at 30% means the training signal is wrong there |
+| Is the direction consistent? | Per neuron, the average training signal across batches divided by its spread | Near zero means noise dominates; with an Adam-type optimiser, noise becomes full-size random steps |
+| Where is the damage? | At the worst checkpoint, reset one layer's cut-offs to their starting values, re-match the count, and measure the KL recovered | Which layers carry the damage |
+| Layer budgets or neuron choice? | (a) Keep the drifted share per layer but reset the cut-offs within each layer; (b) the reverse | Whether budget moved to the wrong layers, or the within-layer pattern got scrambled |
+| Token starvation | Neurons active per token, and KL per token | Whether some tokens are left with too few neurons |
+
+## Step 2: four short runs that each remove one suspect
+
+Each run is one seed on Qwen2.5-0.5B at 30% and rate 0.1, about half a GPU-hour.
+
+| Run | If the rise shrinks or disappears | If it does not |
+| --- | --- | --- |
+| Four times the batch, same rate | The cause is noise | The signal is wrong |
+| Multiplier frozen at its final value | The count control is fighting the cut-offs | The multiplier is cleared |
+| One budget per layer | Budget moving between layers is the cause | Cross-layer movement is cleared |
+| Wider kernel (0.4) | Supports noise, the mirror of the narrow kernel hurting | Weakens the noise reading |
+
+- [ ] Also rescore the top-k plus correction arm on fixed validation data, to see whether its x1.56 rise is real.
+
+## Why Qwen and not GPT-2
+
+This is a guess: Qwen's gated neurons pile up tightly near zero, so at 30% the cut-off sits in a dense region where each estimate is noisy and each step flips many tokens.
+
+- [ ] Compare activation histograms around the 30% cut-off on GPT-2 and Qwen.
+
+* The units check and the consistency check in step 1 test the guess directly.
+
+## A caution on the rate fix
+
+Rate 0.01 may work partly because the cut-offs barely move from where they start.
+
+- [ ] Run rate 0.01 for four times as long.
+
+* **KL keeps falling or holds:** the fix is real.
+* **KL slowly rises:** the signal itself is off, and the lower rate only delays the drift.
+
+## Cost
+
+All of this is roughly $4 to $6 on rented RTX 4090s: one checkpointed rerun, six measurements without training, four short runs and one long run.

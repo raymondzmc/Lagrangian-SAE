@@ -31,6 +31,10 @@ class RunDir:
     def save_checkpoint(self, state: dict) -> None:
         torch.save(state, self.path / "checkpoint.pt")
 
+    def save_snapshot(self, step: int, state: dict) -> None:
+        (self.path / "snapshots").mkdir(exist_ok=True)
+        torch.save({**state, "step": step}, self.path / "snapshots" / f"step-{step:06d}.pt")
+
     def write_final(self, final: dict) -> None:
         (self.path / "final.json").write_text(json.dumps(final, indent=2) + "\n")
 

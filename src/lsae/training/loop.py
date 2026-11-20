@@ -5,6 +5,7 @@ turns the counts into a penalty with the coefficients as they stand; one optimis
 step; then the objective updates its coefficients from the same batch's hard counts.
 """
 
+import dataclasses
 import itertools
 import math
 import time
@@ -85,7 +86,7 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
             trainable.prepare(list(TokenSource(train_tokens, cfg.data.batch_contexts, device, order=head)))
 
     optim = cfg.optim
-    n_steps = len(source)
+    n_steps = len(source) // optim.accumulate
     if n_steps > 0:  # an untrained baseline has no steps and may have nothing to train
         groups = trainable.param_groups(optim.lr) if hasattr(trainable, "param_groups") else trainable.parameters()
         optimizer = torch.optim.Adam(groups, lr=optim.lr, betas=tuple(optim.betas), eps=optim.eps)
@@ -96,8 +97,11 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
     started = time.time()
     validate_after = {max(1, round(f * n_steps)) for f in cfg.log.validate_at} if n_steps > 0 else set()
     validation = []
+    snapshot_after = {round(f * n_steps) for f in cfg.log.snapshot_at}
+    if 0 in snapshot_after:
+        run.save_snapshot(0, checkpoint(cfg, trainable, objective))
 
-    for step, batch in enumerate(source):
+    for step, batch in enumerate(_grouped(source, optim.accumulate)):
         constant = optim.schedule == "constant"
         factor = 1.0 if constant else lr_factor(step, n_steps, optim.warmup_steps, optim.min_lr_factor)
         lr = optim.lr * factor
@@ -107,11 +111,15 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
         logged = step % cfg.log.every_steps == 0 or step == n_steps - 1
         if hasattr(trainable, "diagnose"):
             trainable.diagnose = logged  # what is only worth computing for the log
-        out = trainable.training_step(batch)
-        penalty = objective.loss(out.counts).to(out.task_loss.device)
-        loss = out.task_loss + penalty + out.aux_loss
-        optimizer.zero_grad(set_to_none=True)
-        loss.backward()
+        if isinstance(batch, list):  # gradients of several batches summed into one step
+            optimizer.zero_grad(set_to_none=True)
+            out, penalty, loss = _accumulated(trainable, objective, batch)
+        else:
+            out = trainable.training_step(batch)
+            penalty = objective.loss(out.counts).to(out.task_loss.device)
+            loss = out.task_loss + penalty + out.aux_loss
+            optimizer.zero_grad(set_to_none=True)
+            loss.backward()
         if hasattr(trainable, "before_optimizer_step"):
             trainable.before_optimizer_step()  # a gradient the trainable corrects itself (the hybrid gate's projection)
         grad_norm = torch.nn.utils.clip_grad_norm_(trainable.parameters(), max_norm)
@@ -152,6 +160,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
         every = cfg.log.checkpoint_every_steps
         if every is not None and (step + 1) % every == 0:
             run.save_checkpoint(checkpoint(cfg, trainable, objective))
+        if step + 1 in snapshot_after:
+            run.save_snapshot(step + 1, checkpoint(cfg, trainable, objective))
 
     stats = objective.summary()
     for count, values in tail.items():
@@ -167,6 +177,43 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
     if validation:
         summary["validation"] = validation
     return trainable, objective, summary
+
+
+def _grouped(source, accumulate: int):
+    """The source's batches one at a time, or in lists of ``accumulate`` for one step each."""
+    if accumulate == 1:
+        yield from source
+        return
+    group = []
+    for batch in source:
+        group.append(batch)
+        if len(group) == accumulate:
+            yield group
+            group = []
+
+
+def _accumulated(trainable, objective, batches: list):
+    """One step's gradient as the mean over ``batches`` (of equal size), each backpropagated in turn; the output
+    merged so that the multiplier sees every token's count, and the step's loss for the log."""
+    from lsae.objectives.objective import Count
+
+    outs, total, penalties = [], 0.0, 0.0
+    for batch in batches:
+        out = trainable.training_step(batch)
+        penalty = objective.loss(out.counts).to(out.task_loss.device)
+        loss = (out.task_loss + penalty + out.aux_loss) / len(batches)
+        loss.backward()
+        total += float(loss)
+        penalties += float(penalty) / len(batches)
+        outs.append(out)
+    counts = {name: Count(ste=torch.cat([o.counts[name].ste.detach() for o in outs]),
+                          hard=torch.cat([o.counts[name].hard for o in outs])) for name in outs[0].counts}
+    metrics = {key: sum(o.metrics[key] for o in outs) / len(outs) for key in outs[0].metrics}
+    task = torch.stack([o.task_loss.detach() for o in outs]).mean()
+    aux = torch.stack([o.aux_loss.detach() for o in outs]).mean()
+    merged = dataclasses.replace(outs[0], task_loss=task, aux_loss=aux, counts=counts, metrics=metrics,
+                                 n_tokens=sum(o.n_tokens for o in outs))
+    return merged, penalties, torch.tensor(total)
 
 
 def _validate(cfg: RunConfig, model, trainable, val_tokens: np.ndarray, step: int) -> dict:

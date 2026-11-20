@@ -538,6 +538,8 @@ class OptimSection(Strict):
     max_grad_norm: float | None
     train_contexts: int
     repeat: bool = False  # read the train split again, in a fresh order, once it is used up (plan of 2026-11-17)
+    # plan of 2026-11-20: batches whose gradients are summed into one step (1: one batch a step, as every run before)
+    accumulate: int = Field(1, ge=1)
 
 
 class LogSection(Strict):
@@ -545,6 +547,9 @@ class LogSection(Strict):
     checkpoint_every_steps: int | None
     # plan of 2026-11-17: fractions of the run's steps after which a neuron mask scores its validation rows
     validate_at: list[float] = []
+    # plan of 2026-11-20: fractions of the run's steps after which the trainable's state is kept under snapshots/;
+    # 0 keeps it as prepared, before the first step
+    snapshot_at: list[float] = []
 
 
 class MatchedSection(Strict):
@@ -609,6 +614,8 @@ class RunConfig(Strict):
             raise ValueError("log.validate_at scores a neuron mask; other trainables do not use it")
         if any(not 0 < f <= 1 for f in self.log.validate_at):
             raise ValueError("log.validate_at holds fractions of the run, in (0, 1]")
+        if any(not 0 <= f <= 1 for f in self.log.snapshot_at):
+            raise ValueError("log.snapshot_at holds fractions of the run, in [0, 1]")
         matched = self.eval.matched
         if matched is not None:
             if self.trainable.kind not in ("dictionary", "neuron_mask"):
@@ -622,7 +629,7 @@ class RunConfig(Strict):
     def n_steps(self) -> int:
         if self.is_toy:
             return self.data.steps
-        return self.optim.train_contexts // self.data.batch_contexts
+        return self.optim.train_contexts // (self.data.batch_contexts * self.optim.accumulate)
 
     def to_dict(self) -> dict:
         return self.model_dump(mode="json")

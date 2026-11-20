@@ -283,3 +283,40 @@ def test_a_joint_run_trains_thresholds_and_correction_and_never_goes_over_its_bu
     assert abs(rows[-1]["threshold_mean"] - rows[0]["threshold_mean"]) > 0.1      # the thresholds were trained too
     assert sum(r["active"] for r in rows[-40:]) / 40 <= 8.0 * 1.1                  # not over the budget
     assert final["eval"]["kl"] > 0
+
+
+# ------------------------------------------------------------------ the drift diagnosis (plan of 2026-11-20)
+
+
+def test_snapshots_keep_the_mask_before_training_and_at_each_fraction(tmp_path):
+    d = mask_cfg(tmp_path).to_dict()
+    d["log"]["snapshot_at"] = [0.0, 0.5, 1.0]
+    execute(RunConfig.model_validate(d), model=unsettled(tiny_model()))
+    snaps = sorted((tmp_path / "runs" / "unit-mask" / "snapshots").glob("step-*.pt"))
+    assert [p.name for p in snaps] == ["step-000000.pt", "step-000100.pt", "step-000200.pt"]
+    first, last = (torch.load(p, weights_only=True) for p in (snaps[0], snaps[-1]))
+    assert first["step"] == 0 and last["step"] == 200
+    assert not torch.equal(first["trainable"]["threshold"], last["trainable"]["threshold"])   # training moved them
+    final = torch.load(tmp_path / "runs" / "unit-mask" / "checkpoint.pt", weights_only=True)["trainable"]
+    assert torch.equal(last["trainable"]["threshold"], final["threshold"])
+    assert {"config", "trainable", "objective", "step"} <= set(first)
+
+
+def test_accumulating_two_half_batches_is_one_full_batch(tmp_path):
+    def run(name, batch, accumulate, calibration):
+        d = mask_cfg(tmp_path / name, name=name, train_contexts=24).to_dict()
+        d["data"]["batch_contexts"] = batch
+        d["trainable"]["calibration_batches"] = calibration
+        d["optim"]["accumulate"] = accumulate
+        cfg = RunConfig.model_validate(d)
+        assert cfg.n_steps == 3
+        final = execute(cfg, model=unsettled(tiny_model()))
+        state = torch.load(tmp_path / name / "runs" / name / "checkpoint.pt", weights_only=True)["trainable"]
+        rows = [json.loads(line) for line in (tmp_path / name / "runs" / name / "metrics.jsonl").read_text().splitlines()]
+        return state, rows, final
+    whole, rows_whole, _ = run("whole", 8, 1, 2)
+    halves, rows_halves, _ = run("halves", 4, 2, 4)          # the same 16 calibration contexts, the same 8 a step
+    assert torch.equal(whole["baseline"], halves["baseline"]) or torch.allclose(whole["baseline"], halves["baseline"], atol=1e-6)
+    assert torch.allclose(whole["threshold"], halves["threshold"], atol=1e-5)
+    assert [r["kl"] for r in rows_halves] == pytest.approx([r["kl"] for r in rows_whole], rel=1e-4)
+    assert [r["active/coef"] for r in rows_halves] == pytest.approx([r["active/coef"] for r in rows_whole], rel=1e-4, abs=1e-7)

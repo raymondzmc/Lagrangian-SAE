@@ -33,4 +33,6 @@ def test_the_base_is_the_gate_1_run_that_drifted():
         pytest.skip("the gate 1 run is not on this machine")
     made = RunConfig.model_validate(neurons.config("M-dual", neurons.QWEN, 35016, 42)).to_dict()
     # defaults filled in, as the run recorded them; optim.repeat came later and its default is what the run did
-    assert differing(made, yaml.safe_load(path.read_text())) == {"optim.repeat"} and made["optim"]["repeat"] is False
+    later = {"optim.repeat": False, "optim.accumulate": 1, "log.snapshot_at": []}   # added after the run, at their defaults
+    assert differing(made, yaml.safe_load(path.read_text())) == set(later)
+    assert all(made[k.split(".")[0]][k.split(".")[1]] == v for k, v in later.items())

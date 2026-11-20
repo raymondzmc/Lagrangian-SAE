@@ -169,6 +169,19 @@ class NeuronMask(nn.Module):
             self.threshold[layer] = (top[-1] + top[-2]) / 2 if top.shape[0] > 1 else top[-1]
         self.prepared.fill_(True)
 
+    CORRECTION = ("correction_weight", "correction_bias", "correction_recon")
+
+    def param_groups(self, lr: float) -> list[dict]:
+        """The optimiser's groups, each with its ``base_lr`` (the rate the schedule scales): one group at ``lr``,
+        or with ``correction_lr`` the correction's parameters in a second group at that rate."""
+        rate = self.cfg.correction_lr
+        if rate is None:
+            return [{"params": list(self.parameters()), "lr": lr, "base_lr": lr}]
+        named = dict(self.named_parameters())
+        correction = [p for n, p in named.items() if n in self.CORRECTION]
+        rest = [p for n, p in named.items() if n not in self.CORRECTION]
+        return [{"params": rest, "lr": lr, "base_lr": lr}, {"params": correction, "lr": rate, "base_lr": rate}]
+
     def _scale(self, layer: int) -> torch.Tensor:
         """What a layer's magnitudes are measured in: each neuron's scale, or with per-layer thresholds their mean."""
         return self.scale[layer].mean(-1, keepdim=True) if self.per_layer else self.scale[layer]

@@ -87,7 +87,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
     optim = cfg.optim
     n_steps = len(source)
     if n_steps > 0:  # an untrained baseline has no steps and may have nothing to train
-        optimizer = torch.optim.Adam(trainable.parameters(), lr=optim.lr, betas=tuple(optim.betas), eps=optim.eps)
+        groups = trainable.param_groups(optim.lr) if hasattr(trainable, "param_groups") else trainable.parameters()
+        optimizer = torch.optim.Adam(groups, lr=optim.lr, betas=tuple(optim.betas), eps=optim.eps)
     max_norm = optim.max_grad_norm if optim.max_grad_norm is not None else float("inf")
     tail_start = n_steps - max(1, n_steps // 10)
     tail = {term.count: [] for term in objective.terms}
@@ -98,9 +99,10 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
 
     for step, batch in enumerate(source):
         constant = optim.schedule == "constant"
-        lr = optim.lr * (1.0 if constant else lr_factor(step, n_steps, optim.warmup_steps, optim.min_lr_factor))
+        factor = 1.0 if constant else lr_factor(step, n_steps, optim.warmup_steps, optim.min_lr_factor)
+        lr = optim.lr * factor
         for group in optimizer.param_groups:
-            group["lr"] = lr
+            group["lr"] = group.get("base_lr", optim.lr) * factor
 
         logged = step % cfg.log.every_steps == 0 or step == n_steps - 1
         if hasattr(trainable, "diagnose"):

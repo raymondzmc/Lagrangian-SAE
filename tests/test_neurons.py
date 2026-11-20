@@ -218,3 +218,56 @@ def test_gate_3s_doubled_cells_run_the_learned_mask_on_three_seeds_and_the_corre
     short = [scored("nq15", "M-dual", 12544, s, 0.7) for s in neurons.SEEDS]
     long = [scored("nq15l", "M-dual", 12544, s, 0.6) for s in neurons.SEEDS]
     assert neurons.mean_kl(short + long, neurons.QWEN15, "M-dual", 12544) == pytest.approx(0.6)
+
+
+# ----------------------------------------------------------------------------------- the joint correction test (19 Nov)
+
+
+def test_the_joint_arm_is_the_learned_mask_with_the_published_correction_trained_beside_it_at_its_own_rate():
+    joint = neurons.config("M-dual+rcorr-joint", neurons.GPT2, 1848, 0, lr=1e-3, long=True)
+    learned = neurons.config("M-dual", neurons.GPT2, 1848, 0, long=True)
+    assert joint["run"]["name"] == "ngl-M-dual+rcorr-joint-K1848-s0"
+    assert differing(joint, learned) == {"run.name", "run.arm", "trainable.correction", "trainable.train", "trainable.correction_lr"}
+    cfg = RunConfig.model_validate(joint)
+    assert (cfg.trainable.correction, cfg.trainable.train, cfg.trainable.correction_lr) == ("recon_skip", "both", 1e-3)
+    assert cfg.optim.lr == 0.1 and cfg.n_steps == 5000
+    with pytest.raises(ValueError):
+        neurons.config("M-dual+rcorr-joint", neurons.GPT2, 1848, 0)
+
+
+def test_the_joint_runs_take_each_cells_correction_rate_and_steps_from_top_k_with_the_correction():
+    rates = {("ng", 1848): (1e-3, 1e-4), ("ng", 11064): (1e-4, 1e-3), ("nq", 5832): (1e-4, 1e-3), ("nq", 35016): (1e-4, 1e-3)}
+    finals = [validated(test, f"topk-uniform+rcorr-lr{lr:g}", k, 42, kl, kl)
+              for (test, k), (best, other) in rates.items() for lr, kl in ((best, 0.1), (other, 0.5))]
+    runs = {c["run"]["name"]: c for c in neurons.joint_configs(finals)}
+    assert len(runs) == 12
+    expected = {"ngl": (1848, 1e-3, 5000), "ng": (11064, 1e-4, 2500), "nq": (5832, 1e-4, 5000), "nql": (35016, 1e-4, 10000)}
+    for test, (k, lr, n) in expected.items():
+        for seed in neurons.SEEDS:
+            cfg = RunConfig.model_validate(runs[f"{test}-M-dual+rcorr-joint-K{k}-s{seed}"])
+            assert cfg.trainable.correction_lr == lr and cfg.n_steps == n
+    assert neurons.joint_configs(finals[:-1]) == []   # a pilot missing: nothing until every rate is known
+
+
+def scored(test, arm, k, seed, kl):
+    return {"run": f"{test}-{arm}-K{k}-s{seed}", "eval_matched": {"kl": kl, "active": float(k)}}
+
+
+def test_the_joint_rule_beats_by_fifteen_percent_on_average_with_every_seed_lower_and_becomes_the_method_at_five_percent_on_both():
+    def cell(test, k, joint, topk):
+        return [scored(test, "M-dual+rcorr-joint", k, s, j) for s, j in zip(neurons.SEEDS, joint)] + \
+               [scored(test, "topk-uniform+rcorr", k, s, t) for s, t in zip(neurons.SEEDS, topk)]
+    finals = (cell("ngl", 1848, (0.10, 0.10, 0.10), (0.166, 0.166, 0.166))       # 40% lower in every seed: leads
+              + cell("ng", 11064, (0.040, 0.040, 0.040), (0.036, 0.036, 0.036))  # higher: neither
+              + cell("nq", 5832, (0.36, 0.36, 0.44), (0.43, 0.43, 0.43))         # one seed higher: does not beat
+              + cell("nql", 35016, (0.15, 0.16, 0.15), (0.19, 0.19, 0.19)))      # 20% lower on average: beats
+    r = neurons.joint_reading(finals)
+    assert r["cells"][("gpt2", 1848)]["standing"] == "leads"
+    assert r["cells"][("gpt2", 11064)]["standing"] == "neither"
+    assert r["cells"][("qwen", 5832)]["standing"] == "neither"
+    assert r["cells"][("qwen", 35016)]["standing"] == "beats"
+    assert r["method"] is False
+    better = [f if not (f["run"].startswith("nq-M-dual+rcorr-joint") and f["run"].endswith("s1")) else
+              scored("nq", "M-dual+rcorr-joint", 5832, 1, 0.36) for f in finals]
+    assert neurons.joint_reading(better)["method"] is True
+    assert neurons.joint_reading(finals[:-1])["method"] is None   # a run missing: no verdict

@@ -452,12 +452,17 @@ class NeuronMaskSection(Strict):
     # "linear": y + x S + b, S and b from zero (the skip term alone). "recon_skip": y R + x S + b with R from the
     # identity, the form of Shabalin and Piotrowski (arXiv 2610.24521, appendix A.1), found by the source check of 17 Nov.
     correction: Literal["linear", "recon_skip"] | None = None
-    train: Literal["mask", "correction"] = "mask"
+    # "both" (the joint test of 19 Nov): thresholds and correction trained together from the first step, the
+    # correction at ``correction_lr`` (scaled by the run's schedule) and the thresholds at optim.lr.
+    train: Literal["mask", "correction", "both"] = "mask"
+    correction_lr: float | None = None
 
     @model_validator(mode="after")
     def _correction_to_train(self):
-        if self.train == "correction" and self.correction is None:
-            raise ValueError("train: correction needs a correction")
+        if self.train in ("correction", "both") and self.correction is None:
+            raise ValueError(f"train: {self.train} needs a correction")
+        if self.correction_lr is not None and self.train != "both":
+            raise ValueError("correction_lr is the correction's own rate when both are trained (train: both)")
         return self
 
 

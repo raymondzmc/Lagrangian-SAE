@@ -269,3 +269,17 @@ def test_a_run_allowed_to_repeat_reads_its_split_again_in_a_fresh_order_once_it_
     d["optim"]["repeat"] = True
     final = execute(RunConfig.model_validate(d), model=unsettled(tiny_model()))
     assert final["steps"] == 20
+
+
+def test_a_joint_run_trains_thresholds_and_correction_and_never_goes_over_its_budget(tmp_path):
+    # On this toy model the correction brings the KL so low that the bound is slack (the multiplier ends at zero and
+    # the count under 8); an upper bound allows that. On the real models the count is at K (plan addendum of 19 Nov).
+    d = mask_cfg(tmp_path).to_dict()
+    d["trainable"].update({"correction": "recon_skip", "train": "both", "correction_lr": 1e-3})
+    final = execute(RunConfig.model_validate(d), model=unsettled(tiny_model()))
+    state = torch.load(tmp_path / "runs" / "unit-mask" / "checkpoint.pt", weights_only=True)["trainable"]
+    assert not torch.equal(state["correction_recon"][0], torch.eye(state["correction_recon"].shape[-1]))
+    rows = [json.loads(line) for line in (tmp_path / "runs" / "unit-mask" / "metrics.jsonl").read_text().splitlines()]
+    assert abs(rows[-1]["threshold_mean"] - rows[0]["threshold_mean"]) > 0.1      # the thresholds were trained too
+    assert sum(r["active"] for r in rows[-40:]) / 40 <= 8.0 * 1.1                  # not over the budget
+    assert final["eval"]["kl"] > 0

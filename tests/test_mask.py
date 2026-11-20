@@ -560,3 +560,28 @@ def test_thresholds_learn_with_counterfactual_off_values():
     out = m.training_step(tokens(seed=3), counterfactual=tokens(seed=4))
     out.task_loss.backward()
     assert m.threshold.grad is not None and bool((m.threshold.grad != 0).any())
+
+
+# ------------------------------------------------------------------ the joint correction test (plan addendum of 19 Nov)
+
+
+def test_training_both_moves_the_thresholds_and_the_correction_each_at_its_own_rate():
+    model = unsettled(tiny_model())
+    section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "calibration_batches": 2, "correction": "recon_skip",
+                                                "train": "both", "correction_lr": 1e-3,
+                                                "mask": {"kind": "threshold", "bandwidth": 0.2, "initial_active": 16.0}})
+    m = NeuronMask(section, model, first_position=1)
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    out = m.training_step(tokens(seed=2))
+    (out.task_loss + 0.1 * out.counts["active"].ste.mean()).backward()
+    assert m.threshold.grad is not None and m.correction_recon.grad is not None
+    groups = m.param_groups(0.1)
+    rates = {id(p): g["lr"] for g in groups for p in g["params"]}
+    assert rates[id(m.threshold)] == 0.1 and rates[id(m.correction_recon)] == 1e-3 and rates[id(m.correction_weight)] == 1e-3
+    assert all(g["base_lr"] == g["lr"] for g in groups)
+
+
+def test_a_mask_without_a_correction_rate_has_one_group_at_the_runs_rate():
+    m = thresholds(unsettled(tiny_model()))
+    groups = m.param_groups(0.1)
+    assert len(groups) == 1 and groups[0]["lr"] == 0.1

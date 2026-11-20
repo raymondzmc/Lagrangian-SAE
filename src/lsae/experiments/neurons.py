@@ -56,6 +56,7 @@ REFERENCES = ("attribution", "topk-random", "topk-inverse")
 # input, bias); ``+corr``: the skip term alone, the first form built, kept as a labelled ablation (seed 42 pilots)
 MODIFYING = ("topk-uniform+rcorr", "M-dual+rcorr", "topk-uniform+corr")
 LEARNED = "M-dual"
+JOINT = "M-dual+rcorr-joint"
 
 
 def budget(setting: t3.Setting, share: float) -> int:
@@ -162,6 +163,11 @@ def config(arm: str, setting: t3.Setting, k: int, seed: int, *, per_layer: list[
             c["objective"]["terms"][0]["target_warmup"] = {"start": float(layers * setting.n_neurons),
                                                            "steps": round(0.8 * steps(setting))}
             c["optim"]["lr"] = float(lr)
+        elif arm == JOINT:  # the joint test of 19 Nov: thresholds and the published correction trained together
+            if lr is None:
+                raise ValueError(f"{arm} needs the correction's rate")
+            _learned(c, setting, k)
+            c["trainable"].update({"correction": "recon_skip", "train": "both", "correction_lr": float(lr)})
         elif arm.startswith(("topk-uniform+corr", "topk-uniform+rcorr")) or arm in ("M-dual+corr", "M-dual+rcorr"):
             if lr is None:
                 raise ValueError(f"{arm} needs a learning rate")
@@ -452,7 +458,7 @@ def finals_by_name(runs_dir, pattern: str = "*") -> dict[str, dict]:
 
 
 SMOKE_ARMS = ("M-dual", "L-pct", "topk-random", "attribution", "topk-greedy-m10", "topk-uniform+rcorr-lr0.001",
-              "M-layer", "M-dual-perlayer", "HC-static-lr0.8", "M-dual-zero", "topk-uniform-zero")
+              "M-layer", "M-dual-perlayer", "HC-static-lr0.8", "M-dual-zero", "topk-uniform-zero", JOINT)
 
 
 def smoke_configs() -> list[dict]:
@@ -591,3 +597,52 @@ def drift_configs() -> list[dict]:
                 d[last] = value
         out.append(c)
     return out
+
+
+# ----------------------------------------------------------------------------------- the joint correction test of 19 Nov
+
+# (model, K, doubled): GPT-2 5% and 30%, Qwen2.5-0.5B 5% and 30%, doubled where the convergence rule doubled the cell
+JOINT_CELLS = (("gpt2", 1848, True), ("gpt2", 11064, False), ("qwen", 5832, False), ("qwen", 35016, True))
+JOINT_COMPETITOR = "topk-uniform+rcorr"
+JOINT_BEATS = 0.15
+
+
+def joint_configs(finals: list[dict]) -> list[dict]:
+    """The joint arm in each cell at the correction rate top-k with the correction was given there (its pilots'
+    choice), with that cell's steps; nothing until every cell's rate is known."""
+    out = []
+    for model, k, long in JOINT_CELLS:
+        setting = MODELS[model]
+        lr = chosen_rate(finals, setting.test, k, JOINT_COMPETITOR, CORRECTION_RATES)
+        if lr is None:
+            return []
+        out += [config(JOINT, setting, k, seed, lr=lr, long=long) for seed in SEEDS]
+    return out
+
+
+def joint_reading(finals: list[dict]) -> dict:
+    """Each cell: "leads" (KL at least 30% lower than top-k with the correction in every seed), "beats" (lower in
+    every seed and at least 15% lower on average), else "neither"; "off target" if a count is more than 1% from K.
+    ``method``: the correction becomes part of the method if the joint arm beats at 5% on both models; None until
+    every run is in."""
+    cells, complete = {}, True
+    for model, k, _ in JOINT_CELLS:
+        setting = MODELS[model]
+        mine, theirs = _cell(finals, setting, JOINT, k), _cell(finals, setting, JOINT_COMPETITOR, k)
+        if not all(seed in mine and seed in theirs for seed in SEEDS):
+            complete = False
+            continue
+        by_seed = [1 - mine[s]["kl"] / theirs[s]["kl"] for s in SEEDS]
+        mean = statistics.fmean(by_seed)
+        if not all(on_target(scored, k) for cell in (mine, theirs) for scored in cell.values()):
+            standing = "off target"
+        elif all(value >= LEAD for value in by_seed):
+            standing = "leads"
+        elif all(value > 0 for value in by_seed) and mean >= JOINT_BEATS:
+            standing = "beats"
+        else:
+            standing = "neither"
+        cells[(model, k)] = {"by_seed": by_seed, "mean": mean, "standing": standing}
+    low = [(model, k) for model, k, _ in JOINT_CELLS if k in (budget(MODELS[model], 0.05),)]
+    method = None if not complete else all(cells[c]["standing"] in ("leads", "beats") for c in low)
+    return {"cells": cells, "method": method}

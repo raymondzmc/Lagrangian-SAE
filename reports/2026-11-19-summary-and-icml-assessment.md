@@ -172,3 +172,24 @@ What counts against it:
 done on rented machines and could change the paper's central comparison. Otherwise NeurIPS 2027, with a 4B to 8B model
 and the high-share question answered, is the stronger paper. The ARR January deadline (4 Jan) remains open for the
 controls paper, but would rule out ICML for the same manuscript.
+
+## 8. Update of 20 Nov: the joint correction test and the drift check
+
+Two tests ran on 19 and 20 Nov, under rules committed before the runs ($5.06; `reports/2026-11-20-drift-and-joint.md`).
+
+- **Item 2 above, the joint correction test: no.** Thresholds and the correction trained together beat top-k with
+  the correction by 26% on GPT-2 at 5%, but are level with it on Qwen2.5-0.5B at 5% (+1.2%). By the rule the
+  correction stays a stronger competitor; it does not become part of the method. On Qwen a trained correction on
+  plain top-k matches everything the learned thresholds add.
+- **The loss from 30% on Qwen looks like a tuning failure.** The training logs show the learned mask's KL on Qwen at
+  30% and 50% rising after warm-up in every run; on GPT-2 and at low shares it does not. With the threshold rate at
+  0.01 in place of 0.1 (T3's, set on GPT-2), Qwen2.5-0.5B at 30% goes from 29% behind one threshold per layer to 25%
+  ahead, on one seed: "gap closed" by the drift rule, short of a lead. Not yet run: three seeds, 50%, Qwen2.5-1.5B,
+  and whether the lower rate costs anything at 5%.
+
+What this does to section 7: the second point against ("a trained correction is the stronger method") stands and is
+now tested, not open. The first ("on the gated models it loses from 30%") may go, if the follow-up holds. **My
+judgment stays at about 10% to 15% until it does; if the follow-up confirms the lower rate at three seeds on both
+Qwen models without a cost at 5%, I would put it at about 15% to 20%.** The follow-up is about 8 GPU-hours, $4 to $5,
+on rented machines, waiting for your yes. The recommendation (ICML only if Gemma-2-2B lands by about 10 Jan) does not
+change.

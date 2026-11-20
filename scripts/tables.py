@@ -933,12 +933,79 @@ def gate4_pilot_table(finals: list[dict], runs: Path) -> None:
     print(f"\nThe pilot's answer: {a['answer']} (curve monotone and ending at the model: {a['curve_ok']}; control gains under half: {a['control_ok']})")
 
 
-TABLES = {"gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables, "neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
+def _rise(runs: Path, name: str) -> tuple[float, float, float]:
+    """The training KL in windows of 1% of the steps, after warm-up: (largest rise, later window over the lowest
+    earlier one; the lowest window; the last window)."""
+    rows = _trace(runs, name)
+    cfg = yaml.safe_load((runs / name / "config.yaml").read_text())
+    w = max(len(rows) // 100, 5)
+    windows = [statistics.fmean(r["kl"] for r in rows[i:i + w]) for i in range(cfg["optim"]["warmup_steps"], len(rows) - w + 1, w)]
+    lowest, rise = windows[0], 1.0
+    for v in windows:
+        lowest = min(lowest, v)
+        rise = max(rise, v / lowest)
+    return rise, min(windows), windows[-1]
+
+
+def neuron_drift_table(finals: list[dict], runs: Path) -> None:
+    """The drift check of 19 Nov: the learned mask at Qwen2.5-0.5B 30%, seed 42, with one setting changed."""
+    from lsae.experiments import neurons
+    k = neurons.DRIFT_K
+    by_name = {f["run"]: f for f in finals}
+    lpct = [by_name[f"nq-L-pct-K{k}-s{s}"]["eval_matched"]["kl"] for s in neurons.SEEDS]
+    reference = statistics.fmean(lpct)
+    print(f"L-pct (one threshold per layer) at K = {k}: test KL {reference:.4f} (mean of three seeds); fixed at or below {(1 - neurons.LEAD) * reference:.4f}\n")
+    print("| Run | Steps | Rate | Kernel | Validation KL, end | Test KL, matched | Active, matched | Lower than L-pct by | Training KL: lowest after warm-up, end, largest rise |\n|---|---|---|---|---|---|---|---|---|")
+    names = [f"nq-M-dual-K{k}-s42", f"nql-M-dual-K{k}-s42"] + [c["run"]["name"] for c in neurons.drift_configs()]
+    variants = []
+    for name in names:
+        if name not in by_name:
+            print(f"| {name} | not run |")
+            continue
+        f = by_name[name]
+        cfg = yaml.safe_load((runs / name / "config.yaml").read_text())
+        rise, low, end = _rise(runs, name)
+        em = f["eval_matched"]
+        print(f"| {name} | {f['steps']} | {cfg['optim']['lr']:g} | {cfg['trainable']['mask']['bandwidth']:g} | {f['validation'][-1]['kl']:.4f} | "
+              f"{em['kl']:.4f} | {em['active']:.0f} | {1 - em['kl'] / reference:+.1%} | {low:.3f}, {end:.3f}, x{rise:.2f} |")
+        if name in [c["run"]["name"] for c in neurons.drift_configs()]:
+            variants.append((f["validation"][-1]["kl"], name, em["kl"]))
+    if len(variants) == 4:
+        _, name, kl = min(variants)
+        gain = 1 - kl / reference
+        outcome = "fixed" if gain >= neurons.LEAD else "gap closed" if gain > 0 else "not fixed"
+        print(f"\nRead (lowest validation KL): {name}, test KL {kl:.4f}, {gain:+.1%} against L-pct: **{outcome}** (one seed: preliminary)")
+
+
+def neuron_joint_table(finals: list[dict], runs: Path) -> None:
+    """The joint correction test of 19 Nov: the joint arm against top-k with the correction, cell by cell, and the rule."""
+    from lsae.experiments import neurons
+    finals = [f for f in finals if neurons._NAME.fullmatch(f["run"])]
+    r = neurons.joint_reading(finals)
+    arms = (neurons.JOINT, neurons.JOINT_COMPETITOR, "M-dual+rcorr", neurons.LEARNED)
+    print("| Model | K | Arm | Seeds | Active, matched | KL | Joint lower by, by seed | Standing |\n|---|---|---|---|---|---|---|---|")
+    for model, k, _ in neurons.JOINT_CELLS:
+        setting = neurons.MODELS[model]
+        cell = r["cells"].get((model, k))
+        for arm in arms:
+            scored = neurons._cell(finals, setting, arm, k)
+            if not scored:
+                continue
+            kls = [scored[s]["kl"] for s in sorted(scored)]
+            mark = ", ".join(f"{v:+.1%}" for v in cell["by_seed"]) if cell and arm == neurons.JOINT_COMPETITOR else ""
+            standing = f"{cell['standing']} (mean {cell['mean']:+.1%})" if cell and arm == neurons.JOINT_COMPETITOR else ""
+            print(f"| {setting.model} | {k} | {arm} | {len(kls)} | {statistics.fmean(v['active'] for v in scored.values()):.0f} | {_pm(kls)} | {mark} | {standing} |")
+    verdict = {None: "not every run is in", True: "the correction becomes part of the method",
+               False: "the correction stays a stronger competitor"}[r["method"]]
+    print(f"\nRule (beats at 5% on both models): **{verdict}**")
+
+
+TABLES = {"neuron-drift": neuron_drift_table, "neuron-joint": neuron_joint_table, "gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables, "neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
           "crosslayer": crosslayer_tables, "controller": controller_tables, "sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
-TEST_OF = {"gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3", "nq", "t3q", "nq15", "nq15l"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3", "nq", "nql", "t3q"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
+TEST_OF = {"neuron-drift": ("nq", "nql"), "neuron-joint": ("ng", "ngl", "nq", "nql"), "gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3", "nq", "t3q", "nq15", "nq15l"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3", "nq", "nql", "t3q"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
 
 
 def main() -> None:

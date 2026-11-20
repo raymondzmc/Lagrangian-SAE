@@ -796,3 +796,27 @@ the convergence rule doubled the cell).
 - **The correction becomes part of the method** (the paper's framing changes) if the joint arm beats top-k +
   correction at 5% on both models. 30% is reported beside it with no rule.
 - **Otherwise** the correction stays a stronger competitor, as now.
+
+## Addendum, 19 Nov: the drift check (approved by the lead author on 19 Nov, about $1 to $2)
+
+Seen in the training logs of runs already finished, before any run below: on both Qwen models at 30% and 50% the
+learned mask's training KL is lowest at about 1% of the steps (end of warm-up) and then rises two to four times
+while the rate is high, in every seed, short and doubled runs alike. On GPT-2 at every share and on Qwen at 2% to 10%
+it falls to the end. One threshold per layer (`L-pct`), which beats the learned mask from 30% on Qwen, is a point of
+the learned mask's own family, so the loss there is one of training, not of the family.
+
+Runs (`neurons.drift_configs()`, `configs/neurons-drift/`): the learned mask on Qwen2.5-0.5B at 30% (K = 35,016),
+seed 42, gate 1's settings with one changed: rate 0.01; rate 0.03; kernel width 0.05; 500 steps instead of 5,000
+(same warm-up, threshold average over the last 5%). Four runs, one seed: preliminary.
+
+Rule, fixed before any run. The setting read is the one with the lowest validation KL at the end of training among
+the four; its test KL at the matched count, seed 42, is compared with `L-pct`'s mean over three seeds (0.1514):
+- fixed: at least 30% lower (KL ≤ 0.106);
+- gap closed: lower, by less than 30%;
+- not fixed: not lower.
+Gate 1's learned run at this cell (seed 42: 0.195, doubled 0.197) is reported beside it. For every run, the rise of
+the training KL after warm-up (peak over the lowest point) is reported with no rule.
+
+Next, by outcome: fixed or gap closed, a proposal with its estimate for the lead author's yes, the chosen setting on
+three seeds at Qwen2.5-0.5B 30% and 50%, Qwen2.5-1.5B 30%, and 5% on both Qwen models (the low-share lead must hold),
+the method's rate then chosen per cell on validation. Not fixed: the paper keeps its limit to low shares.

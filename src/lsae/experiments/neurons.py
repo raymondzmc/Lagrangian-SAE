@@ -563,3 +563,31 @@ def doubled_gate3_configs(finals: list[dict], cells: set[tuple[str, int]]) -> li
         lr = chosen_rate(finals, QWEN.test, budget(QWEN, share), "topk-uniform+rcorr", CORRECTION_RATES) or CORRECTION_RATES[1]
         out.append(config("topk-uniform+rcorr", QWEN15, k, SEEDS[0], lr=lr, long=True))
     return out
+
+
+# ----------------------------------------------------------------------------------- the drift check of 19 Nov
+
+DRIFT_K = 35016  # Qwen2.5-0.5B at 30%, where the learned mask's training KL rises after warm-up in every seed
+
+
+def drift_configs() -> list[dict]:
+    """The learned mask at Qwen2.5-0.5B 30%, seed 42, each with one setting changed: a lower rate (0.01, 0.03), a
+    narrower kernel (0.05), or a tenth of the steps (500, with the same warm-up and the average over the last 5%)."""
+    out = []
+    for tag, change in (("lr0.01", {"optim.lr": 0.01}), ("lr0.03", {"optim.lr": 0.03}),
+                        ("bw0.05", {"trainable.mask.bandwidth": 0.05}), ("short", {"steps": steps(QWEN) // 10})):
+        c = config(LEARNED, QWEN, DRIFT_K, SEEDS[0])
+        arm = f"{LEARNED}-{tag}"
+        c["run"].update({"name": f"{QWEN.test}-{arm}-K{DRIFT_K}-s{SEEDS[0]}", "arm": arm})
+        for key, value in change.items():
+            if key == "steps":
+                c["optim"]["train_contexts"] = value * c["data"]["batch_contexts"]
+                c["trainable"]["mask"]["average_from_step"] = value - round(AVERAGE_SHARE * value)
+            else:
+                *path, last = key.split(".")
+                d = c
+                for part in path:
+                    d = d[part]
+                d[last] = value
+        out.append(c)
+    return out

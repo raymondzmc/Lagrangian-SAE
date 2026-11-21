@@ -281,14 +281,20 @@ def key(final: dict) -> tuple[str, str, int, int]:
     return match["test"], match["arm"], int(match["k"]), int(match["seed"])
 
 
-def _cell(finals: list[dict], setting: t3.Setting, arm: str, k: int) -> dict[int, dict]:
-    """The matched scores of an arm at one model and K, by seed; only this plan's runs (T3's are rescored here). Where
-    the convergence rule doubled the cell and the arm has doubled runs, those are read in place of the short ones."""
+def _cell_finals(finals: list[dict], setting: t3.Setting, arm: str, k: int) -> dict[int, dict]:
+    """The finished runs of an arm at one model and K that have a matched score, by seed; only this plan's runs
+    (T3's are rescored here). Where the convergence rule doubled the cell and the arm has doubled runs, those are
+    read in place of the short ones."""
     def runs(test):
-        return {key(f)[3]: f["eval_matched"] for f in finals
+        return {key(f)[3]: f for f in finals
                 if "eval_matched" in f and key(f)[0] == test and key(f)[1:3] == (arm, k)}
     long = runs(LONG[setting.test]) if setting.test in LONG else {}
     return long or runs(setting.test)
+
+
+def _cell(finals: list[dict], setting: t3.Setting, arm: str, k: int) -> dict[int, dict]:
+    """The matched scores of an arm at one model and K, by seed (``_cell_finals``)."""
+    return {seed: f["eval_matched"] for seed, f in _cell_finals(finals, setting, arm, k).items()}
 
 
 def on_target(scored: dict, k: int) -> bool:
@@ -699,3 +705,53 @@ def diagnosis_configs(step: int | str, final_multiplier: float | None = None) ->
     corr = _renamed(corr, "topk-uniform+rcorr-curve", k)
     corr["log"]["validate_at"] = [i / 20 for i in range(1, 21)]
     return out + [corr]
+
+
+# ----------------------------------------------------------------------------------- the rate follow-up of 21 Nov
+
+SLOW = "M-dual-lr0.01"
+SLOW_RATE = 0.01
+RATE_CELLS = (("nq", 5832), ("nq", 35016), ("nq", 58368), ("nq15", 12544), ("nq15", 75264))
+HIGH_SHARE_CELLS = (("nq", 35016), ("nq", 58368), ("nq15", 75264))
+
+
+def rate_configs() -> list[dict]:
+    """The learned mask at rate 0.01 in the five Qwen cells, three seeds (Qwen2.5-0.5B 30% seed 42 ran in the drift
+    check); and Qwen2.5-0.5B 30% seed 42 at rate 0.1 with Adam's first moment at 0.99, with 11 snapshots."""
+    out = []
+    for test, k in RATE_CELLS:
+        for seed in SEEDS:
+            if (test, k, seed) == ("nq", DRIFT_K, SEEDS[0]):
+                continue
+            c = _renamed(config(LEARNED, SETTINGS[test], k, seed), SLOW, k)
+            c["optim"]["lr"] = SLOW_RATE
+            out.append(c)
+    momentum = _renamed(config(LEARNED, QWEN, DRIFT_K, SEEDS[0]), f"{LEARNED}-b0.99", DRIFT_K)
+    momentum["optim"]["betas"] = [0.99, 0.999]
+    momentum["log"]["snapshot_at"] = list(SNAPSHOTS_2)
+    return out + [momentum]
+
+
+def rate_reading(finals: list[dict]) -> dict:
+    """Each cell: the rate (0.1, the runs gate 1 or 3 read, doubled where doubled; or 0.01) whose learned runs have
+    the lower mean KL at K on the validation rows, read against the best untrained arm with gate 1's standing.
+    ``cost_at_rate_0_01``: rate 0.01's mean test KL over rate 0.1's, less one. ``high_shares``: whether the chosen
+    rate leads at Qwen2.5-0.5B 30% and 50% and Qwen2.5-1.5B 30%; None until every cell is in."""
+    cells, complete = {}, True
+    for test, k in RATE_CELLS:
+        setting = SETTINGS[test]
+        runs = {rate: _cell_finals(finals, setting, arm, k) for rate, arm in ((0.1, LEARNED), (SLOW_RATE, SLOW))}
+        if not all(all(seed in r and "validation_matched" in r[seed] for seed in SEEDS) for r in runs.values()):
+            complete = False
+            continue
+        validation = {rate: statistics.fmean(r[s]["validation_matched"]["kl"] for s in SEEDS) for rate, r in runs.items()}
+        rate = min(validation, key=validation.get)
+        arm = LEARNED if rate == 0.1 else SLOW
+        present = [a for a in UNTRAINED if mean_kl(finals, setting, a, k) is not None]
+        best = best_untrained(finals, setting, k, present)
+        result = lead(finals, arm, best, setting, k)
+        cells[(test, k)] = {"rate": rate, "validation": validation, "best_untrained": best, "lead": result,
+                            "standing": result["standing"] if result else None,
+                            "cost_at_rate_0_01": mean_kl(finals, setting, SLOW, k) / mean_kl(finals, setting, LEARNED, k) - 1}
+    high = None if not complete else all(cells[c]["standing"] == "lead" for c in HIGH_SHARE_CELLS)
+    return {"cells": cells, "high_shares": high}

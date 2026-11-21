@@ -185,3 +185,15 @@ def test_the_script_measures_later_runs_where_the_first_was_worst_and_writes_a_t
     t, o, c = (json.loads((p / "diagnosis.json").read_text()) for p in (target, other, curve))
     assert o["points"]["mid"] == min((p["step"] for p in o["trajectory"]), key=lambda s: abs(s / 200 - t["points"]["mid"] / 200))
     assert c["trajectory"] == [{"step": 1, "kl": 0.5, "active": 8.0}]
+
+
+def test_validation_at_k_solves_on_the_first_rows_scores_the_rest_and_leaves_the_final_alone(tmp_path):
+    import json
+    run, model = snapshot_run(tmp_path)
+    before = (run / "final.json").read_text()
+    out = drift.validation_at_k(run, model, solve_contexts=40, contexts=100)
+    assert out["active"] == pytest.approx(8.0, rel=0.1) and out["solved_on"] == [0, 40] and out["scored"] == [40, 140]
+    assert json.loads((run / "validation_matched.json").read_text()) == out
+    assert (run / "final.json").read_text() == before   # fetching back a finished run must find it unchanged
+    drift.merge_validation(run)
+    assert json.loads((run / "final.json").read_text())["validation_matched"] == out

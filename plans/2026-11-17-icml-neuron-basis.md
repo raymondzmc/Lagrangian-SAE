@@ -820,3 +820,27 @@ the training KL after warm-up (peak over the lowest point) is reported with no r
 Next, by outcome: fixed or gap closed, a proposal with its estimate for the lead author's yes, the chosen setting on
 three seeds at Qwen2.5-0.5B 30% and 50%, Qwen2.5-1.5B 30%, and 5% on both Qwen models (the low-share lead must hold),
 the method's rate then chosen per cell on validation. Not fixed: the paper keeps its limit to low shares.
+
+## Addendum, 21 Nov: the rate follow-up (approved by the lead author on 21 Nov, about $4 to $5.50)
+
+After the drift diagnosis (`reports/2026-11-21-drift-diagnosis.md`): the learned mask at threshold rate 0.01, every
+other setting as gate 1's, three seeds, in the five Qwen cells: Qwen2.5-0.5B at 5%, 30%, 50% (K = 5,832, 35,016,
+58,368) and Qwen2.5-1.5B at 5%, 30% (12,544, 75,264), 5,000 steps (`neurons.rate_configs()`, 14 runs; seed 42 at
+0.5B 30% ran in the drift check). Beside them, one run of the momentum test: Qwen2.5-0.5B 30%, seed 42, rate 0.1,
+Adam's first moment 0.99 in place of 0.9, 11 snapshots scored at K.
+
+Rule, fixed before any run (`neurons.rate_reading`):
+- Per cell, the method's rate is whichever of 0.1 and 0.01 gives the lower mean KL over three seeds at K on the
+  validation rows (count solved on the first 400 rows, rows 400 to 1,000 scored; `drift.validation_at_k`). Rate 0.1
+  is the runs gate 1 or gate 3 read, doubled where the convergence rule doubled them; rate 0.01 runs 5,000 steps.
+- The chosen rate is read against the best untrained arm at that cell (gate 1's untrained set; on Qwen2.5-1.5B the
+  arms gate 3 ran) with gate 1's standing: a lead if at least 30% lower KL in every seed, a fail if under 15% on
+  average, otherwise unresolved. The re-allocated top-k arm keeps its allocation from the rate-0.1 runs.
+- **The high-share limit is lifted** if the chosen rate leads at Qwen2.5-0.5B 30% and 50% and Qwen2.5-1.5B 30%.
+  Otherwise the paper keeps its claim to low shares, with the cells that lead named.
+- Rate 0.01's cost against rate 0.1 at every cell (mean test KL) is reported, with no rule; the per-cell choice
+  protects the low shares.
+- The convergence rule is computed for the rate-0.01 runs and reported; a cell it would double is a proposal, not
+  run here.
+- Momentum: it removes the drift if the matched-count validation curve's peak after its early low is under 1.05
+  times that low. Reported with its end KL; one seed, so it changes nothing in the method.

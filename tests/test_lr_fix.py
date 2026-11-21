@@ -95,3 +95,57 @@ def test_the_full_size_check_is_the_drifting_cell_for_forty_steps_with_three_sna
     assert c["run"]["name"] == "nq-M-dual-snapcheck-K35016-s42" and cfg.n_steps == 40
     assert cfg.log.snapshot_at == [0.0, 0.5, 1.0] and cfg.optim.warmup_steps == 10
     assert cfg.trainable.mask.average_from_step == 38
+
+
+# ----------------------------------------------------------------------------------- the rate follow-up (21 Nov)
+
+
+def test_the_rate_runs_are_the_learned_mask_at_rate_0_01_in_five_cells_and_three_seeds_less_the_one_done():
+    runs = {c["run"]["name"]: c for c in neurons.rate_configs()}
+    cells = [(neurons.QWEN, 5832), (neurons.QWEN, 35016), (neurons.QWEN, 58368), (neurons.QWEN15, 12544), (neurons.QWEN15, 75264)]
+    expected = {f"{s.test}-M-dual-lr0.01-K{k}-s{seed}" for s, k in cells for seed in neurons.SEEDS} - {"nq-M-dual-lr0.01-K35016-s42"}
+    assert set(runs) - {"nq-M-dual-b0.99-K35016-s42"} == expected and len(expected) == 14
+    for s, k in cells:
+        for seed in neurons.SEEDS:
+            name = f"{s.test}-M-dual-lr0.01-K{k}-s{seed}"
+            if name in runs:
+                assert differing(runs[name], neurons.config("M-dual", s, k, seed)) == {"run.name", "run.arm", "optim.lr"}
+                assert runs[name]["optim"]["lr"] == 0.01
+    momentum = runs["nq-M-dual-b0.99-K35016-s42"]
+    assert differing(momentum, neurons.config("M-dual", neurons.QWEN, 35016, 42)) == {"run.name", "run.arm", "optim.betas", "log.snapshot_at"}
+    assert momentum["optim"]["betas"] == [0.99, 0.999]
+
+
+def scored_run(test, arm, k, seed, kl, val=None):
+    f = {"run": f"{test}-{arm}-K{k}-s{seed}", "eval_matched": {"kl": kl, "active": float(k)}}
+    if val is not None:
+        f["validation_matched"] = {"kl": val, "active": float(k)}
+    return f
+
+
+def test_the_rate_rule_takes_the_rate_with_the_lower_validation_kl_and_reads_it_against_the_best_untrained_arm():
+    k = 35016
+    finals = []
+    for seed in neurons.SEEDS:
+        finals += [scored_run("nql", "M-dual", k, seed, 0.196, val=0.192),          # rate 0.1: the doubled runs, as read
+                   scored_run("nq", "M-dual", k, seed, 0.195, val=0.193),           # short runs: not read where doubled
+                   scored_run("nq", "M-dual-lr0.01", k, seed, 0.100, val=0.11),
+                   scored_run("nq", "L-pct", k, seed, 0.151), scored_run("nq", "topk-uniform", k, seed, 0.167)]
+        finals += [scored_run("nq", arm, k, seed, 1.0) for arm in neurons.UNTRAINED if arm not in ("L-pct", "topk-uniform")]
+    r = neurons.rate_reading(finals)
+    cell = r["cells"][("nq", k)]
+    assert cell["rate"] == 0.01 and cell["best_untrained"] == "L-pct"
+    assert cell["standing"] == "lead" and cell["lead"]["by_seed"] == pytest.approx([1 - 0.100 / 0.151] * 3)
+    assert cell["validation"] == pytest.approx({0.1: 0.192, 0.01: 0.11})
+    assert r["high_shares"] is None   # the other cells are not in
+
+
+def test_where_rate_0_1_validates_better_it_is_kept():
+    k = 5832
+    finals = []
+    for seed in neurons.SEEDS:
+        finals += [scored_run("nq", "M-dual", k, seed, 0.88, val=0.87), scored_run("nq", "M-dual-lr0.01", k, seed, 0.95, val=0.94)]
+        finals += [scored_run("nq", arm, k, seed, 1.9) for arm in neurons.UNTRAINED]
+    cell = neurons.rate_reading(finals)["cells"][("nq", k)]
+    assert cell["rate"] == 0.1 and cell["standing"] == "lead"
+    assert cell["cost_at_rate_0_01"] == pytest.approx(0.95 / 0.88 - 1)

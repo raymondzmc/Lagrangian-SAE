@@ -334,3 +334,40 @@ def diagnose(run_dir, model=None, sizes: dict | None = None, neurons: int = 200,
         measured[name] = m
     out.update({"points": points, "measured": measured})
     return out
+
+
+def validation_at_k(run_dir, model=None, solve_contexts: int = 400, contexts: int = 600) -> dict:
+    """A finished mask run at K on its validation rows: the common scale solved on the first ``solve_contexts``
+    (as the matched scoring solves), then the next ``contexts`` scored; written to ``validation_matched.json`` beside
+    its final.json, which is left as it is (``merge_validation`` adds it on the laptop after fetching). Chooses between
+    settings without touching the test rows."""
+    import json
+    from pathlib import Path
+
+    from lsae.evaluation.mask import mask_budget
+    from lsae.run import load_run
+
+    run_dir = Path(run_dir)
+    cfg, store, model, mask = load_run(run_dir, model)
+    first = 1 if cfg.data.drop_first_position else 0
+    val = store.rows(cfg.data.val)
+    if solve_contexts + contexts > val.shape[0]:
+        raise ValueError(f"the validation split has {val.shape[0]} rows; {solve_contexts + contexts} asked")
+    r = matched(model, mask, val[:solve_contexts], val[solve_contexts:solve_contexts + contexts], cfg.eval.batch_contexts,
+                first, mask_budget(cfg))
+    out = {"kl": r["kl"], "active": r["active"], "gate_scale": r["gate_scale"],
+           "solved_on": [0, solve_contexts], "scored": [solve_contexts, solve_contexts + contexts]}
+    (run_dir / "validation_matched.json").write_text(json.dumps(out, indent=2) + "\n")
+    return out
+
+
+def merge_validation(run_dir) -> None:
+    """Add a run's ``validation_matched.json`` to its final.json as ``validation_matched``."""
+    import json
+    from pathlib import Path
+
+    run_dir = Path(run_dir)
+    path = run_dir / "final.json"
+    final = json.loads(path.read_text())
+    final["validation_matched"] = json.loads((run_dir / "validation_matched.json").read_text())
+    path.write_text(json.dumps(final, indent=2) + "\n")

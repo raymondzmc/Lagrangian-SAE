@@ -1000,12 +1000,66 @@ def neuron_joint_table(finals: list[dict], runs: Path) -> None:
     print(f"\nRule (beats at 5% on both models): **{verdict}**")
 
 
-TABLES = {"neuron-drift": neuron_drift_table, "neuron-joint": neuron_joint_table, "gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables, "neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
+def neuron_diagnosis_table(finals: list[dict], runs: Path) -> None:
+    """The drift diagnosis of 20 Nov: matched-count validation curves, and the measurements on frozen snapshots."""
+    def load(name):
+        path = runs / name / "diagnosis.json"
+        return json.loads(path.read_text()) if path.exists() else None
+    curves = [("nq-M-dual-snap-K35016-s42", "Qwen 30%, rate 0.1 (drifting)"), ("ng-M-dual-snap-K11064-s42", "GPT-2 30% (healthy)"),
+              ("nq-M-dual-snap-K5832-s42", "Qwen 5% (healthy)"), ("nq-M-dual-acc4-K35016-s42", "Qwen 30%, four times the batch"),
+              ("nq-M-dual-frozen-K35016-s42", "Qwen 30%, multiplier frozen"), ("nq-M-dual-perlayer-snap-K35016-s42", "Qwen 30%, one budget per layer"),
+              ("nq-M-dual-bw0.4-K35016-s42", "Qwen 30%, kernel 0.4"), ("nq-M-dual-lr0.01-long-K35016-s42", "Qwen 30%, rate 0.01, four times the steps"),
+              ("nq-topk-uniform+rcorr-curve-K35016-s42", "Qwen 30%, top-k with the correction")]
+    print("| Run | What it is | Validation KL at K, by fraction of training (0, 10%, 20%, ... 100%) | Early low | Peak after it | End |\n|---|---|---|---|---|---|")
+    for name, what in curves:
+        d = load(name)
+        if d is None:
+            print(f"| {name} | {what} | not run |")
+            continue
+        t = d["trajectory"]
+        n = t[-1]["step"]
+        picks = [min(t, key=lambda p: abs(p["step"] - f * n)) for f in [i / 10 for i in range(11)]]
+        kls = [p["kl"] for p in t]
+        early = min(range(1, len(kls)), key=lambda i: kls[i] if t[i]["step"] <= 0.2 * n else float("inf"))
+        peak = max(kls[early:])
+        print(f"| {name} | {what} | {' '.join(f'{p[chr(107) + chr(108)]:.3f}' for p in picks)} | {kls[early]:.3f} | {peak:.3f} (x{peak / kls[early]:.2f}) | {kls[-1]:.3f} |")
+    print("\nMeasurements (medians over layers or neurons):\n")
+    print("| Run | Point | Step | Threshold (median) | Step / threshold | Band share | Scored tokens a step | In-band tokens a neuron a step | Gradient mean / spread (KL) | Share under 0.5 | Sign agreement, estimate vs real | Rank correlation |\n|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for name, what in curves[:3]:
+        d = load(name)
+        if d is None or "measured" not in d:
+            continue
+        cfg = yaml.safe_load((runs / name / "config.yaml").read_text())
+        store = json.loads((Path(cfg["data"]["token_file"]).with_suffix(".json")).read_text()) if Path(cfg["data"]["token_file"]).with_suffix(".json").exists() else None
+        length = store["context_length"] if store else None
+        scored = cfg["data"]["batch_contexts"] * (length - 1) if length else None
+        for point, m in d["measured"].items():
+            band = statistics.median(r["band_share"] for r in m["units"])
+            print(f"| {name} | {point} | {d['points'][point]} | {statistics.median(r['theta_median'] for r in m['units']):.2f} | "
+                  f"{statistics.median(r['step_over_theta'] for r in m['units']):.3f} | {band:.3f} | {scored} | {band * scored:.0f} | "
+                  f"{m['consistency']['kl']['median_ratio']:.2f} | {m['consistency']['kl']['share_under_half']:.2f} | "
+                  f"{m['direction']['sign_agreement']:.2f} | {m['direction']['rank_correlation']:.2f} |")
+    print("\nAt the middle point (the drifting run's worst snapshot; the healthy runs at the same fraction):\n")
+    print("| Run | KL drifted / start | Most KL recovered by putting one layer back | Layers back, summed | Start choice at drifted budgets | Drifted choice at start budgets | Count per token, 1st / 10th percentile of K | KL, tenth with fewest / rest |\n|---|---|---|---|---|---|---|---|")
+    for name, what in curves[:3]:
+        d = load(name)
+        if d is None or "measured" not in d:
+            continue
+        m = d["measured"]["mid"]
+        ld, b, s = m["layer_damage"], m["budgets_or_choice"], m["starvation"]
+        best = max(ld["layers"], key=lambda r: r["recovered"])
+        print(f"| {name} | {ld['drifted_kl']:.3f} / {ld['start_kl']:.3f} | layer {best['layer']}: {best['recovered']:+.4f} | "
+              f"{sum(r['recovered'] for r in ld['layers']):+.3f} | {b['start_choice_drifted_budgets']['kl']:.3f} | "
+              f"{b['drifted_choice_start_budgets']['kl']:.3f} | {s['count_over_k']['0.01']:.2f} / {s['count_over_k']['0.1']:.2f} | "
+              f"{s['kl_fewest_tenth']:.3f} / {s['kl_rest']:.3f} |")
+
+
+TABLES = {"neuron-diagnosis": neuron_diagnosis_table, "neuron-drift": neuron_drift_table, "neuron-joint": neuron_joint_table, "gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables, "neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
           "crosslayer": crosslayer_tables, "controller": controller_tables, "sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
-TEST_OF = {"neuron-drift": ("nq", "nql"), "neuron-joint": ("ng", "ngl", "nq", "nql"), "gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3", "nq", "t3q", "nq15", "nq15l"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3", "nq", "nql", "t3q"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
+TEST_OF = {"neuron-diagnosis": ("nq", "ng"), "neuron-drift": ("nq", "nql"), "neuron-joint": ("ng", "ngl", "nq", "nql"), "gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3", "nq", "t3q", "nq15", "nq15l"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3", "nq", "nql", "t3q"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
 
 
 def main() -> None:

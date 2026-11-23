@@ -149,3 +149,63 @@ def test_where_rate_0_1_validates_better_it_is_kept():
     cell = neurons.rate_reading(finals)["cells"][("nq", k)]
     assert cell["rate"] == 0.1 and cell["standing"] == "lead"
     assert cell["cost_at_rate_0_01"] == pytest.approx(0.95 / 0.88 - 1)
+
+
+# ----------------------------------------------------------------------------------- 23 Nov: the fair test, the remaining cells
+
+FAIR_K = 35016
+JOINT01 = "M-dual+rcorr-joint-t0.01"
+
+
+def test_the_fair_tests_pilots_give_both_arms_the_same_correction_grid():
+    runs = {c["run"]["name"]: c for c in neurons.fair_pilot_configs()}
+    assert set(runs) == {"nq-topk-uniform+rcorr-lr1e-05-K35016-s42"} | {f"nq-{JOINT01}-lr{r:g}-K35016-s42" for r in (1e-5, 1e-4, 1e-3)}
+    for rate in (1e-5, 1e-4, 1e-3):
+        c = runs[f"nq-{JOINT01}-lr{rate:g}-K35016-s42"]
+        base = neurons.config(neurons.JOINT, neurons.QWEN, FAIR_K, 42, lr=rate)
+        assert differing(c, base) == {"run.name", "run.arm", "optim.lr"} and c["optim"]["lr"] == 0.01
+        assert c["trainable"]["correction_lr"] == rate and RunConfig.model_validate(c).n_steps == 5000
+    old = neurons.config("topk-uniform+rcorr-lr0.0001", neurons.QWEN, FAIR_K, 42, lr=1e-4)
+    assert differing(runs["nq-topk-uniform+rcorr-lr1e-05-K35016-s42"], old) == {"run.name", "run.arm", "optim.lr"}
+
+
+def pilot(arm, rate, kl):
+    return {"run": f"nq-{arm}-lr{rate:g}-K{FAIR_K}-s42", "validation": [{"step": 1, "kl": kl}, {"step": 2, "kl": kl}]}
+
+
+def test_the_fair_tests_runs_take_each_arms_chosen_rate_and_rerun_top_k_only_if_its_rate_changed():
+    pilots = [pilot(JOINT01, 1e-5, 0.2), pilot(JOINT01, 1e-4, 0.1), pilot(JOINT01, 1e-3, 0.3),
+              pilot("topk-uniform+rcorr", 1e-5, 0.3), pilot("topk-uniform+rcorr", 1e-4, 0.19), pilot("topk-uniform+rcorr", 1e-3, 0.66)]
+    runs = {c["run"]["name"]: RunConfig.model_validate(c) for c in neurons.fair_configs(pilots)}
+    assert set(runs) == {f"nql-{JOINT01}-K{FAIR_K}-s{s}" for s in neurons.SEEDS}
+    assert all(c.n_steps == 10000 and c.optim.lr == 0.01 and c.trainable.correction_lr == 1e-4 for c in runs.values())
+    pilots[3] = pilot("topk-uniform+rcorr", 1e-5, 0.15)
+    runs = {c["run"]["name"]: RunConfig.model_validate(c) for c in neurons.fair_configs(pilots)}
+    tuned = {f"nql-topk-uniform+rcorr-tuned-K{FAIR_K}-s{s}" for s in neurons.SEEDS}
+    assert tuned <= set(runs) and len(runs) == 6 and all(runs[n].optim.lr == 1e-5 and runs[n].n_steps == 10000 for n in tuned)
+    assert neurons.fair_configs(pilots[:-1]) == []
+
+
+def test_the_fair_rule_reads_the_joint_arm_and_the_mask_alone_against_tuned_top_k_with_the_correction():
+    pilots = [pilot(JOINT01, r, kl) for r, kl in ((1e-5, 0.2), (1e-4, 0.1), (1e-3, 0.3))] + \
+             [pilot("topk-uniform+rcorr", r, kl) for r, kl in ((1e-5, 0.3), (1e-4, 0.19), (1e-3, 0.66))]
+    finals = list(pilots)
+    for s in neurons.SEEDS:
+        finals += [scored_run("nql", JOINT01, FAIR_K, s, 0.10), scored_run("nql", "topk-uniform+rcorr", FAIR_K, s, 0.174),
+                   scored_run("nql", "topk-uniform+rcorr-tuned", FAIR_K, s, 0.01),     # not read: its rate was not chosen
+                   scored_run("nq", "M-dual-lr0.01", FAIR_K, s, 0.114)]
+    r = neurons.fair_reading(finals)
+    assert r["competitor"] == "topk-uniform+rcorr" and r["rates"] == {"joint": 1e-4, "topk": 1e-4}
+    assert r["joint"]["standing"] == "leads" and r["joint"]["mean"] == pytest.approx(1 - 0.10 / 0.174)
+    assert r["mask_alone"]["standing"] == "leads" and r["mask_alone"]["mean"] == pytest.approx(1 - 0.114 / 0.174)
+    weaker = [f if not f["run"].startswith(f"nql-{JOINT01}") else scored_run("nql", JOINT01, FAIR_K, int(f["run"].split("-s")[-1]), 0.14) for f in finals]
+    assert neurons.fair_reading(weaker)["joint"]["standing"] == "beats"
+
+
+def test_the_remaining_cells_run_rate_0_01_on_gpt2_at_every_budget_and_qwen_at_two_and_ten_percent():
+    runs = {c["run"]["name"]: c for c in neurons.rate_configs(neurons.REMAINING_CELLS, momentum=False)}
+    assert len(runs) == 21 and set(neurons.REMAINING_CELLS) == {("ng", k) for k in (732, 1848, 3684, 11064, 18432)} | {("nq", 2328), ("nq", 11664)}
+    c = runs["ng-M-dual-lr0.01-K1848-s0"]
+    assert differing(c, neurons.config("M-dual", neurons.GPT2, 1848, 0)) == {"run.name", "run.arm", "optim.lr"}
+    assert RunConfig.model_validate(c).n_steps == 2500
+    assert len(neurons.rate_configs()) == 15   # the five Qwen cells of 21 Nov, as before

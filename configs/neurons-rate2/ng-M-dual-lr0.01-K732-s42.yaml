@@ -1,0 +1,74 @@
+run:
+  name: ng-M-dual-lr0.01-K732-s42
+  test: ng
+  arm: M-dual-lr0.01
+  seed: 42
+  out_dir: runs
+  device: cuda
+model:
+  name: gpt2
+site: null
+data:
+  token_file: data/tokens/openwebtext-gpt2-s42.npy
+  token_sha256: 928a3df5135eafebcc9016d3a7c0fa5f8478d2da713f2b0c1e414f03deb4a809
+  train:
+  - 0
+  - 300000
+  val:
+  - 300000
+  - 301000
+  test:
+  - 301000
+  - 303000
+  batch_contexts: 8
+  drop_first_position: true
+  order_seed: 42
+trainable:
+  kind: neuron_mask
+  calibration_batches: 4
+  off_value: mean
+  mask:
+    kind: threshold
+    bandwidth: 0.2
+    initial_active: 732.0
+    average_from_step: 2375
+objective:
+  terms:
+  - count: active
+    target: 732.0
+    sense: upper
+    penalty:
+      kind: hinge
+      rho: 0.0
+    controller:
+      kind: pi
+      step_size: 0.1
+      proportional_gain: 1.0
+      initial: 0.0
+optim:
+  lr: 0.01
+  betas:
+  - 0.9
+  - 0.999
+  eps: 1.0e-08
+  schedule: cosine
+  warmup_steps: 100
+  min_lr_factor: 0.1
+  max_grad_norm: null
+  train_contexts: 20000
+log:
+  every_steps: 1
+  checkpoint_every_steps: null
+  validate_at:
+  - 0.9
+  - 1.0
+eval:
+  split: test
+  contexts: 1000
+  batch_contexts: 8
+  spliced_loss: false
+  matched:
+    target_l0: 732.0
+    split: val
+    contexts: 100
+    tolerance: 0.001

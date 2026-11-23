@@ -715,30 +715,35 @@ RATE_CELLS = (("nq", 5832), ("nq", 35016), ("nq", 58368), ("nq15", 12544), ("nq1
 HIGH_SHARE_CELLS = (("nq", 35016), ("nq", 58368), ("nq15", 75264))
 
 
-def rate_configs() -> list[dict]:
+REMAINING_CELLS = (("ng", 732), ("ng", 1848), ("ng", 3684), ("ng", 11064), ("ng", 18432), ("nq", 2328), ("nq", 11664))
+
+
+def rate_configs(cells=RATE_CELLS, momentum: bool = True) -> list[dict]:
     """The learned mask at rate 0.01 in the five Qwen cells, three seeds (Qwen2.5-0.5B 30% seed 42 ran in the drift
     check); and Qwen2.5-0.5B 30% seed 42 at rate 0.1 with Adam's first moment at 0.99, with 11 snapshots."""
     out = []
-    for test, k in RATE_CELLS:
+    for test, k in cells:
         for seed in SEEDS:
             if (test, k, seed) == ("nq", DRIFT_K, SEEDS[0]):
                 continue
             c = _renamed(config(LEARNED, SETTINGS[test], k, seed), SLOW, k)
             c["optim"]["lr"] = SLOW_RATE
             out.append(c)
-    momentum = _renamed(config(LEARNED, QWEN, DRIFT_K, SEEDS[0]), f"{LEARNED}-b0.99", DRIFT_K)
-    momentum["optim"]["betas"] = [0.99, 0.999]
-    momentum["log"]["snapshot_at"] = list(SNAPSHOTS_2)
-    return out + [momentum]
+    if not momentum:
+        return out
+    run = _renamed(config(LEARNED, QWEN, DRIFT_K, SEEDS[0]), f"{LEARNED}-b0.99", DRIFT_K)
+    run["optim"]["betas"] = [0.99, 0.999]
+    run["log"]["snapshot_at"] = list(SNAPSHOTS_2)
+    return out + [run]
 
 
-def rate_reading(finals: list[dict]) -> dict:
+def rate_reading(finals: list[dict], cells=RATE_CELLS) -> dict:
     """Each cell: the rate (0.1, the runs gate 1 or 3 read, doubled where doubled; or 0.01) whose learned runs have
     the lower mean KL at K on the validation rows, read against the best untrained arm with gate 1's standing.
     ``cost_at_rate_0_01``: rate 0.01's mean test KL over rate 0.1's, less one. ``high_shares``: whether the chosen
     rate leads at Qwen2.5-0.5B 30% and 50% and Qwen2.5-1.5B 30%; None until every cell is in."""
-    cells, complete = {}, True
-    for test, k in RATE_CELLS:
+    wanted, cells, complete = cells, {}, True
+    for test, k in wanted:
         setting = SETTINGS[test]
         runs = {rate: _cell_finals(finals, setting, arm, k) for rate, arm in ((0.1, LEARNED), (SLOW_RATE, SLOW))}
         if not all(all(seed in r and "validation_matched" in r[seed] for seed in SEEDS) for r in runs.values()):
@@ -753,5 +758,77 @@ def rate_reading(finals: list[dict]) -> dict:
         cells[(test, k)] = {"rate": rate, "validation": validation, "best_untrained": best, "lead": result,
                             "standing": result["standing"] if result else None,
                             "cost_at_rate_0_01": mean_kl(finals, setting, SLOW, k) / mean_kl(finals, setting, LEARNED, k) - 1}
-    high = None if not complete else all(cells[c]["standing"] == "lead" for c in HIGH_SHARE_CELLS)
+    high = None if not complete else all(cells[c]["standing"] == "lead" for c in HIGH_SHARE_CELLS if c in cells)
     return {"cells": cells, "high_shares": high}
+
+
+# ----------------------------------------------------------------------------------- the fair correction test of 23 Nov
+
+FAIR_GRID = (1e-5, 1e-4, 1e-3)
+JOINT_SLOW = f"{JOINT}-t0.01"      # the joint arm with the thresholds at rate 0.01
+TUNED = f"{JOINT_COMPETITOR}-tuned"  # top-k with the correction at a rate other than gate 1's
+
+
+def _joint_slow(seed: int, rate: float, long: bool, arm: str) -> dict:
+    c = config(JOINT, QWEN, DRIFT_K, seed, lr=rate, long=long)
+    c["optim"]["lr"] = SLOW_RATE
+    test = LONG[QWEN.test] if long else QWEN.test
+    c["run"].update({"name": f"{test}-{arm}-K{DRIFT_K}-s{seed}", "arm": arm})
+    return c
+
+
+def fair_pilot_configs() -> list[dict]:
+    """Seed 42, 5,000 steps: the joint arm (thresholds at 0.01) at each correction rate of the grid, and top-k with
+    the correction at the grid's new rate (its pilots at the other two exist)."""
+    out = [_joint_slow(SEEDS[0], rate, False, f"{JOINT_SLOW}-{rate_tag(rate)}") for rate in FAIR_GRID]
+    arm = f"{JOINT_COMPETITOR}-{rate_tag(FAIR_GRID[0])}"
+    return out + [config(arm, QWEN, DRIFT_K, SEEDS[0], lr=FAIR_GRID[0])]
+
+
+def fair_rates(finals: list[dict]) -> dict | None:
+    rates = {"joint": chosen_rate(finals, QWEN.test, DRIFT_K, JOINT_SLOW, FAIR_GRID),
+             "topk": chosen_rate(finals, QWEN.test, DRIFT_K, JOINT_COMPETITOR, FAIR_GRID)}
+    return None if None in rates.values() else rates
+
+
+def fair_configs(finals: list[dict]) -> list[dict]:
+    """Three seeds at 10,000 steps: the joint arm at its chosen correction rate, and top-k with the correction again
+    only if its chosen rate is not gate 1's (1e-4); nothing until every pilot is in."""
+    rates = fair_rates(finals)
+    if rates is None:
+        return []
+    out = [_joint_slow(seed, rates["joint"], True, JOINT_SLOW) for seed in SEEDS]
+    if rates["topk"] != CORRECTION_RATES[0]:
+        for seed in SEEDS:
+            c = config(JOINT_COMPETITOR, QWEN, DRIFT_K, seed, lr=rates["topk"], long=True)
+            out.append(_renamed(c, TUNED, DRIFT_K))
+    return out
+
+
+def _beats(finals: list[dict], arm: str, competitor: str) -> dict | None:
+    mine, theirs = _cell(finals, QWEN, arm, DRIFT_K), _cell(finals, QWEN, competitor, DRIFT_K)
+    if not all(seed in mine and seed in theirs for seed in SEEDS):
+        return None
+    by_seed = [1 - mine[s]["kl"] / theirs[s]["kl"] for s in SEEDS]
+    mean = statistics.fmean(by_seed)
+    if not all(on_target(scored, DRIFT_K) for cell in (mine, theirs) for scored in cell.values()):
+        standing = "off target"
+    elif all(value >= LEAD for value in by_seed):
+        standing = "leads"
+    elif all(value > 0 for value in by_seed) and mean >= JOINT_BEATS:
+        standing = "beats"
+    else:
+        standing = "neither"
+    return {"by_seed": by_seed, "mean": mean, "standing": standing}
+
+
+def fair_reading(finals: list[dict]) -> dict | None:
+    """The joint arm (thresholds at 0.01) and the learned mask alone at rate 0.01, each against top-k with the
+    correction at its chosen rate: leads (30% lower KL in every seed), beats (lower in every seed, 15% on average),
+    neither. None until the pilots are in."""
+    rates = fair_rates(finals)
+    if rates is None:
+        return None
+    competitor = JOINT_COMPETITOR if rates["topk"] == CORRECTION_RATES[0] else TUNED
+    return {"rates": rates, "competitor": competitor, "joint": _beats(finals, JOINT_SLOW, competitor),
+            "mask_alone": _beats(finals, SLOW, competitor)}

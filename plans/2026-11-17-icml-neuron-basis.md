@@ -863,3 +863,16 @@ Rule, fixed before any run, as on 19 Nov: at a matched count on the test rows, (
 every seed and at least 15% lower on average; it leads if at least 30% lower in every seed; otherwise neither. The
 learned mask alone at rate 0.01 is reported beside both with no rule. One cell: whatever the outcome, it is a
 statement about this cell, and the verdict of 19 Nov at 5% (the correction stays a competitor) stands.
+
+Added on 23 Nov by the lead author, before any run of the fair test: the learned mask alone at rate 0.01 (the three
+existing seeds, KL 0.114) is also read against the tuned top-k with the correction, by the same criterion (lower in
+every seed and at least 15% lower on average: beats; at least 30% lower in every seed: leads), and reported beside
+the joint arm's verdict.
+
+## Addendum, 23 Nov: the rate choice in the remaining cells (approved by the lead author on 23 Nov, cap $4)
+
+The learned mask at rate 0.01, three seeds, in the cells where it has not run: GPT-2 small at 2%, 5%, 10%, 30%, 50%
+(K = 732, 1,848, 3,684, 11,064, 18,432) and Qwen2.5-0.5B at 2% and 10% (2,328, 11,664): 21 runs at each cell's base
+steps. Same procedure and rule as the addendum of 21 Nov: per cell the rate with the lower mean KL at K on the
+validation rows is the method's; it is read against the best untrained arm with gate 1's standing; rate 0.1 is the
+runs gate 1 read. Gate 1 is then read again with the chosen rate in every cell and reported beside its first reading.

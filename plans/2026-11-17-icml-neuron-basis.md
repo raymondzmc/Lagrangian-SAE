@@ -844,3 +844,22 @@ Rule, fixed before any run (`neurons.rate_reading`):
   run here.
 - Momentum: it removes the drift if the matched-count validation curve's peak after its early low is under 1.05
   times that low. Reported with its end KL; one seed, so it changes nothing in the method.
+
+## Addendum, 23 Nov: the fair correction test at Qwen2.5-0.5B 30% (asked for by the lead author on 23 Nov; no run before the cost is approved)
+
+The joint test of 19 Nov ran this cell with the thresholds at rate 0.1, which the drift diagnosis found to be the
+failing setting there. This repeats the cell with both arms given the same tuning.
+
+Arms, K = 35,016, seeds 42, 0, 1, 10,000 steps each (the cell's doubled length, as on 19 Nov):
+- (a) `M-dual+rcorr-joint` with the thresholds at rate 0.01: thresholds and the published correction trained together.
+- (b) `topk-uniform+rcorr`: the published correction on uniform top-k.
+
+Both arms take their correction rate from the same grid, {1e-5, 1e-4, 1e-3} (1e-5 is new; (b)'s pilots at 1e-4 and
+1e-3 exist), by the pilot rule used throughout: one 5,000-step pilot per rate on seed 42, the rate with the lowest
+validation KL at the end of training kept (`neurons.chosen_rate`). If (b) keeps 1e-4, its three 10,000-step runs
+of gate 1 stand; otherwise it is run again at the chosen rate.
+
+Rule, fixed before any run, as on 19 Nov: at a matched count on the test rows, (a) beats (b) if its KL is lower in
+every seed and at least 15% lower on average; it leads if at least 30% lower in every seed; otherwise neither. The
+learned mask alone at rate 0.01 is reported beside both with no rule. One cell: whatever the outcome, it is a
+statement about this cell, and the verdict of 19 Nov at 5% (the correction stays a competitor) stands.

@@ -84,3 +84,25 @@ def test_two_ledgers_updating_different_machines_keep_both_writes(tmp_path):
     b.update(2, state="destroyed")
     final = Ledger(path)
     assert final.get(1)["state"] == "working" and final.get(2)["state"] == "destroyed"
+
+
+# ------------------------------------------------------------------ a machine stuck in set-up (one-run plan, repair 2)
+
+
+def test_a_machine_still_in_set_up_thirty_minutes_after_launch_is_stuck():
+    assert collect.stuck("bootstrap", launched=0.0, now=31 * 60) is True
+    assert collect.stuck("bootstrap", launched=0.0, now=29 * 60) is False
+    assert collect.stuck("qwen-tokens", launched=0.0, now=40 * 60) is True
+    assert collect.stuck("runs", launched=0.0, now=10 * 3600) is False        # training, however long
+    assert collect.stuck(None, launched=0.0, now=31 * 60) is True              # no stage line at all: never started
+    assert collect.stuck("bootstrap", launched=None, now=31 * 60) is False     # not launched by the fleet: not ours to judge
+
+
+def test_a_stuck_machines_queue_is_planned_again_from_its_config_files(tmp_path):
+    (tmp_path / "configs" / "a").mkdir(parents=True)
+    (tmp_path / "configs" / "a" / "run-1.yaml").write_text("x")
+    (tmp_path / "configs" / "a" / "run-2.yaml").write_text("x")
+    plan = collect.replacement_plan(["run-1", "run-2"], tmp_path, minutes=300)
+    assert plan == {"minutes": 300, "queues": [["configs/a/run-1.yaml", "configs/a/run-2.yaml"]]}
+    assert collect.replacement_plan(["run-1", "gone"], tmp_path, minutes=300) is None     # a config not found: a person decides
+    assert collect.replacement_plan([], tmp_path, minutes=300) is None                    # a one-command machine has no queue

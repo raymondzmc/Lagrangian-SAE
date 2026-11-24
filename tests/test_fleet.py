@@ -173,3 +173,21 @@ def test_each_token_file_is_checked_against_its_own_pinned_hash(tmp_path):
     problems = fleet.unverified(tmp_path, ["first", "second", "swapped", "unknown"], commit="abc1234" + "0" * 33, pinned=pinned)
     assert set(problems) == {"swapped", "unknown"}
     assert "another token file" in problems["swapped"] and "not pinned" in problems["unknown"]
+
+
+# ------------------------------------------------------------------ the spend guard (one-run plan, repair 4)
+
+
+def test_spend_adds_each_machines_hours_at_its_price_for_the_labels_of_a_step():
+    from lsae.ops import fleet
+    machines = [{"label": "p1s2-a", "dph": 0.5, "created": 0.0, "destroyed": 7200.0},      # two hours: $1
+                {"label": "p1s2-b", "dph": 0.4, "created": 3600.0, "destroyed": None},     # still up at now = 3 h: two hours, $0.8
+                {"label": "stA-x", "dph": 9.0, "created": 0.0, "destroyed": 3600.0}]       # another step
+    assert fleet.spend(machines, "p1s2-", now=3 * 3600.0) == pytest.approx(1.8)
+    assert fleet.spend(machines, "none-", now=0.0) == 0.0
+
+
+def test_a_launch_that_would_pass_the_cap_is_refused():
+    from lsae.ops import fleet
+    assert fleet.within_cap(spent=3.0, planned_hours=2.0, price=0.5, cap=5.0, overhead=1.25) is True    # 3 + 1.25 = 4.25
+    assert fleet.within_cap(spent=4.0, planned_hours=2.0, price=0.5, cap=5.0, overhead=1.25) is False   # 4 + 1.25 = 5.25

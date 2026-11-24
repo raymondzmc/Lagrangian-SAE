@@ -105,3 +105,48 @@ def test_fetch_with_checkpoints_does_not_ask_again_for_a_checkpoint_already_here
     assert (laptop / "runs" / "t1-A-k16-s42" / "checkpoint.pt").read_text() == "already here"
     asked = (tmp_path / "asked").read_text()
     assert "--exclude=runs/t1-A-k16-s42/checkpoint.pt" in asked and "t1-A-k64-s42/checkpoint.pt" not in asked
+
+
+# ------------------------------------------------------------------ token files for a machine that runs one command
+
+
+def _tokens_for(tmp_path, files, existing=()):
+    """Run tokens_for.sh in a scratch repository whose python is a stub that records its arguments and writes the file."""
+    import os
+    import subprocess
+    from pathlib import Path
+    root = Path(__file__).parents[1]
+    (tmp_path / "data" / "tokens").mkdir(parents=True)
+    (tmp_path / "logs").mkdir()
+    for name in existing:
+        (tmp_path / "data" / "tokens" / name).write_text("x")
+    stub = tmp_path / "python"
+    stub.write_text('#!/usr/bin/env bash\necho "$@" >> calls.txt\nwhile [ $# -gt 0 ]; do if [ "$1" = "--out" ]; then touch "$2"; fi; shift; done\n')
+    stub.chmod(0o755)
+    result = subprocess.run(["bash", str(root / "scripts" / "remote" / "tokens_for.sh"), *files], cwd=tmp_path, capture_output=True,
+                            text=True, env={**os.environ, "LSAE_PYTHON": str(stub)})
+    calls = (tmp_path / "calls.txt").read_text().splitlines() if (tmp_path / "calls.txt").exists() else []
+    return result, calls
+
+
+def test_a_qwen_config_gets_the_gpt2_file_built_first_and_then_its_own(tmp_path):
+    (tmp_path / "a.yaml").write_text("data:\n  token_file: data/tokens/openwebtext-qwen2.5-c256-s42.npy\n")
+    result, calls = _tokens_for(tmp_path, ["a.yaml"])
+    assert result.returncode == 0, result.stderr
+    assert len(calls) == 2 and "--contexts 303000" in calls[0] and "openwebtext-gpt2-s42.npy" in calls[0]
+    assert "--tokenizer qwen2.5" in calls[1] and "--context-length 256" in calls[1] and "--contexts 43000" in calls[1]
+
+
+def test_files_already_on_the_machine_are_not_built_again_and_a_command_naming_no_file_builds_nothing(tmp_path):
+    (tmp_path / "a.yaml").write_text("token_file: data/tokens/openwebtext-qwen2.5-c256-s42.npy\ntoken_file: data/tokens/openwebtext-gpt2-s42.npy\n")
+    result, calls = _tokens_for(tmp_path, ["a.yaml", "missing.yaml"], existing=["openwebtext-qwen2.5-c256-s42.npy", "openwebtext-gpt2-s42.npy"])
+    assert result.returncode == 0 and calls == []
+    (tmp_path / "b.sh").write_text("echo nothing here\n")
+    result, calls = _tokens_for(tmp_path / "second", [str(tmp_path / "b.sh")]) if (tmp_path / "second").mkdir() is None else (None, None)
+    assert result.returncode == 0 and calls == []
+
+
+def test_the_script_job_builds_the_tokens_its_command_and_its_sent_runs_need():
+    from pathlib import Path
+    text = (Path(__file__).parents[1] / "scripts" / "remote" / "script.sh").read_text()
+    assert "tokens_for.sh" in text and "runs/*/config.yaml" in text and text.index("tokens_for.sh") < text.index("start script")

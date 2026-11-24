@@ -26,6 +26,12 @@ echo "$(stamp) stage cuda-smoke"
 if ! HF_HUB_OFFLINE=0 LSAE_SMOKE_DEVICE=cuda $python -m pytest -m gpt2 -q > logs/cuda-smoke.log 2>&1 || grep -q skipped logs/cuda-smoke.log; then
   echo "$(stamp) FAILED cuda-smoke: $(tail -1 logs/cuda-smoke.log)"; exit 1
 fi
+echo "$(stamp) stage tokens"
+# the token files the command, the configs it names and the runs sent with it read (a file already here is kept)
+# shellcheck disable=SC2046
+if ! bash scripts/remote/tokens_for.sh "$1" $(grep -o 'configs/[^ ]*\.yaml' "$1") runs/*/config.yaml > logs/tokens-for.log 2>&1; then
+  echo "$(stamp) FAILED tokens: $(tail -1 logs/tokens-for.log)"; exit 1
+fi
 echo "$(stamp) stage runs (1)"
 echo "$(stamp) start script"
 if HF_HUB_OFFLINE=0 bash "$1" > logs/script.log 2>&1; then

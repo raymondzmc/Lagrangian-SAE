@@ -16,6 +16,8 @@ The laptop has to stay on and awake until this stops: a machine's deadline prote
 """
 
 import argparse
+import json
+import subprocess
 import os
 import sys
 import time
@@ -36,6 +38,26 @@ def stamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def replace(m: dict, minutes_left: float, replaced: set, dry: bool) -> None:
+    """Put a lost queue on one new machine, once: rent, wait, contact, launch, from the commit the lost one ran. A
+    one-command machine, a queue already replaced once, or a HEAD that has moved on is left to a person."""
+    queue = frozenset(m["configs"])
+    head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=cli.ROOT).stdout.strip()
+    plan = collect.replacement_plan(m["configs"], cli.ROOT, minutes=max(120, round(minutes_left)))
+    if plan is None or queue in replaced or head != m.get("commit"):
+        why = "it ran one command" if plan is None else "its queue was already replaced once" if queue in replaced else "HEAD has moved on"
+        print(f"{stamp()} ALERT {m['id']}: not replaced ({why}); its runs need a person: {' '.join(m['configs'])}", flush=True)
+        return
+    replaced.add(queue)
+    path = cli.ROOT / "fleet" / f"replace-{m['id']}.json"
+    path.write_text(json.dumps(plan, indent=1) + "\n")
+    label = m["label"]
+    for command in (["rent", "--count", "1", "--minutes", str(plan["minutes"]), "--label", label], ["wait"], ["contact"],
+                    ["launch", str(path.relative_to(cli.ROOT)), "--label", label]):
+        collect.act(FLEET + command, dry, 1200)
+    print(f"{stamp()} {m['id']}: its queue of {len(m['configs'])} was put on a new machine labelled {label}", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("label")
@@ -53,6 +75,7 @@ def main() -> None:
             pass  # already a session leader
     alerted: set[int] = set()
     saved: set[int] = set()
+    replaced: set[frozenset] = set()  # queues already given a second machine: a second set-up failure stops there
     while True:
         machines = [m for m in cli.ledger().live() if m["label"] == args.label]
         if not machines:
@@ -68,6 +91,11 @@ def main() -> None:
             state = fleet.job_state(report.stdout)
             if collect.decide(state["finished"], state["failed"], state["stage"], []) == "wait":
                 left = cli.minutes_left(m)
+                if collect.stuck(state["stage"], m.get("launched"), time.time()):
+                    print(f"{stamp()} ALERT {m['id']}: still at {state['stage']} {(time.time() - m['launched']) / 60:.0f} min after launch; dropped", flush=True)
+                    collect.act(FLEET + ["drop", str(m["id"]), "--bad", f"stuck at {state['stage']} in set-up"], dry, 300)
+                    replace(m, left, replaced, dry)
+                    continue
                 print(f"{stamp()} {m['id']}: {state['stage']} {len(state['done'])}/{len(m['configs'])} done, {left:.0f} min to its deadline", flush=True)
                 if left < SAVE_MINUTES and m["id"] not in saved:  # bring back what is finished before the deadline takes it
                     print(f"{stamp()} ALERT {m['id']}: {left:.0f} min to its deadline with its queue unfinished; fetching what is done", flush=True)
@@ -77,6 +105,7 @@ def main() -> None:
             if not state["finished"]:  # set-up failed: no run started, nothing to fetch
                 print(f"{stamp()} ALERT {m['id']}: set-up failed at {state['failed']}; destroyed, its runs need another machine", flush=True)
                 collect.act(FLEET + ["drop", str(m["id"]), "--bad", f"set-up failed at {state['failed']}"], dry, 300)
+                replace(m, cli.minutes_left(m), replaced, dry)
                 continue
             print(f"{stamp()} {m['id']}: finished, {len(state['done'])}/{len(m['configs'])} done, failed {state['failed']}", flush=True)
             if args.read and state["finished"]:

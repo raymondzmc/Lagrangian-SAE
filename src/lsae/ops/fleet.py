@@ -190,3 +190,20 @@ class Ledger:
 
     def bad_hosts(self) -> set[int]:
         return {int(key) for key in self.data.get("bad_hosts", {})}
+
+
+def spend(machines: list[dict], label_prefix: str, now: float) -> float:
+    """Dollars spent on the machines whose label starts with ``label_prefix``: each one's hours, to its destruction
+    or to ``now``, at its hourly price. Bandwidth is not in it (about a cent a session)."""
+    total = 0.0
+    for m in machines:
+        if m["label"].startswith(label_prefix):
+            end = m["destroyed"] if m.get("destroyed") is not None else now
+            total += m["dph"] * max(0.0, end - m["created"]) / 3600
+    return total
+
+
+def within_cap(spent: float, planned_hours: float, price: float, cap: float, overhead: float = 1.25) -> bool:
+    """Whether a launch of ``planned_hours`` at ``price`` an hour, with ``overhead`` for set-up and failed machines,
+    keeps a step under its cap."""
+    return spent + planned_hours * price * overhead <= cap

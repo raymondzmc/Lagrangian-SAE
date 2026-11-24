@@ -266,6 +266,15 @@ def cmd_launch_script(args) -> None:
     print(f"{m['id']}: {commit[:7]} shipped, running {args.command[:80]}; expects {len(args.expect)} files")
 
 
+def cmd_guard(args) -> None:
+    spent = fleet.spend(ledger().data["machines"], args.prefix, time.time())
+    ok = fleet.within_cap(spent, args.hours, args.price, args.cap)
+    print(f"{args.prefix}: spent ${spent:.2f} of ${args.cap:.2f}; {args.hours:.1f} GPU-hours more comes to about "
+          f"${spent + args.hours * args.price * 1.25:.2f}: {'within the cap' if ok else 'REFUSED, it would pass the cap'}")
+    if not ok:
+        raise SystemExit(1)
+
+
 def cmd_launch(args) -> None:
     book = ledger()
     plan = json.loads(Path(args.plan).read_text())
@@ -491,6 +500,12 @@ def main() -> None:
     p.add_argument("--expect", nargs="+", required=True, help="paths that must be on the laptop before it is destroyed")
     p.set_defaults(run=cmd_launch_script)
     sub.add_parser("status").set_defaults(run=cmd_status)
+    p = sub.add_parser("guard", help="a step's spend against its cap; exits 1 if the planned hours would pass it")
+    p.add_argument("--prefix", required=True, help="the step's label prefix, e.g. p1s2-")
+    p.add_argument("--cap", type=float, required=True)
+    p.add_argument("--hours", type=float, default=0.0, help="GPU-hours about to be launched")
+    p.add_argument("--price", type=float, default=0.47)
+    p.set_defaults(run=cmd_guard)
     p = sub.add_parser("fetch")
     p.add_argument("ids", nargs="*", type=int)
     p.add_argument("--checkpoints", action="store_true")

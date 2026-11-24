@@ -52,3 +52,28 @@ def decide(finished: bool, failed: list[str], stage: str | None, lacking: list[s
     if not finished:
         return "destroy" if any(name in SET_UP for name in failed) else "wait"
     return "keep" if lacking or not fetched else "destroy"
+
+
+STUCK_SECONDS = 30 * 60  # set-up takes about 15 minutes; a machine still in it after 30 has hung (seen 21 Nov: six hours)
+
+
+def stuck(stage: str | None, launched: float | None, now: float, limit: float = STUCK_SECONDS) -> bool:
+    """Whether a machine has hung in set-up: launched more than ``limit`` seconds ago and still at a set-up stage
+    (or at none). A machine in its runs is never stuck, however long they take."""
+    if launched is None:
+        return False
+    in_set_up = stage is None or stage in SET_UP or stage == "smoke-tokens"
+    return in_set_up and now - launched > limit
+
+
+def replacement_plan(names: list[str], root: str | Path, minutes: int) -> dict | None:
+    """A one-machine plan for a lost queue, from the config files of its runs under ``root``/configs; None if the
+    machine had no queue or a config cannot be found (then a person decides)."""
+    root = Path(root)
+    paths = []
+    for name in names:
+        found = sorted((root / "configs").glob(f"*/{name}.yaml"))
+        if len(found) != 1:
+            return None
+        paths.append(str(found[0].relative_to(root)))
+    return {"minutes": minutes, "queues": [paths]} if paths else None

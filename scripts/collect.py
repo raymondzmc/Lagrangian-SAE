@@ -58,6 +58,62 @@ def replace(m: dict, minutes_left: float, replaced: set, dry: bool) -> None:
     print(f"{stamp()} {m['id']}: its queue of {len(m['configs'])} was put on a new machine labelled {label}", flush=True)
 
 
+def one_look(args, dry: bool, alerted: set, saved: set, replaced: set) -> bool:
+    """One pass over the label's machines; True when the collector should stop."""
+    machines = [m for m in cli.ledger().live() if m["label"] == args.label]
+    if not machines:
+        print(f"{stamp()} stopping: no machine labelled {args.label} is live", flush=True)
+        return True
+    for m in sorted(machines, key=lambda m: m["id"]):
+        if m["id"] in alerted or m["state"] not in ("working", "finished"):
+            continue
+        report = cli.ssh(m, cli.REPORT)
+        if report.returncode != 0:
+            print(f"{stamp()} {m['id']}: not reached; trying again at the next look", flush=True)
+            continue
+        state = fleet.job_state(report.stdout)
+        if collect.decide(state["finished"], state["failed"], state["stage"], []) == "wait":
+            left = cli.minutes_left(m)
+            if collect.stuck(state["stage"], m.get("launched"), time.time()):
+                print(f"{stamp()} ALERT {m['id']}: still at {state['stage']} {(time.time() - m['launched']) / 60:.0f} min after launch; dropped", flush=True)
+                collect.act(FLEET + ["drop", str(m["id"]), "--bad", f"stuck at {state['stage']} in set-up"], dry, 300)
+                replace(m, left, replaced, dry)
+                continue
+            print(f"{stamp()} {m['id']}: {state['stage']} {len(state['done'])}/{len(m['configs'])} done, {left:.0f} min to its deadline", flush=True)
+            if left < SAVE_MINUTES and m["id"] not in saved:  # bring back what is finished before the deadline takes it
+                print(f"{stamp()} ALERT {m['id']}: {left:.0f} min to its deadline with its queue unfinished; fetching what is done", flush=True)
+                collect.act(FLEET + ["fetch", str(m["id"]), "--checkpoints"], dry, 1800)
+                saved.add(m["id"])
+            continue
+        if not state["finished"]:  # set-up failed: no run started, nothing to fetch
+            print(f"{stamp()} ALERT {m['id']}: set-up failed at {state['failed']}; destroyed, its runs need another machine", flush=True)
+            collect.act(FLEET + ["drop", str(m["id"]), "--bad", f"set-up failed at {state['failed']}"], dry, 300)
+            replace(m, cli.minutes_left(m), replaced, dry)
+            continue
+        print(f"{stamp()} {m['id']}: finished, {len(state['done'])}/{len(m['configs'])} done, failed {state['failed']}", flush=True)
+        if args.read and state["finished"]:
+            command = f"cd {cli.WORKDIR} && source scripts/remote/threads.sh && {args.read} > logs/read.log 2>&1; echo read exit $?; tail -2 logs/read.log"
+            collect.act(FLEET + ["run", str(m["id"]), command, "--timeout", str(args.read_timeout)], dry, args.read_timeout + 60)
+        fetched = collect.act(FLEET + ["fetch", str(m["id"]), "--checkpoints"], dry, 1800) == 0
+        lacking = collect.missing(cli.ROOT / "runs", m["configs"], state["failed"], args.read_output, args.allow_failed,
+                                  m.get("expect", []), cli.ROOT)
+        if not fetched:
+            lacking.append("the fetch failed or was refused (a run here may differ from the machine's)")
+        if collect.decide(True, state["failed"], state["stage"], lacking, fetched) == "keep" and not dry:
+            alerted.add(m["id"])
+            print(f"{stamp()} ALERT {m['id']} is kept until its deadline: {'; '.join(lacking)}", flush=True)
+            continue
+        force = ["--force"] if state["failed"] else []  # the fleet's own check asks for every run; ours has passed
+        collect.act(FLEET + ["destroy", str(m["id"])] + force, dry, 300)
+    if dry:
+        return True
+    if all(m["id"] in alerted for m in machines):
+        print(f"{stamp()} stopping: every machine left needs a person", flush=True)
+        return True
+    return False
+
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("label")
@@ -77,55 +133,9 @@ def main() -> None:
     saved: set[int] = set()
     replaced: set[frozenset] = set()  # queues already given a second machine: a second set-up failure stops there
     while True:
-        machines = [m for m in cli.ledger().live() if m["label"] == args.label]
-        if not machines:
-            print(f"{stamp()} stopping: no machine labelled {args.label} is live", flush=True)
-            return
-        for m in sorted(machines, key=lambda m: m["id"]):
-            if m["id"] in alerted or m["state"] not in ("working", "finished"):
-                continue
-            report = cli.ssh(m, cli.REPORT)
-            if report.returncode != 0:
-                print(f"{stamp()} {m['id']}: not reached; trying again at the next look", flush=True)
-                continue
-            state = fleet.job_state(report.stdout)
-            if collect.decide(state["finished"], state["failed"], state["stage"], []) == "wait":
-                left = cli.minutes_left(m)
-                if collect.stuck(state["stage"], m.get("launched"), time.time()):
-                    print(f"{stamp()} ALERT {m['id']}: still at {state['stage']} {(time.time() - m['launched']) / 60:.0f} min after launch; dropped", flush=True)
-                    collect.act(FLEET + ["drop", str(m["id"]), "--bad", f"stuck at {state['stage']} in set-up"], dry, 300)
-                    replace(m, left, replaced, dry)
-                    continue
-                print(f"{stamp()} {m['id']}: {state['stage']} {len(state['done'])}/{len(m['configs'])} done, {left:.0f} min to its deadline", flush=True)
-                if left < SAVE_MINUTES and m["id"] not in saved:  # bring back what is finished before the deadline takes it
-                    print(f"{stamp()} ALERT {m['id']}: {left:.0f} min to its deadline with its queue unfinished; fetching what is done", flush=True)
-                    collect.act(FLEET + ["fetch", str(m["id"]), "--checkpoints"], dry, 1800)
-                    saved.add(m["id"])
-                continue
-            if not state["finished"]:  # set-up failed: no run started, nothing to fetch
-                print(f"{stamp()} ALERT {m['id']}: set-up failed at {state['failed']}; destroyed, its runs need another machine", flush=True)
-                collect.act(FLEET + ["drop", str(m["id"]), "--bad", f"set-up failed at {state['failed']}"], dry, 300)
-                replace(m, cli.minutes_left(m), replaced, dry)
-                continue
-            print(f"{stamp()} {m['id']}: finished, {len(state['done'])}/{len(m['configs'])} done, failed {state['failed']}", flush=True)
-            if args.read and state["finished"]:
-                command = f"cd {cli.WORKDIR} && source scripts/remote/threads.sh && {args.read} > logs/read.log 2>&1; echo read exit $?; tail -2 logs/read.log"
-                collect.act(FLEET + ["run", str(m["id"]), command, "--timeout", str(args.read_timeout)], dry, args.read_timeout + 60)
-            fetched = collect.act(FLEET + ["fetch", str(m["id"]), "--checkpoints"], dry, 1800) == 0
-            lacking = collect.missing(cli.ROOT / "runs", m["configs"], state["failed"], args.read_output, args.allow_failed,
-                                      m.get("expect", []), cli.ROOT)
-            if not fetched:
-                lacking.append("the fetch failed or was refused (a run here may differ from the machine's)")
-            if collect.decide(True, state["failed"], state["stage"], lacking, fetched) == "keep" and not dry:
-                alerted.add(m["id"])
-                print(f"{stamp()} ALERT {m['id']} is kept until its deadline: {'; '.join(lacking)}", flush=True)
-                continue
-            force = ["--force"] if state["failed"] else []  # the fleet's own check asks for every run; ours has passed
-            collect.act(FLEET + ["destroy", str(m["id"])] + force, dry, 300)
-        if dry:
-            return
-        if all(m["id"] in alerted for m in machines):
-            print(f"{stamp()} stopping: every machine left needs a person", flush=True)
+        # an error on the laptop's side (a full disk ended every collector on 24 Nov) is reported and the look repeated
+        if collect.keep_trying(lambda: one_look(args, dry, alerted, saved, replaced), pause=args.pause,
+                               report=lambda line: print(f"{stamp()} {line}", flush=True)):
             return
         time.sleep(args.pause)
 

@@ -126,6 +126,13 @@ def cmd_plan(args) -> None:
 
 
 def cmd_rent(args) -> None:
+    import shutil
+
+    from lsae.ops import collect
+    free = shutil.disk_usage(ROOT).free
+    if not collect.enough_space(free):
+        print(f"not renting: {free / 2**30:.1f} GB free here, {collect.NEEDED_GB} needed to bring a wave's results back")
+        raise SystemExit(1)
     book = ledger()
     rented, attempts = 0, 0
     while rented < args.count and attempts < args.count + 4:

@@ -106,3 +106,25 @@ def test_a_stuck_machines_queue_is_planned_again_from_its_config_files(tmp_path)
     assert plan == {"minutes": 300, "queues": [["configs/a/run-1.yaml", "configs/a/run-2.yaml"]]}
     assert collect.replacement_plan(["run-1", "gone"], tmp_path, minutes=300) is None     # a config not found: a person decides
     assert collect.replacement_plan([], tmp_path, minutes=300) is None                    # a one-command machine has no queue
+
+
+# ------------------------------------------------------------------ the laptop's disk (lost wave of 24 Nov)
+
+
+def test_a_launch_is_refused_when_the_laptop_has_too_little_free_space():
+    assert collect.enough_space(free_bytes=25 * 2**30) is True
+    assert collect.enough_space(free_bytes=5 * 2**30) is False
+    assert collect.enough_space(free_bytes=5 * 2**30, needed_gb=2) is True
+
+
+def test_a_look_that_fails_on_the_laptop_is_reported_and_tried_again_instead_of_ending_the_collector():
+    calls = []
+
+    def look():
+        calls.append(1)
+        if len(calls) < 3:
+            raise OSError(28, "No space left on device")
+        return "done"
+    lines = []
+    assert collect.keep_trying(look, pause=0, report=lines.append) == "done"
+    assert len(calls) == 3 and len(lines) == 2 and all("No space left" in line for line in lines)

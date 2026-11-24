@@ -77,3 +77,25 @@ def replacement_plan(names: list[str], root: str | Path, minutes: int) -> dict |
             return None
         paths.append(str(found[0].relative_to(root)))
     return {"minutes": minutes, "queues": [paths]} if paths else None
+
+
+NEEDED_GB = 20  # a wave's checkpoints and logs come to a few GB; on 24 Nov a full disk ended every collector
+
+
+def enough_space(free_bytes: int, needed_gb: float = NEEDED_GB) -> bool:
+    """Whether the laptop has room to bring a wave's results back."""
+    return free_bytes >= needed_gb * 2**30
+
+
+def keep_trying(look, pause: float, report=print):
+    """Run one look of the collector; an error on the laptop's side (a full disk, a file that cannot be written) is
+    reported and the look is tried again after ``pause`` seconds, so that the machines are still watched when the
+    cause is cleared. Returns what the look returns."""
+    import time
+
+    while True:
+        try:
+            return look()
+        except OSError as error:
+            report(f"ALERT the collector could not finish a look on the laptop ({error}); trying again")
+            time.sleep(pause)

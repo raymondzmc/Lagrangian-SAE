@@ -103,7 +103,10 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
 
     for step, batch in enumerate(_grouped(source, optim.accumulate)):
         constant = optim.schedule == "constant"
-        factor = 1.0 if constant else lr_factor(step, n_steps, optim.warmup_steps, optim.min_lr_factor)
+        if optim.schedule == "two_phase":
+            factor = (min(1.0, (step + 1) / optim.warmup_steps) if optim.warmup_steps else 1.0) if step < n_steps // 3 else optim.lr_after / optim.lr
+        else:
+            factor = 1.0 if constant else lr_factor(step, n_steps, optim.warmup_steps, optim.min_lr_factor)
         lr = optim.lr * factor
         for group in optimizer.param_groups:
             group["lr"] = group.get("base_lr", optim.lr) * factor

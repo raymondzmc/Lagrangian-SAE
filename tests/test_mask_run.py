@@ -320,3 +320,16 @@ def test_accumulating_two_half_batches_is_one_full_batch(tmp_path):
     assert torch.allclose(whole["threshold"], halves["threshold"], atol=1e-5)
     assert [r["kl"] for r in rows_halves] == pytest.approx([r["kl"] for r in rows_whole], rel=1e-4)
     assert [r["active/coef"] for r in rows_halves] == pytest.approx([r["active/coef"] for r in rows_whole], rel=1e-4, abs=1e-7)
+
+
+def test_a_two_phase_rate_holds_the_first_rate_for_a_third_of_the_run_and_the_second_after(tmp_path):
+    d = mask_cfg(tmp_path, name="two", train_contexts=240).to_dict()       # 30 steps, 10 of them warm-up
+    d["optim"].update({"schedule": "two_phase", "lr": 0.1, "lr_after": 0.01})
+    cfg = RunConfig.model_validate(d)
+    execute(cfg, model=unsettled(tiny_model()))
+    rows = [json.loads(line) for line in (tmp_path / "runs" / "two" / "metrics.jsonl").read_text().splitlines()]
+    assert rows[0]["lr"] == pytest.approx(0.01) and rows[9]["lr"] == pytest.approx(0.1)      # warm-up to the first rate
+    assert all(r["lr"] == pytest.approx(0.1) for r in rows[9:10])
+    assert all(r["lr"] == pytest.approx(0.01) for r in rows[10:])                            # from a third of the run on
+    with pytest.raises(ValueError):
+        RunConfig.model_validate({**d, "optim": {**d["optim"], "lr_after": None}})

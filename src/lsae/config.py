@@ -536,7 +536,10 @@ class OptimSection(Strict):
     lr: float
     betas: tuple[float, float]
     eps: float
-    schedule: Literal["cosine", "constant"]  # constant: optim.lr at every step, no warm-up (added 2026-11-14)
+    # constant: optim.lr at every step, no warm-up (added 2026-11-14). two_phase (one-run plan of 24 Nov): warm-up
+    # to optim.lr, held for the first third of the steps, then optim.lr_after to the end.
+    schedule: Literal["cosine", "constant", "two_phase"]
+    lr_after: float | None = None
     warmup_steps: int
     min_lr_factor: float
     max_grad_norm: float | None
@@ -618,6 +621,8 @@ class RunConfig(Strict):
             raise ValueError("log.validate_at scores a neuron mask; other trainables do not use it")
         if any(not 0 < f <= 1 for f in self.log.validate_at):
             raise ValueError("log.validate_at holds fractions of the run, in (0, 1]")
+        if (self.optim.schedule == "two_phase") != (self.optim.lr_after is not None):
+            raise ValueError("optim.lr_after is the two_phase schedule's second rate: give both or neither")
         if any(not 0 <= f <= 1 for f in self.log.snapshot_at):
             raise ValueError("log.snapshot_at holds fractions of the run, in [0, 1]")
         matched = self.eval.matched

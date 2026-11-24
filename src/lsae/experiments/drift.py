@@ -452,6 +452,7 @@ def one_step(model, mask, objective, train_rows, solve_rows, score_rows, batch_c
         watch(grad(tokens))
     position = warm
     base = at(theta)
+    flip_floor = flips(stream[warm], theta)[0]   # the same thresholds twice: any flip here is the forward pass's own
     real = {rate: {"rate": rate, "changes": []} for rate in rates}
     for index in range(batches):
         for tokens in stream[position:position + gap]:
@@ -483,7 +484,7 @@ def one_step(model, mask, objective, train_rows, solve_rows, score_rows, batch_c
             out_raw[move]["median_move"].append(float(delta.abs().median()))
     for row in list(out_averaged.values()) + list(out_raw.values()):
         row.update(summary(row["changes"]))
-    return {"base_kl": base, "tolerance": tolerance, "hinge_on_share": float(np.mean(hinge)),
+    return {"base_kl": base, "tolerance": tolerance, "hinge_on_share": float(np.mean(hinge)), "flip_floor": flip_floor,
             "counts": {"warm": warm, "batches": batches, "averaged": averaged, "gap": gap, "groups": groups},
             "real": list(real.values()), "averaged": list(out_averaged.values()), "raw": list(out_raw.values())}
 

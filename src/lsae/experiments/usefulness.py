@@ -158,12 +158,13 @@ def role_transfer(model, mask, rows, batch_contexts: int, first: int, n_neurons:
                 continue
             d_original = (forward(model, batch, mlp_post=off_in_original(layer, neuron, where)).logits - original)[:, first:]
             d_masked = (forward(model, batch, mlp_post=off_in_masked(layer, neuron, where), mlp_out=correct).logits - logits)[:, first:]
-            a, b = d_original.flatten().double(), d_masked.flatten().double()
-            if float(a.norm()) == 0 or float(b.norm()) == 0:
+            na, nb = float(d_original.norm()), float(d_masked.norm())   # no flattened double copies: the logits are large
+            if na == 0 or nb == 0:
                 continue
-            cosine[(layer, neuron)].append(float(torch.dot(a, b) / (a.norm() * b.norm())))
-            size[(layer, neuron)][0].append(float(a.norm()))
-            size[(layer, neuron)][1].append(float(b.norm()))
+            cosine[(layer, neuron)].append(float((d_original * d_masked).sum()) / (na * nb))
+            size[(layer, neuron)][0].append(na)
+            size[(layer, neuron)][1].append(nb)
+            del d_original, d_masked
     scored = [p for p in picks if cosine[p]]
     per_neuron = np.array([np.mean(cosine[p]) for p in scored])
     sizes = np.array([[np.mean(size[p][0]), np.mean(size[p][1])] for p in scored])

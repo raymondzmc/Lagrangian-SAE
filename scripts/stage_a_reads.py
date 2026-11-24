@@ -65,7 +65,8 @@ def main() -> None:
             elif args.kind == "apart":
                 out = U.correction_apart(model, mask, rows[:16 if args.quick else 200], b, first)
             else:
-                out = U.role_transfer(model, mask, rows[:16], b, first, n_neurons=4 if args.quick else 1000)
+                # 1,024-token contexts with a 50k vocabulary: four contexts a batch fit a 24 GB card, eight do not (seen 24 Nov)
+                out = U.role_transfer(model, mask, rows[:16], b if rows.shape[1] < 1024 else 2, first, n_neurons=4 if args.quick else 1000)
             out.update({"run": run.name, "gate_scale": mask.gate_scale, "target": target, "quick": args.quick})
             (run / (("quick-" if args.quick else "") + FILES[args.kind])).write_text(json.dumps(out, indent=1) + "\n")
             print(f"{args.kind} {run.name}: written", flush=True)

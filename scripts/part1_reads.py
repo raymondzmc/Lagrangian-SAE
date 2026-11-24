@@ -69,15 +69,27 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--runs", type=Path, default=Path("runs"))
     parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--starts", help="one-step starts to run, as a ;-separated list of their labels (default: all)")
+    parser.add_argument("--batches", type=int, help="measured batches of the real step (default 20)")
+    parser.add_argument("--groups", type=int, help="groups of the averaged and raw steps (default 4)")
+    parser.add_argument("--only-one-step", action="store_true", help="stop after the one-step test")
+    parser.add_argument("--base", type=Path, help="an earlier output whose one-step results are kept and added to")
     args = parser.parse_args()
     q = args.quick
     sizes = {"solve": 16, "score": 16} if q else {"solve": 48, "score": 96}
     step = dict(warm=2, batches=2, averaged=2, rates=(0.1,), raw_moves=(0.01,), gap=1, groups=2) if q else {}
     shape = dict(warm=100, batches=20, averaged=200, gap=20, groups=4) | {k: v for k, v in step.items() if k in ("warm", "batches", "averaged", "gap", "groups")}
     out, models = {"quick": q, "sizes": sizes}, {}
+    if args.batches:
+        step["batches"] = shape["batches"] = args.batches
+    if args.groups:
+        step["groups"] = shape["groups"] = args.groups
 
-    out["one_step"] = {}
+    out["one_step"] = json.loads(args.base.read_text())["one_step"] if args.base else {}
+    wanted = args.starts.split(";") if args.starts else [label for label, *_ in STARTS]
     for label, name, at, multiplier in STARTS:
+        if label not in wanted:
+            continue
         cfg, store, model, mask, objective, first = loaded(args.runs, name, at, models)
         if multiplier is not None:
             for term in objective.terms:
@@ -93,6 +105,10 @@ def main() -> None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.with_suffix(".partial.json").write_text(json.dumps(out, indent=1))
 
+    if args.only_one_step:
+        args.out.write_text(json.dumps(out, indent=1) + "\n")
+        print(f"written {args.out}", flush=True)
+        return
     cfg, store, model, mask, objective, first = loaded(args.runs, FAST, 5000, models)
     b, target, val = cfg.eval.batch_contexts, mask_budget(cfg), store.rows(cfg.data.val)
     solve, score = val[:sizes["solve"]], val[sizes["solve"]:sizes["solve"] + (16 if q else 200)]

@@ -396,6 +396,9 @@ class ThresholdMask(Strict):
     # added for the plan of 2026-11-17; absent, and so a threshold per neuron and no average, in every run before
     per: Literal["neuron", "layer"] = "neuron"  # one threshold per neuron, or one per layer in units of the layer's mean magnitude
     average_from_step: int | None = None  # keep the mean of each threshold after every step from this one
+    # a candidate fix of the plan of 23 Nov (cause 2): each neuron's kernel width is set, when the thresholds are, so
+    # that this share of its calibration tokens lie inside the kernel; ``bandwidth`` is then only a reference width
+    band_share: float | None = Field(None, gt=0, lt=1)
 
 
 class TopKLayerMask(Strict):

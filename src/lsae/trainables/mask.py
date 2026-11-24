@@ -87,6 +87,10 @@ class NeuronMask(nn.Module):
         else:          # not saved: a run before the plan of 2026-11-17 has no such entries
             self.threshold_count = torch.tensor(0, dtype=torch.long)
         self.use_averaged = False  # score with the averaged thresholds instead of the last ones
+        if kind == "threshold" and cfg.mask.band_share is not None:
+            # the reference width over each neuron's own: magnitudes and thresholds are multiplied by it before the
+            # estimators see them, which is a kernel of that neuron's width (saved with the mask)
+            self.register_buffer("kernel_ratio", torch.ones_like(self.threshold))
         if kind == "threshold" and cfg.instrument:
             for name in ("path_length", "reversals", "last_move", "before_step"):
                 self.register_buffer(name, torch.zeros_like(self.threshold))
@@ -171,6 +175,19 @@ class NeuronMask(nn.Module):
             # halfway between the last magnitude kept and the first one dropped: exactly kept_tokens lie
             # above it, and none sits on it where rounding could tip it either way
             self.threshold[layer] = (top[-1] + top[-2]) / 2 if top.shape[0] > 1 else top[-1]
+            if self.cfg.mask.band_share is not None and not self.per_layer:
+                # each neuron's width: twice the distance from its threshold to the calibration token that makes
+                # ``band_share`` of them lie nearer
+                distances = []
+                for tokens in batches:
+                    acts = forward(self.model, tokens, capture={(layer, "mlp_post")}, mlp_post=earlier_masked,
+                                         logits=False).captured[layer, "mlp_post"]
+                    magnitude = (acts[:, self.first:] - self.baseline[layer]).abs().flatten(0, 1) / self._scale(layer)
+                    distances.append((magnitude - self.threshold[layer]).abs())
+                distances = torch.cat(distances, dim=0)
+                rank = max(1, round(self.cfg.mask.band_share * distances.shape[0]))
+                half_width = distances.kthvalue(rank, dim=0).values.clamp_min(1e-6)
+                self.kernel_ratio[layer] = self.cfg.mask.bandwidth / (2 * half_width)
         self.prepared.fill_(True)
 
     CORRECTION = ("correction_weight", "correction_bias", "correction_recon")
@@ -304,8 +321,9 @@ class NeuronMask(nn.Module):
         if counterfactual is not None:
             out, count, keep = self._mask_layer(layer, acts, pooled, training)
             if kind == "threshold" and training:
+                ratio = self.kernel_ratio[layer] if hasattr(self, "kernel_ratio") else 1.0
                 theta = self.threshold[layer] * self.gate_scale
-                gate = step(deviation.abs() / self._scale(layer), theta, self.cfg.mask.bandwidth)
+                gate = step(deviation.abs() / self._scale(layer) * ratio, theta * ratio, self.cfg.mask.bandwidth)
                 estimate = (acts - counterfactual) * gate
                 value = torch.where(keep, acts, counterfactual)
                 return value.detach() + estimate - estimate.detach(), count, keep
@@ -325,6 +343,10 @@ class NeuronMask(nn.Module):
                 return out, keep.sum(-1).to(acts.dtype), keep
             # the value is exactly the inference one; the gradients are the estimators'
             bandwidth = self.cfg.mask.bandwidth
+            if hasattr(self, "kernel_ratio"):   # a kernel of each neuron's own width, through the reference one
+                ratio = self.kernel_ratio[layer]
+                estimate = torch.sign(deviation) * self._scale(layer) / ratio * jumprelu(magnitude * ratio, theta * ratio, bandwidth)
+                return out.detach() + estimate - estimate.detach(), step(magnitude * ratio, theta * ratio, bandwidth).sum(-1), keep
             estimate = torch.sign(deviation) * self._scale(layer) * jumprelu(magnitude, theta, bandwidth)
             return out.detach() + estimate - estimate.detach(), step(magnitude, theta, bandwidth).sum(-1), keep
         if kind == "hard_concrete":

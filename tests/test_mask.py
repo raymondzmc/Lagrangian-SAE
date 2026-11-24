@@ -585,3 +585,46 @@ def test_a_mask_without_a_correction_rate_has_one_group_at_the_runs_rate():
     m = thresholds(unsettled(tiny_model()))
     groups = m.param_groups(0.1)
     assert len(groups) == 1 and groups[0]["lr"] == 0.1
+
+
+# ------------------------------------------------------------------ a kernel width per neuron (plan of 23 Nov, cause 2's fix)
+
+
+def test_a_per_neuron_kernel_holds_the_same_share_of_each_neurons_calibration_tokens():
+    model = unsettled(tiny_model())
+    calibration = [tokens(seed=0), tokens(seed=1)]
+    m = make(model, kind="threshold", bandwidth=0.2, initial_active=16.0, band_share=0.25)
+    m.prepare(calibration)
+    width = 0.2 / m.kernel_ratio                                   # each neuron's own width
+    assert width.shape == m.threshold.shape and float(width.min()) > 0 and float(width.std()) > 0
+    inside = torch.zeros_like(m.threshold)
+    n = 0
+    for batch in calibration:      # layer 0 sees the unmasked model's activations, as prepare did
+        acts = m._clean_activations(batch)[:, 1:, 0]
+        size = (acts - m.baseline[0]).abs() / m.scale[0]
+        inside[0] += ((size - m.threshold[0]).abs() < width[0] / 2).flatten(0, 1).float().sum(0)
+        n += acts.shape[0] * acts.shape[1]
+    assert (inside[0] / n).mean().item() == pytest.approx(0.25, abs=0.02)
+    assert float((inside[0] / n).max() - (inside[0] / n).min()) <= 2 / n + 1e-6      # the same count for every neuron
+
+
+def test_a_per_neuron_kernel_changes_which_tokens_carry_gradient_and_nothing_about_what_is_kept():
+    model = unsettled(tiny_model())
+    plain = make(model, kind="threshold", bandwidth=0.2, initial_active=16.0)
+    own = make(model, kind="threshold", bandwidth=0.2, initial_active=16.0, band_share=0.25)
+    for m in (plain, own):
+        m.prepare([tokens(seed=0), tokens(seed=1)])
+    assert torch.equal(plain.threshold, own.threshold)
+    assert torch.equal(plain.masked_logits(tokens(seed=2))[0], own.masked_logits(tokens(seed=2))[0])
+    grads = []
+    for m in (plain, own):
+        out = m.training_step(tokens(seed=2))
+        (out.task_loss + 0.1 * out.counts["active"].ste.mean()).backward()
+        grads.append(m.threshold.grad.clone())
+    assert not torch.allclose(grads[0], grads[1])
+    with torch.no_grad():
+        own.kernel_ratio.fill_(1.0)                                 # every width back to 0.2: the plain mask's gradient
+    own.threshold.grad = None
+    out = own.training_step(tokens(seed=2))
+    (out.task_loss + 0.1 * out.counts["active"].ste.mean()).backward()
+    assert torch.allclose(own.threshold.grad, grads[0], atol=1e-7)

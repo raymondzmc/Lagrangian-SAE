@@ -1054,12 +1054,38 @@ def neuron_diagnosis_table(finals: list[dict], runs: Path) -> None:
               f"{s['kl_fewest_tenth']:.3f} / {s['kl_rest']:.3f} |")
 
 
-TABLES = {"neuron-diagnosis": neuron_diagnosis_table, "neuron-drift": neuron_drift_table, "neuron-joint": neuron_joint_table, "gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables, "neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
+def neuron_rate_table(finals: list[dict], runs: Path) -> None:
+    """The rate choice in all twelve cells (addenda of 21 and 23 Nov) and the fair correction test of 23 Nov."""
+    from lsae.experiments import neurons as N
+    finals = [f for f in finals if N._NAME.fullmatch(f["run"])]
+    cells = N.REMAINING_CELLS + N.RATE_CELLS
+    r = N.rate_reading(finals, cells)
+    print("| Model | K | Share | Validation KL at K, rate 0.1 | rate 0.01 | Rate kept | Best untrained | Lead by seed | Standing | At rate 0.1 | Rate 0.01's test KL against rate 0.1's |\n|---|---|---|---|---|---|---|---|---|---|---|")
+    for (test, k), c in sorted(r["cells"].items(), key=lambda x: (N.SETTINGS[x[0][0]].n_neurons, x[0][1])):
+        S = N.SETTINGS[test]
+        old = N.lead(finals, N.LEARNED, c["best_untrained"], S, k)
+        print(f"| {S.model} | {k} | {k / (S.n_layers * S.n_neurons):.0%} | {c['validation'][0.1]:.4f} | {c['validation'][0.01]:.4f} | {c['rate']:g} | "
+              f"{c['best_untrained']} | {', '.join(f'{v:+.0%}' for v in c['lead']['by_seed'])} | {c['standing']} | {old['mean']:+.0%} ({old['standing']}) | {c['cost_at_rate_0_01']:+.1%} |")
+    print(f"\nCells read: {len(r['cells'])} of {len(cells)}. High-share limit lifted (lead at Qwen2.5-0.5B 30% and 50% and Qwen2.5-1.5B 30%): **{N.rate_reading(finals)['high_shares']}**")
+    f = N.fair_reading(finals)
+    if f is None:
+        return
+    print(f"\nFair correction test, Qwen2.5-0.5B K = {N.DRIFT_K}: correction rates chosen {f['rates']}\n")
+    print("| Arm | Seeds | Active, matched | KL | Lower than top-k with the correction by, by seed | Standing |\n|---|---|---|---|---|---|")
+    for arm, key in ((N.JOINT_SLOW, "joint"), (f["competitor"], None), (N.SLOW, "mask_alone")):
+        cell = N._cell(finals, N.QWEN, arm, N.DRIFT_K)
+        kls = [cell[s]["kl"] for s in N.SEEDS if s in cell]
+        v = f[key] if key else None
+        print(f"| {arm} | {len(kls)} | {statistics.fmean(c['active'] for c in cell.values()):.0f} | {_pm(kls)} | "
+              f"{', '.join(format(x, '+.1%') for x in v['by_seed']) if v else ''} | {v['standing'] + f' (mean {v[chr(109)+chr(101)+chr(97)+chr(110)]:+.1%})' if v else ''} |")
+
+
+TABLES = {"neuron-rates": neuron_rate_table, "neuron-diagnosis": neuron_diagnosis_table, "neuron-drift": neuron_drift_table, "neuron-joint": neuron_joint_table, "gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables, "neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
           "crosslayer": crosslayer_tables, "controller": controller_tables, "sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
-TEST_OF = {"neuron-diagnosis": ("nq", "ng"), "neuron-drift": ("nq", "nql"), "neuron-joint": ("ng", "ngl", "nq", "nql"), "gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3", "nq", "t3q", "nq15", "nq15l"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3", "nq", "nql", "t3q"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
+TEST_OF = {"neuron-rates": ("ng", "ngl", "nq", "nql", "nq15", "nq15l"), "neuron-diagnosis": ("nq", "ng"), "neuron-drift": ("nq", "nql"), "neuron-joint": ("ng", "ngl", "nq", "nql"), "gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3", "nq", "t3q", "nq15", "nq15l"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3", "nq", "nql", "t3q"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
 
 
 def main() -> None:

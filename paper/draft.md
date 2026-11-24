@@ -65,8 +65,7 @@ and λ moves with the relative violation. The thresholds' learning rate is part 
 budget) is trained at 0.1 and at 0.01, and the rate with the lower KL at K on validation rows is kept, so the method
 costs twice one training run. No single rate serves every cell: 0.1 is 3% to 9% better at 5% of neurons on the Qwen
 models, and at 30% and 50% it lets the thresholds wander on gradient noise (appendix, the drift diagnosis), where
-0.01 lowers KL 1.7 to 3.2 times. **[pending: the rate-0.01 runs on GPT-2 small and at 2% and 10% on Qwen2.5-0.5B;
-until then those cells are at rate 0.1 without the choice]**
+0.01 lowers KL 1.7 to 3.2 times. Rate 0.01 is kept in five of twelve cells (GPT-2 small 50%; Qwen2.5-0.5B 10%, 30%, 50%; Qwen2.5-1.5B 30%).
 
 **The multiplier is a price.** At a solution every neuron at its margin saves the same KL per unit of count, λ. A rule
 that keeps the largest magnitudes equalises magnitude at the margin instead, and solves the problem only where
@@ -174,10 +173,10 @@ BatchTopK cannot be deployed on cross-layer transcoders; any inference-speed gai
 interpretability; that the masks are more interpretable than other bases.
 
 **Limits.**
-- *High shares on gated models.* **[pending the last three seeds; reports/2026-11-21-drift-diagnosis.md]** At rate
+- *High shares on gated models.* At rate
   0.1 the learned mask loses from 30% on Qwen2.5-0.5B and 1.5B to one threshold per layer; the cause is noise in
   the per-neuron gradient (a Qwen step gives each neuron about 14 times fewer tokens of signal than a GPT-2 step).
-  With the rate chosen on validation it is ahead there, by 13% to 25%, under the 30% we call a lead.
+  With the rate chosen on validation it is ahead there, by 14% to 25% in every seed, under the 30% we call a lead.
 - *Corrections.* A trained correction on top-k beats the learned mask; our correction runs are shorter than their
   authors' (20M tokens against about 164M).
 - *Absolute damage.* At 5% of neurons the learned mask's KL is 0.32 nats on GPT-2 small and 0.71 to 0.88 on the Qwen

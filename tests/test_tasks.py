@@ -53,3 +53,18 @@ def test_the_realised_count_is_taken_over_real_tokens_only_and_not_the_first_pos
     two = tasks.score_continuations(masked, seqs[1:], batch=1, pad_id=0)
     assert both["tokens"] == one["tokens"] + two["tokens"] == 6 + 2            # 7 and 3 tokens, less the first of each
     assert both["active"] == pytest.approx((one["active"] * one["tokens"] + two["active"] * two["tokens"]) / both["tokens"], rel=1e-5)
+
+
+def test_generation_continues_each_prompt_and_scores_the_text_under_the_original_model():
+    model = unsettled(tiny_model())
+    prompts = torch.randint(0, 40, (6, 2), generator=torch.Generator().manual_seed(0))   # the tiny model reads 12 positions
+    r = tasks.generate_and_score(plain(model), plain(model), prompts, new_tokens=8, batch=4, seed=0)
+    assert r["continuations"] == 6 and r["new_tokens"] == 8 and r["original_loss"] > 0 and 0 <= r["repeated_4gram_rate"] <= 1
+    again = tasks.generate_and_score(plain(model), plain(model), prompts, new_tokens=8, batch=4, seed=0)
+    assert again["original_loss"] == pytest.approx(r["original_loss"])          # the same seed, the same text
+
+
+def test_the_repetition_rate_counts_four_grams_seen_before_in_the_same_continuation():
+    assert tasks.repeated_ngram_rate([[1, 2, 3, 4, 1, 2, 3, 4]], 4) == pytest.approx(1 / 5)   # five 4-grams, the last a repeat
+    assert tasks.repeated_ngram_rate([[1, 2, 3, 4, 5, 6, 7, 8]], 4) == 0.0
+    assert tasks.repeated_ngram_rate([[7] * 8], 4) == pytest.approx(4 / 5)

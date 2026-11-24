@@ -88,3 +88,40 @@ def masked_lm(logits_fn, tokenizer, batch: int, pad_id: int, device, max_length:
             raise NotImplementedError("the task list has no generative task")
 
     return Masked()
+
+
+def repeated_ngram_rate(sequences: list[list[int]], n: int = 4) -> float:
+    """The share of n-grams that already occurred earlier in the same sequence, over all sequences."""
+    repeated = total = 0
+    for sequence in sequences:
+        seen = set()
+        for i in range(len(sequence) - n + 1):
+            gram = tuple(sequence[i:i + n])
+            repeated += gram in seen
+            seen.add(gram)
+            total += 1
+    return repeated / total if total else 0.0
+
+
+@torch.no_grad()
+def generate_and_score(logits_fn, original_fn, prompts: torch.Tensor, new_tokens: int, batch: int, seed: int,
+                       device: str | torch.device = "cpu") -> dict:
+    """Free continuations: each row of ``prompts`` is continued by ``new_tokens`` tokens sampled from ``logits_fn``'s
+    distribution (temperature 1, one generator seeded with ``seed``). Scored by the original model's mean loss on
+    the continuation tokens, given the prompt and what was generated before, and by the rate of repeated 4-grams."""
+    generator = torch.Generator().manual_seed(seed)
+    loss, tokens, texts = 0.0, 0, []
+    for start in range(0, prompts.shape[0], batch):
+        sequence = prompts[start:start + batch].to(device)
+        width = sequence.shape[1]
+        for _ in range(new_tokens):
+            probabilities = logits_fn(sequence)[0][:, -1].float().softmax(-1).cpu()
+            choice = torch.multinomial(probabilities, 1, generator=generator).to(device)
+            sequence = torch.cat([sequence, choice], dim=1)
+        logp = original_fn(sequence)[0].log_softmax(-1)
+        picked = logp[:, width - 1:-1].gather(-1, sequence[:, width:, None])[..., 0]
+        loss += float(-picked.sum())
+        tokens += picked.numel()
+        texts += sequence[:, width:].tolist()
+    return {"continuations": len(texts), "new_tokens": new_tokens, "original_loss": loss / tokens,
+            "repeated_4gram_rate": repeated_ngram_rate(texts, 4)}

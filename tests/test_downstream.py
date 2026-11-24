@@ -102,3 +102,16 @@ def test_task_attribution_is_one_score_a_neuron_from_the_answers_logit_differenc
     assert float(ds.task_attribution(model, same).sum()) == 0.0
     keep = ds.top_neurons(scores, 8)
     assert keep.shape == (2, 32) and int(keep.sum()) == 8
+
+
+def test_neurons_used_on_at_least_half_of_the_prompts_are_counted_by_prompt_not_by_token():
+    model = unsettled(tiny_model())
+    pairs = synthetic_pairs()
+    everything = thresholds(model)
+    with torch.no_grad():
+        everything.threshold.fill_(0.0)
+    assert ds.neurons_by_prompt_share(model, everything, pairs, share=0.5) == 64      # every neuron on every prompt
+    m = make(model, kind="topk_layer", k=[4, 4])
+    m.prepare([p.clean for p in pairs])
+    half, any_ = ds.neurons_by_prompt_share(model, m, pairs, share=0.5), ds.distinct_neurons(model, m, pairs)
+    assert 0 <= half <= any_ and ds.neurons_by_prompt_share(model, m, pairs, share=1e-9) == any_

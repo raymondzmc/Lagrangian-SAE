@@ -246,3 +246,15 @@ def top_neurons(scores: torch.Tensor, size: int) -> torch.Tensor:
     """The ``size`` neurons with the highest score, as a [layers, neurons] mask."""
     chosen = scores.flatten().topk(size).indices
     return torch.zeros(scores.numel(), dtype=torch.bool, device=scores.device).scatter_(0, chosen, True).view_as(scores)
+
+
+@torch.no_grad()
+def neurons_by_prompt_share(model, mask, pairs: list[Pairs], share: float = 0.5, batch: int = 64, first: int = 1) -> int:
+    """The number of neurons ``mask`` keeps (on at least one scored token) on at least ``share`` of the prompts."""
+    used, n = None, 0
+    for p in chunks(pairs, batch):
+        on_prompt = mask.kept(p.clean, counterfactual=p.counterfactual)[:, first:].any(1)   # [prompts, layers, neurons]
+        total = on_prompt.double().sum(0)
+        used = total if used is None else used + total
+        n += on_prompt.shape[0]
+    return int((used / n >= share).sum())

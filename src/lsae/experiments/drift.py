@@ -371,3 +371,146 @@ def merge_validation(run_dir) -> None:
     final = json.loads(path.read_text())
     final["validation_matched"] = json.loads((run_dir / "validation_matched.json").read_text())
     path.write_text(json.dumps(final, indent=2) + "\n")
+
+
+# ---------------------------------------------------------------------------------------------- one-run plan, wave 1
+
+
+def one_step(model, mask, objective, train_rows, solve_rows, score_rows, batch_contexts: int, first: int, target: float,
+             rates=(0.003, 0.01, 0.03, 0.1, 0.3), warm: int = 100, batches: int = 20, averaged: int = 200,
+             raw_moves=(0.001, 0.003, 0.01), betas=(0.9, 0.999), eps: float = 1e-8) -> dict:
+    """The one-step test on frozen thresholds. Adam's two running averages watch ``warm`` training batches without
+    anything moving. Then, with the change in KL at K on fixed validation rows as the measure, and the step undone
+    each time:
+    - real: for each of ``batches`` further batches, one Adam step at each rate from that batch's gradient;
+    - averaged: one Adam-scaled step at each rate from the gradient averaged over ``averaged`` batches;
+    - raw: the averaged gradient applied directly, scaled so that the largest threshold move is each of ``raw_moves``.
+    The gradient is the whole training loss's (KL and the count's hinge at ``objective``'s multiplier). For the
+    real step the share of (token, neuron) pairs whose state flips and the median relative change of a neuron's
+    count are recorded on the first batch, at the training gate."""
+    device = _device(mask)
+    stream = _batches(train_rows, batch_contexts, device)
+    if len(stream) < warm + batches + averaged:
+        raise ValueError(f"the one-step test needs {warm + batches + averaged} training batches; {len(stream)} given")
+    theta = mask.threshold.detach().clone()
+    m, v = torch.zeros_like(theta), torch.zeros_like(theta)
+    t = 0
+
+    def watch(grad):
+        nonlocal m, v, t
+        t += 1
+        m = betas[0] * m + (1 - betas[0]) * grad
+        v = betas[1] * v + (1 - betas[1]) * grad * grad
+
+    def direction(first_moment):
+        return (first_moment / (1 - betas[0] ** t)) / ((v / (1 - betas[1] ** t)).sqrt() + eps)
+
+    def at(new_theta) -> float:
+        with torch.no_grad():
+            mask.threshold.copy_(new_theta.clamp_min(0.0))
+        try:
+            return matched(model, mask, solve_rows, score_rows, batch_contexts, first, target)["kl"]
+        finally:
+            with torch.no_grad():
+                mask.threshold.copy_(theta)
+
+    def kept(tokens):
+        with torch.no_grad():
+            return mask.kept(tokens)[:, first:]
+
+    for tokens in stream[:warm]:
+        watch(_threshold_grad(mask, tokens, objective))
+    base = at(theta)
+    real = {rate: {"rate": rate, "changes": []} for rate in rates}
+    for index, tokens in enumerate(stream[warm:warm + batches]):
+        watch(_threshold_grad(mask, tokens, objective))
+        step = direction(m)
+        for rate in rates:
+            real[rate]["changes"].append(at(theta - rate * step) - base)
+            if index == 0:
+                before = kept(tokens)
+                with torch.no_grad():
+                    mask.threshold.copy_((theta - rate * step).clamp_min(0.0))
+                after = kept(tokens)
+                with torch.no_grad():
+                    mask.threshold.copy_(theta)
+                counts_before, counts_after = before.flatten(0, 1).double().sum(0), after.flatten(0, 1).double().sum(0)
+                relative = ((counts_after - counts_before).abs() / counts_before.clamp_min(1.0)).flatten()
+                real[rate]["flipped_share"] = float((before != after).double().mean())
+                real[rate]["median_relative_count_change"] = float(relative.median())
+    for row in real.values():
+        values = np.array(row["changes"])
+        row["mean"] = float(values.mean())
+        row["standard_error"] = float(values.std(ddof=1) / np.sqrt(len(values))) if len(values) > 1 else float("nan")
+    mean_grad = sum(_threshold_grad(mask, tokens, objective) for tokens in stream[warm + batches:warm + batches + averaged]) / averaged
+    scaled = direction(mean_grad)   # the averaged gradient in place of the first moment, the same second moment
+    out_averaged = [{"rate": rate, "change": at(theta - rate * scaled) - base} for rate in rates]
+    largest = float(mean_grad.abs().max())
+    out_raw = [{"move": move, "change": (at(theta - (move / largest) * mean_grad) - base) if largest > 0 else 0.0}
+               for move in raw_moves]
+    return {"base_kl": base, "counts": {"warm": warm, "batches": batches, "averaged": averaged},
+            "real": list(real.values()), "averaged": out_averaged, "raw": out_raw}
+
+
+def which_tokens(model, mask, solve_rows, score_rows, batch_contexts: int, first: int, target: float) -> dict:
+    """At K: the share of the summed KL that the worst 1% and 10% of tokens carry, and the mean KL at each position."""
+    solved = solve_mask_scale(model, mask, solve_rows, batch_contexts, first, target)
+    mask.gate_scale = solved["gate_scale"]
+    try:
+        kl, _ = _kl_and_counts(model, mask, _batches(score_rows, batch_contexts, _device(mask)), first)
+    finally:
+        mask.gate_scale = 1.0
+    kl = kl.double().cpu()
+    ordered = kl.sort(descending=True).values
+    n = ordered.numel()
+    positions = score_rows.shape[1] - first
+    by_position = kl.view(-1, positions).mean(0)
+    return {"kl": float(kl.mean()), "tokens": n,
+            "worst_1pct_share": float(ordered[:max(1, n // 100)].sum() / ordered.sum()),
+            "worst_10pct_share": float(ordered[:max(1, n // 10)].sum() / ordered.sum()),
+            "kl_by_position": by_position.tolist()}
+
+
+def _run_parts(run_dir, model, sizes):
+    from pathlib import Path
+
+    from lsae.evaluation.mask import mask_budget
+    from lsae.run import load_run
+
+    sizes = {**SIZES, **(sizes or {})}
+    run_dir = Path(run_dir)
+    cfg, store, model, mask = load_run(run_dir, model)
+    first = 1 if cfg.data.drop_first_position else 0
+    val = store.rows(cfg.data.val)
+    solve, score = val[:sizes["solve"]], val[sizes["solve"]:sizes["solve"] + sizes["score"]]
+    return run_dir, cfg, store, model, mask, first, solve, score, mask_budget(cfg)
+
+
+def averaged_snapshots(run_dir, model=None, steps=(), sizes: dict | None = None) -> dict:
+    """The mask whose thresholds are the mean of the named snapshots', scored at K beside each of them."""
+    run_dir, cfg, _, model, mask, first, solve, score, target = _run_parts(run_dir, model, sizes)
+    batch = cfg.eval.batch_contexts
+    rows, total = [], None
+    for step in steps:
+        _load_snapshot(mask, run_dir / "snapshots" / f"step-{step:06d}.pt")
+        r = matched(model, mask, solve, score, batch, first, target)
+        rows.append({"step": step, "kl": r["kl"], "active": r["active"]})
+        total = mask.threshold.detach().double().clone() if total is None else total + mask.threshold.detach().double()
+    with torch.no_grad():
+        mask.threshold.copy_((total / len(steps)).to(mask.threshold.dtype))
+    r = matched(model, mask, solve, score, batch, first, target)
+    return {"run": run_dir.name, "snapshots": rows, "averaged": {"kl": r["kl"], "active": r["active"]}}
+
+
+def movement(first_state: dict, last_state: dict, steps: int) -> dict:
+    """From an instrumented run's first and last states: how often a threshold's update reversed, and its net
+    movement over the distance it travelled; medians over thresholds that moved, and the share with net under a
+    tenth of the path."""
+    path = last_state["path_length"].double().flatten()
+    moved = path > 0
+    net = (last_state["threshold"].double() - first_state["threshold"].double()).abs().flatten()[moved]
+    ratio = (net / path[moved]).clamp(max=1.0)
+    reversal = last_state["reversals"].double().flatten()[moved] / max(1, steps - 1)
+    return {"thresholds": int(moved.sum()), "median_reversal_rate": float(reversal.median()),
+            "median_net_over_path": float(ratio.median()), "share_net_under_tenth": float((ratio < 0.1).double().mean()),
+            "median_path": float(path[moved].median())}

@@ -87,6 +87,9 @@ class NeuronMask(nn.Module):
         else:          # not saved: a run before the plan of 2026-11-17 has no such entries
             self.threshold_count = torch.tensor(0, dtype=torch.long)
         self.use_averaged = False  # score with the averaged thresholds instead of the last ones
+        if kind == "threshold" and cfg.instrument:
+            for name in ("path_length", "reversals", "last_move", "before_step"):
+                self.register_buffer(name, torch.zeros_like(self.threshold))
         if kind == "topk_layer" and len(cfg.mask.k) != self.n_layers:
             raise ValueError(f"topk_layer needs one k per layer: {len(cfg.mask.k)} given for {self.n_layers} layers")
         out_norm = torch.stack([model.blocks[layer].mlp.W_out.detach().norm(dim=-1) for layer in range(self.n_layers)])
@@ -408,6 +411,8 @@ class NeuronMask(nn.Module):
         whose KL is the loss (every scored one if not given; the last one, for a task read at its answer)."""
         with torch.no_grad():
             clean = forward(self.model, tokens).logits.log_softmax(-1)
+            if self.cfg.mask.kind == "threshold" and self.cfg.instrument:
+                self.before_step.copy_(self.threshold)
         logits, counts, _ = self._run(tokens, training=True, counterfactual=counterfactual)
         masked = logits.log_softmax(-1)
         kl = (clean.exp() * (clean - masked)).sum(-1)[:, positions if positions is not None else slice(self.first, None)]
@@ -428,6 +433,12 @@ class NeuronMask(nn.Module):
     def after_optimizer_step(self) -> None:
         if self.cfg.mask.kind == "threshold":
             self.threshold.clamp_(min=0.0)
+            if self.cfg.instrument:
+                with torch.no_grad():
+                    move = self.threshold - self.before_step   # before_step was set at the start of this step
+                    self.path_length += move.abs()
+                    self.reversals += ((move * self.last_move) < 0).to(move.dtype)
+                    self.last_move.copy_(move)
             start = self.cfg.mask.average_from_step
             if start is not None and int(self.steps) >= start:
                 self.threshold_sum += self.threshold.double()

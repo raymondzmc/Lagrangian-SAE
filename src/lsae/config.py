@@ -456,6 +456,9 @@ class NeuronMaskSection(Strict):
     # "both" (the joint test of 19 Nov): thresholds and correction trained together from the first step, the
     # correction at ``correction_lr`` (scaled by the run's schedule) and the thresholds at optim.lr.
     train: Literal["mask", "correction", "both"] = "mask"
+    # one-run plan of 24 Nov: per threshold, the distance travelled and the number of reversals of its update, kept
+    # in the state (and so in every snapshot)
+    instrument: bool = False
     correction_lr: float | None = None
 
     @model_validator(mode="after")

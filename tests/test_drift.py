@@ -197,3 +197,68 @@ def test_validation_at_k_solves_on_the_first_rows_scores_the_rest_and_leaves_the
     assert (run / "final.json").read_text() == before   # fetching back a finished run must find it unchanged
     drift.merge_validation(run)
     assert json.loads((run / "final.json").read_text())["validation_matched"] == out
+
+
+# ---------------------------------------------------------------------------------------------- one-run plan, wave 1
+
+def _objective(value=0.5, target=16.0):
+    return build_objective(ObjectiveSection.model_validate({"terms": [
+        {"count": "active", "target": target, "sense": "upper", "penalty": {"kind": "hinge", "rho": 0.0},
+         "controller": {"kind": "fixed", "value": value}}]}))
+
+
+def test_the_one_step_test_tries_each_rate_on_each_batch_and_puts_the_thresholds_back():
+    model = unsettled(tiny_model())
+    m, _ = drifted(model, spread=0.3)
+    before = m.threshold.detach().clone()
+    train = tiny_tokens(8 * 12, seed=11)
+    r = drift.one_step(model, m, _objective(), train, SOLVE, SCORE, 8, 1, 16.0, rates=(0.0, 0.01, 0.3),
+                       warm=4, batches=3, averaged=4, raw_moves=(0.001, 0.01))
+    assert torch.equal(before, m.threshold.detach()) and m.threshold.grad is None
+    a = {row["rate"]: row for row in r["real"]}
+    assert set(a) == {0.0, 0.01, 0.3} and all(len(row["changes"]) == 3 for row in a.values())
+    assert a[0.0]["mean"] == 0.0 and a[0.0]["flipped_share"] == 0.0                     # no step, no change
+    assert a[0.3]["flipped_share"] > a[0.01]["flipped_share"] > 0                        # a larger step flips more
+    assert [row["rate"] for row in r["averaged"]] == [0.0, 0.01, 0.3] and r["averaged"][0]["change"] == 0.0
+    assert [row["move"] for row in r["raw"]] == [0.001, 0.01]
+    assert r["base_kl"] > 0 and r["counts"] == {"warm": 4, "batches": 3, "averaged": 4}
+
+
+def test_the_averaged_step_uses_more_batches_than_the_real_one_so_they_differ():
+    model = unsettled(tiny_model())
+    m, _ = drifted(model, spread=0.3)
+    r = drift.one_step(model, m, _objective(), tiny_tokens(8 * 12, seed=11), SOLVE, SCORE, 8, 1, 16.0, rates=(0.1,),
+                       warm=4, batches=3, averaged=4, raw_moves=(0.01,))
+    assert r["averaged"][0]["change"] != r["real"][0]["changes"][0]
+
+
+def test_which_tokens_gives_the_worst_hundredths_share_of_the_kl_and_the_kl_at_each_position():
+    model = unsettled(tiny_model())
+    m, _ = drifted(model)
+    r = drift.which_tokens(model, m, SOLVE, SCORE, 8, 1, 16.0)
+    assert 0.01 <= r["worst_1pct_share"] <= 1.0 and r["worst_10pct_share"] >= r["worst_1pct_share"]
+    assert len(r["kl_by_position"]) == SCORE.shape[1] - 1 and r["kl"] == pytest.approx(sum(r["kl_by_position"]) / len(r["kl_by_position"]), rel=1e-4)
+
+
+def test_the_average_of_two_masks_is_scored_as_one_mask_beside_each_of_them(tmp_path):
+    run, model = snapshot_run(tmp_path)
+    r = drift.averaged_snapshots(run, model, steps=(50, 100, 150), sizes=TINY)
+    assert [p["step"] for p in r["snapshots"]] == [50, 100, 150] and r["averaged"]["kl"] > 0
+    assert r["averaged"]["active"] == pytest.approx(8.0, rel=0.1)
+
+
+def test_an_instrumented_mask_counts_reversals_and_the_distance_its_thresholds_travel(tmp_path):
+    from lsae.config import RunConfig
+    from lsae.run import execute
+    from test_mask_run import mask_cfg
+    d = mask_cfg(tmp_path, name="inst").to_dict()
+    d["trainable"]["instrument"] = True
+    d["log"]["snapshot_at"] = [0.0, 1.0]
+    execute(RunConfig.model_validate(d), model=unsettled(tiny_model()))
+    first, last = (torch.load(tmp_path / "runs" / "inst" / "snapshots" / f"step-{s:06d}.pt", weights_only=True) for s in (0, 200))
+    path, rev = last["trainable"]["path_length"], last["trainable"]["reversals"]
+    assert float(path.min()) >= 0 and float(path.sum()) > 0 and float(rev.max()) <= 199 and float(rev.sum()) > 0
+    net = (last["trainable"]["threshold"] - first["trainable"]["threshold"]).abs()
+    assert bool((net <= path + 1e-5).all())                                              # net movement never exceeds the path
+    r = drift.movement(first["trainable"], last["trainable"], steps=200)
+    assert 0 <= r["median_reversal_rate"] <= 1 and 0 <= r["median_net_over_path"] <= 1

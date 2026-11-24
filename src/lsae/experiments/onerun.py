@@ -57,3 +57,11 @@ def correction_pilot_configs(have: set[str]) -> list[dict]:
                 out.append(config(f"{arm}-{tag}", setting, k, SEEDS[0], lr=rate))
             out.append(_named(config(JOINT, setting, k, SEEDS[0], lr=rate), f"{JOINT}-{tag}", k))
     return [c for c in out if c["run"]["name"] not in have]
+
+
+def instrumented_config() -> dict:
+    """The rate-0.1 run at Qwen2.5-0.5B 30% again, with 21 snapshots and each threshold's path and reversals kept."""
+    c = _named(config(LEARNED, QWEN, DRIFT_K, SEEDS[0]), f"{LEARNED}-inst", DRIFT_K)
+    c["trainable"]["instrument"] = True
+    c["log"]["snapshot_at"] = list(neurons.SNAPSHOTS_0)
+    return c

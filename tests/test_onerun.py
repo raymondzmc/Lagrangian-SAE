@@ -69,3 +69,69 @@ def test_stage_as_pilots_give_four_arms_the_same_grid_at_five_percent_on_two_mod
                 old = neurons.config(f"topk-uniform+{arm}-lr0.0001", setting, k, 42, lr=1e-4)
                 assert differing(c, old) == {"run.name", "run.arm", "optim.lr"} and c["optim"]["lr"] == rate
     assert onerun.GRID == (1e-6, 1e-5, 1e-4, 1e-3)
+
+
+# ------------------------------------------------------------------ stage A, wave 2: three seeds and the verdicts
+
+
+def pilots(choice):
+    """Pilot finals in which each (test, K, arm) has its lowest validation KL at the rate ``choice`` names."""
+    out = []
+    for (test, k) in (("ng", 1848), ("nq", 5832)):
+        for arm in ("topk-uniform+rcorr", "topk-uniform+corr", "topk-uniform+remix", "M-dual+rcorr-joint"):
+            for rate in onerun.GRID:
+                kl = 0.1 if rate == choice[(test, arm)] else 0.5
+                out.append({"run": f"{test}-{arm}-lr{rate:g}-K{k}-s42", "validation": [{"step": 1, "kl": kl}, {"step": 2, "kl": kl}]})
+    return out
+
+
+def test_three_seed_runs_are_made_for_the_new_arm_and_for_arms_whose_rate_changed():
+    choice = {(t, a): 1e-4 for t in ("ng", "nq") for a in ("topk-uniform+rcorr", "topk-uniform+corr", "topk-uniform+remix", "M-dual+rcorr-joint")}
+    names = {c["run"]["name"] for c in onerun.stage_a_seed_configs(pilots(choice))}
+    assert names == {f"{t}-topk-uniform+remix-K{k}-s{s}" for t, k in (("ngl", 1848), ("nq", 5832)) for s in (42, 0, 1)}   # only the new arm
+    choice[("nq", "topk-uniform+rcorr")] = 1e-5
+    choice[("ng", "M-dual+rcorr-joint")] = 1e-6
+    runs = {c["run"]["name"]: RunConfig.model_validate(c) for c in onerun.stage_a_seed_configs(pilots(choice))}
+    tuned = runs["nq-topk-uniform+rcorr-tuned-K5832-s0"]
+    assert tuned.optim.lr == 1e-5 and tuned.n_steps == 5000
+    joint = runs["ngl-M-dual+rcorr-joint-tuned-K1848-s1"]
+    assert joint.trainable.correction_lr == 1e-6 and joint.n_steps == 5000 and joint.optim.lr == 0.1   # GPT-2 5%: the doubled cell
+    assert len(runs) == 12 and onerun.stage_a_seed_configs(pilots(choice)[:-1]) == []
+
+
+def kl(test, arm, k, seed, value):
+    return {"run": f"{test}-{arm}-K{k}-s{seed}", "eval_matched": {"kl": value, "active": float(k)}}
+
+
+def test_the_bypass_carries_the_advantage_unless_re_mixing_alone_is_fifteen_percent_under_the_mask_in_every_seed():
+    base = [kl("nq", "M-dual", 5832, s, 0.88) for s in (42, 0, 1)]
+    wins = base + [kl("nq", "topk-uniform+remix", 5832, s, 0.70) for s in (42, 0, 1)]
+    assert onerun.bypass_verdict(wins)["bypass_carries_it"] is False
+    one_short = base + [kl("nq", "topk-uniform+remix", 5832, s, v) for s, v in ((42, 0.70), (0, 0.70), (1, 0.80))]
+    r = onerun.bypass_verdict(one_short)
+    assert r["bypass_carries_it"] is True and r["by_seed"] == pytest.approx([1 - 0.70 / 0.88, 1 - 0.70 / 0.88, 1 - 0.80 / 0.88])
+    assert onerun.bypass_verdict(base) is None
+
+
+def test_the_19_nov_verdict_is_read_again_on_the_arms_the_pilots_chose():
+    choice = {(t, a): 1e-4 for t in ("ng", "nq") for a in ("topk-uniform+rcorr", "topk-uniform+corr", "topk-uniform+remix", "M-dual+rcorr-joint")}
+    choice[("nq", "topk-uniform+rcorr")] = 1e-5
+    finals = pilots(choice)
+    for s in (42, 0, 1):
+        finals += [kl("ngl", "M-dual+rcorr-joint", 1848, s, 0.12), kl("ngl", "topk-uniform+rcorr", 1848, s, 0.166),
+                   kl("nq", "M-dual+rcorr-joint", 5832, s, 0.42), kl("nq", "topk-uniform+rcorr", 5832, s, 0.43),
+                   kl("nq", "topk-uniform+rcorr-tuned", 5832, s, 0.30)]
+    r = onerun.joint_reread(finals)
+    assert r["cells"][("gpt2", 1848)]["standing"] == "beats" and r["cells"][("gpt2", 1848)]["arms"] == ("M-dual+rcorr-joint", "topk-uniform+rcorr")
+    assert r["cells"][("qwen", 5832)]["arms"] == ("M-dual+rcorr-joint", "topk-uniform+rcorr-tuned")
+    assert r["cells"][("qwen", 5832)]["standing"] == "neither" and r["method"] is False
+
+
+def test_the_mask_is_the_more_faithful_stand_in_only_if_it_is_0_05_ahead_in_every_seed_on_both_models():
+    def reads(mask, corr):
+        return {(model, arm, s): {"direction_agreement": v} for model in ("gpt2", "qwen") for arm, v in (("mask", mask), ("correction", corr)) for s in (42, 0, 1)}
+    assert onerun.role_verdict(reads(0.80, 0.70))["mask_more_faithful"] is True
+    assert onerun.role_verdict(reads(0.74, 0.70))["mask_more_faithful"] is False
+    close = reads(0.80, 0.70)
+    close[("qwen", "mask", 1)] = {"direction_agreement": 0.72}
+    assert onerun.role_verdict(close)["mask_more_faithful"] is False

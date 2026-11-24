@@ -65,3 +65,90 @@ def instrumented_config() -> dict:
     c["trainable"]["instrument"] = True
     c["log"]["snapshot_at"] = list(neurons.SNAPSHOTS_0)
     return c
+
+
+# ----------------------------------------------------------------------------------- stage A, wave 2
+
+import statistics  # noqa: E402
+
+EARLIER_RATE = 1e-4  # the correction rate of every three-seed run before the retune
+SEED_CELLS = ((GPT2, 1848, True), (QWEN, 5832, False))   # GPT-2's 5% cell was doubled by the convergence rule
+REMIX, BYPASS, CORRECTED = "topk-uniform+remix", "topk-uniform+corr", "topk-uniform+rcorr"
+TUNED = "-tuned"
+
+
+def chosen(finals: list[dict], setting, k: int) -> dict | None:
+    """The rate each arm's seed-42 pilots chose at one cell (lowest validation KL at the end); None until all are in."""
+    rates = {arm: neurons.chosen_rate(finals, setting.test, k, arm, GRID) for arm in (CORRECTED, BYPASS, REMIX, JOINT)}
+    return None if None in rates.values() else rates
+
+
+def _arm(base: str, rate: float) -> str:
+    """The arm name of the three-seed runs at ``rate``: the earlier runs' name if the rate is theirs."""
+    return base if rate == EARLIER_RATE else base + TUNED
+
+
+def stage_a_seed_configs(finals: list[dict]) -> list[dict]:
+    """Three seeds at 5% on both models: the re-mixing-only arm at its chosen rate (new), and top-k with the
+    correction and the joint arm again where the pilots chose a rate other than the earlier runs'."""
+    out = []
+    for setting, k, long in SEED_CELLS:
+        rates = chosen(finals, setting, k)
+        if rates is None:
+            return []
+        for seed in SEEDS:
+            out.append(config(REMIX, setting, k, seed, lr=rates[REMIX], long=long))
+            if rates[CORRECTED] != EARLIER_RATE:
+                out.append(_named_long(config(CORRECTED, setting, k, seed, lr=rates[CORRECTED], long=long), CORRECTED + TUNED, k))
+            if rates[JOINT] != EARLIER_RATE:
+                out.append(_named_long(config(JOINT, setting, k, seed, lr=rates[JOINT], long=long), JOINT + TUNED, k))
+    return out
+
+
+def _named_long(c: dict, arm: str, k: int) -> dict:
+    return _named(c, arm, k)   # the test prefix already says whether the cell is doubled
+
+
+def bypass_verdict(finals: list[dict]) -> dict | None:
+    """A2's rule: the bypass carries the correction's advantage unless the re-mixing-only arm is at least 15% below
+    the learned mask's KL on Qwen2.5-0.5B at 5%, in every seed."""
+    remix, mask = neurons._cell(finals, QWEN, REMIX, 5832), neurons._cell(finals, QWEN, LEARNED, 5832)
+    if not all(s in remix and s in mask for s in SEEDS):
+        return None
+    by_seed = [1 - remix[s]["kl"] / mask[s]["kl"] for s in SEEDS]
+    return {"by_seed": by_seed, "bypass_carries_it": not all(v >= neurons.JOINT_BEATS for v in by_seed)}
+
+
+def joint_reread(finals: list[dict]) -> dict | None:
+    """The verdict of 19 Nov at 5% on the retuned arms, by its rule: beats if lower KL in every seed and at least 15%
+    lower on average; the correction becomes part of the method if the joint arm beats on both models."""
+    cells, complete = {}, True
+    for setting, k, _ in SEED_CELLS:
+        rates = chosen(finals, setting, k)
+        if rates is None:
+            return None
+        arms = (_arm(JOINT, rates[JOINT]), _arm(CORRECTED, rates[CORRECTED]))
+        mine, theirs = neurons._cell(finals, setting, arms[0], k), neurons._cell(finals, setting, arms[1], k)
+        model = "gpt2" if setting is GPT2 else "qwen"
+        if not all(s in mine and s in theirs for s in SEEDS):
+            complete = False
+            continue
+        by_seed = [1 - mine[s]["kl"] / theirs[s]["kl"] for s in SEEDS]
+        mean = statistics.fmean(by_seed)
+        standing = ("leads" if all(v >= neurons.LEAD for v in by_seed)
+                    else "beats" if all(v > 0 for v in by_seed) and mean >= neurons.JOINT_BEATS else "neither")
+        cells[(model, k)] = {"arms": arms, "rates": rates, "by_seed": by_seed, "mean": mean, "standing": standing}
+    method = None if not complete else all(c["standing"] in ("leads", "beats") for c in cells.values())
+    return {"cells": cells, "method": method}
+
+
+ROLE_MARGIN = 0.05
+
+
+def role_verdict(reads: dict) -> dict:
+    """A3's rule, from role-transfer reads keyed (model, "mask" or "correction", seed): the learned mask is the more
+    faithful stand-in if its direction agreement is at least 0.05 above top-k with the correction's, in every seed,
+    on both models."""
+    gaps = {(model, seed): reads[(model, "mask", seed)]["direction_agreement"] - reads[(model, "correction", seed)]["direction_agreement"]
+            for model in ("gpt2", "qwen") for seed in SEEDS}
+    return {"gaps": gaps, "mask_more_faithful": all(g >= ROLE_MARGIN for g in gaps.values())}

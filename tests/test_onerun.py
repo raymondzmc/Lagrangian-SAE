@@ -135,3 +135,13 @@ def test_the_mask_is_the_more_faithful_stand_in_only_if_it_is_0_05_ahead_in_ever
     close = reads(0.80, 0.70)
     close[("qwen", "mask", 1)] = {"direction_agreement": 0.72}
     assert onerun.role_verdict(close)["mask_more_faithful"] is False
+
+
+def test_each_fix_pilot_changes_one_setting_at_thirty_and_five_percent():
+    runs = {c["run"]["name"]: c for c in onerun.fix_pilot_configs()}
+    assert len(runs) == 4
+    for k in (35016, 5832):
+        base = neurons.config("M-dual", neurons.QWEN, k, 42)
+        assert differing(runs[f"nq-M-dual-fixcons-K{k}-s42"], base) == {"run.name", "run.arm", "optim.consistency_scaled", "log.snapshot_at"}
+        assert differing(runs[f"nq-M-dual-fixkern-K{k}-s42"], base) == {"run.name", "run.arm", "trainable.mask.band_share", "log.snapshot_at"}
+        assert RunConfig.model_validate(runs[f"nq-M-dual-fixkern-K{k}-s42"]).trainable.mask.band_share == 0.2

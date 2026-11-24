@@ -152,3 +152,18 @@ def role_verdict(reads: dict) -> dict:
     gaps = {(model, seed): reads[(model, "mask", seed)]["direction_agreement"] - reads[(model, "correction", seed)]["direction_agreement"]
             for model in ("gpt2", "qwen") for seed in SEEDS}
     return {"gaps": gaps, "mask_more_faithful": all(g >= ROLE_MARGIN for g in gaps.values())}
+
+
+def fix_pilot_configs() -> list[dict]:
+    """Step 3's pilots (R2, applied 24 Nov): seed 42 at Qwen2.5-0.5B 30% and 5%, rate 0.1, one change each:
+    the consistency-scaled step, and a per-neuron kernel holding 0.2 of each neuron's calibration tokens."""
+    out = []
+    for k in (DRIFT_K, 5832):
+        scaled = _named(config(LEARNED, QWEN, k, SEEDS[0]), f"{LEARNED}-fixcons", k)
+        scaled["optim"]["consistency_scaled"] = True
+        kernel = _named(config(LEARNED, QWEN, k, SEEDS[0]), f"{LEARNED}-fixkern", k)
+        kernel["trainable"]["mask"]["band_share"] = 0.2
+        for c in (scaled, kernel):
+            c["log"]["snapshot_at"] = list(SNAPSHOTS_2)
+            out.append(c)
+    return out

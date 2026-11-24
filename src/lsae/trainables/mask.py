@@ -416,6 +416,10 @@ class NeuronMask(nn.Module):
         logits, counts, _ = self._run(tokens, training=True, counterfactual=counterfactual)
         masked = logits.log_softmax(-1)
         kl = (clean.exp() * (clean - masked)).sum(-1)[:, positions if positions is not None else slice(self.first, None)]
+        loss = kl
+        if self.cfg.kl_clip_quantile is not None and self.cfg.kl_clip_quantile < 1.0:
+            cap = torch.quantile(kl.detach().flatten().float(), self.cfg.kl_clip_quantile)
+            loss = kl.clamp(max=cap)
         per_layer = [c[:, self.first:].flatten() for c in counts]
         total = torch.stack(per_layer).sum(0)
         named = {"active": Count(ste=total, hard=total.detach())}
@@ -424,7 +428,7 @@ class NeuronMask(nn.Module):
             named[f"active_l{layer}"] = Count(ste=count, hard=count.detach())
             metrics[f"active_l{layer}"] = float(count.detach().mean())
         zero = torch.zeros((), device=kl.device, dtype=kl.dtype)
-        return StepOutput(task_loss=kl.mean(), aux_loss=zero, counts=named, acts=None, metrics=metrics,
+        return StepOutput(task_loss=loss.mean(), aux_loss=zero, counts=named, acts=None, metrics=metrics,
                           n_tokens=kl.numel())
 
     # ------------------------------------------------------- around the optimiser

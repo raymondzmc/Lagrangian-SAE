@@ -459,6 +459,9 @@ class NeuronMaskSection(Strict):
     # one-run plan of 24 Nov: per threshold, the distance travelled and the number of reversals of its update, kept
     # in the state (and so in every snapshot)
     instrument: bool = False
+    # a candidate fix of the plan of 23 Nov (cause 5): each token's KL is capped, in the loss, at this quantile of
+    # the batch's per-token KLs; the logged KL is the true one. None: no cap.
+    kl_clip_quantile: float | None = Field(None, gt=0, le=1)
     correction_lr: float | None = None
 
     @model_validator(mode="after")
@@ -547,6 +550,9 @@ class OptimSection(Strict):
     repeat: bool = False  # read the train split again, in a fresh order, once it is used up (plan of 2026-11-17)
     # plan of 2026-11-20: batches whose gradients are summed into one step (1: one batch a step, as every run before)
     accumulate: int = Field(1, ge=1)
+    # a candidate fix of the plan of 23 Nov (cause 1): each parameter's Adam step is multiplied by how consistently
+    # its gradient points one way, |first moment| / sqrt(second moment), bias-corrected, in [0, 1]
+    consistency_scaled: bool = False
 
 
 class LogSection(Strict):

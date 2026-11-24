@@ -126,7 +126,11 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
         if hasattr(trainable, "before_optimizer_step"):
             trainable.before_optimizer_step()  # a gradient the trainable corrects itself (the hybrid gate's projection)
         grad_norm = torch.nn.utils.clip_grad_norm_(trainable.parameters(), max_norm)
+        if optim.consistency_scaled:
+            before = [p.detach().clone() for group in optimizer.param_groups for p in group["params"]]
         optimizer.step()
+        if optim.consistency_scaled:
+            _scale_by_consistency(optimizer, before, tuple(optim.betas))
         trainable.after_optimizer_step()
         objective.update(out.counts)
 
@@ -180,6 +184,23 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
     if validation:
         summary["validation"] = validation
     return trainable, objective, summary
+
+
+@torch.no_grad()
+def _scale_by_consistency(optimizer, before: list, betas: tuple[float, float]) -> None:
+    """Shrink the step Adam has just taken, parameter by parameter, by |m| / sqrt(v) with both bias-corrected: 1 for
+    a gradient that always points the same way, near 0 for one that flips from batch to batch."""
+    index = 0
+    for group in optimizer.param_groups:
+        for p in group["params"]:
+            state = optimizer.state.get(p)
+            if state:
+                t = int(state["step"])
+                m = state["exp_avg"] / (1 - betas[0] ** t)
+                v = state["exp_avg_sq"] / (1 - betas[1] ** t)
+                ratio = (m.abs() / v.sqrt().clamp_min(1e-30)).clamp(max=1.0)
+                p.copy_(before[index] + (p - before[index]) * ratio)
+            index += 1
 
 
 def _grouped(source, accumulate: int):

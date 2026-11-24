@@ -6,10 +6,11 @@ import json
 import pytest
 import torch
 
-from lsae.config import RunConfig
+from lsae.config import NeuronMaskSection, RunConfig
 from lsae.data.tokens import save_token_file
 from lsae.evaluation.mask import evaluate_mask
 from lsae.run import evaluate_run, execute
+from lsae.trainables.mask import NeuronMask
 
 from conftest import BASE_CONFIG
 from helpers import tiny_model, tiny_tokens, unsettled
@@ -333,3 +334,33 @@ def test_a_two_phase_rate_holds_the_first_rate_for_a_third_of_the_run_and_the_se
     assert all(r["lr"] == pytest.approx(0.01) for r in rows[10:])                            # from a third of the run on
     with pytest.raises(ValueError):
         RunConfig.model_validate({**d, "optim": {**d["optim"], "lr_after": None}})
+
+
+# ------------------------------------------------------------------ candidate fixes (plan of 23 Nov, step 3)
+
+
+def test_clipping_the_per_token_kl_lowers_the_loss_by_what_the_worst_tokens_carried():
+    model = unsettled(tiny_model())
+    def loss(quantile):
+        section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "calibration_batches": 2, "kl_clip_quantile": quantile,
+                                                    "mask": {"kind": "threshold", "bandwidth": 0.2, "initial_active": 8.0}})
+        m = NeuronMask(section, model, first_position=1)
+        m.prepare([tokens(seed=0), tokens(seed=1)])
+        out = m.training_step(tokens(seed=2))
+        return float(out.task_loss), out.metrics["kl"]
+    plain, plain_metric = loss(None)
+    clipped, clipped_metric = loss(0.5)
+    assert clipped < plain and clipped_metric == pytest.approx(plain_metric)     # the log still shows the true KL
+    assert loss(1.0)[0] == pytest.approx(plain)
+
+
+def test_a_consistency_scaled_step_is_never_larger_than_adams_and_is_smaller_where_the_signal_flips(tmp_path):
+    def run(name, scaled):
+        d = mask_cfg(tmp_path / name, name=name, train_contexts=80).to_dict()
+        d["optim"]["consistency_scaled"] = scaled
+        d["trainable"]["instrument"] = True
+        d["log"]["snapshot_at"] = [0.0, 1.0]
+        execute(RunConfig.model_validate(d), model=unsettled(tiny_model()))
+        return torch.load(tmp_path / name / "runs" / name / "snapshots" / "step-000010.pt", weights_only=True)["trainable"]["path_length"]
+    adam, scaled = run("adam", False), run("scaled", True)
+    assert float(scaled.sum()) < float(adam.sum()) and float(scaled.sum()) > 0

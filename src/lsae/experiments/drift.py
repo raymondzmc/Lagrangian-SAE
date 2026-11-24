@@ -50,9 +50,10 @@ def _kl(model, mask, batches, first) -> float:
     return float(_kl_and_counts(model, mask, batches, first)[0].mean())
 
 
-def matched(model, mask, solve_rows, score_rows, batch_contexts: int, first: int, target: float) -> dict:
-    """KL and count at K: the common scale solved on ``solve_rows``, then ``score_rows`` scored."""
-    solved = solve_mask_scale(model, mask, solve_rows, batch_contexts, first, target)
+def matched(model, mask, solve_rows, score_rows, batch_contexts: int, first: int, target: float,
+            tolerance: float = 0.001) -> dict:
+    """KL and count at K: the common scale solved on ``solve_rows`` (to ``tolerance``, relative), then ``score_rows`` scored."""
+    solved = solve_mask_scale(model, mask, solve_rows, batch_contexts, first, target, tolerance=tolerance)
     mask.gate_scale = solved["gate_scale"]
     try:
         scored = evaluate_mask(model, mask, score_rows, batch_contexts, bool(first), str(_device(mask)))
@@ -193,11 +194,12 @@ def layer_damage(model, mask, start_threshold: torch.Tensor, solve_rows, score_r
 
 
 @torch.no_grad()
-def solve_layer_counts(model, mask, rows, batch_contexts: int, first: int, targets: list[float], rounds: int = 30,
-                       tolerance: float = 0.01) -> list[float]:
+def solve_layer_counts(model, mask, rows, batch_contexts: int, first: int, targets: list[float], rounds: int = 40,
+                       tolerance: float = 0.002) -> list[float]:
     """Scale each layer's thresholds so that the layer keeps ``targets[layer]`` neurons per token on ``rows``:
-    bisection on each layer's log scale at once (a layer's count moves a little with the layers before it, so the
-    bracket is widened whenever it no longer holds). Leaves the scaled thresholds in the mask; returns the counts."""
+    bisection on each layer's log scale at once (a layer's count moves a little with the layers before it, so a
+    layer can end outside ``tolerance``: the caller records the counts reached). Leaves the scaled thresholds in the
+    mask; returns the counts."""
     batches = _batches(rows, batch_contexts, _device(mask))
     base = mask.threshold.detach().clone()
     n = mask.n_layers
@@ -227,11 +229,11 @@ def budgets_or_choice(model, mask, start_threshold: torch.Tensor, solve_rows, sc
         with torch.no_grad():
             mask.threshold.copy_(start_threshold)
         s = matched(model, mask, solve_rows, score_rows, batch_contexts, first, target)
-        solve_layer_counts(model, mask, solve_rows, batch_contexts, first, d["active_per_layer"])
+        reached_a = solve_layer_counts(model, mask, solve_rows, batch_contexts, first, d["active_per_layer"])
         a = evaluate_mask(model, mask, score_rows, batch_contexts, bool(first), str(_device(mask)))
         with torch.no_grad():
             mask.threshold.copy_(drifted)
-        solve_layer_counts(model, mask, solve_rows, batch_contexts, first, s["active_per_layer"])
+        reached_b = solve_layer_counts(model, mask, solve_rows, batch_contexts, first, s["active_per_layer"])
         b = evaluate_mask(model, mask, score_rows, batch_contexts, bool(first), str(_device(mask)))
     finally:
         with torch.no_grad():
@@ -239,7 +241,9 @@ def budgets_or_choice(model, mask, start_threshold: torch.Tensor, solve_rows, sc
     return {"drifted": {"kl": d["kl"], "active": d["active"]}, "start": {"kl": s["kl"], "active": s["active"]},
             "start_choice_drifted_budgets": {"kl": a["kl"], "active": a["active"]},
             "drifted_choice_start_budgets": {"kl": b["kl"], "active": b["active"]},
-            "per_layer": {"drifted": d["active_per_layer"], "start": s["active_per_layer"]}}
+            "per_layer": {"drifted": d["active_per_layer"], "start": s["active_per_layer"]},
+            "largest_layer_miss": {"start_choice_drifted_budgets": max(abs(x / y - 1) for x, y in zip(reached_a, d["active_per_layer"])),
+                                   "drifted_choice_start_budgets": max(abs(x / y - 1) for x, y in zip(reached_b, s["active_per_layer"]))}}
 
 
 def starvation(model, mask, solve_rows, score_rows, batch_contexts: int, first: int, target: float) -> dict:
@@ -378,78 +382,110 @@ def merge_validation(run_dir) -> None:
 
 def one_step(model, mask, objective, train_rows, solve_rows, score_rows, batch_contexts: int, first: int, target: float,
              rates=(0.003, 0.01, 0.03, 0.1, 0.3), warm: int = 100, batches: int = 20, averaged: int = 200,
-             raw_moves=(0.001, 0.003, 0.01), betas=(0.9, 0.999), eps: float = 1e-8) -> dict:
+             raw_moves=(0.001, 0.003, 0.01), betas=(0.9, 0.999), eps: float = 1e-8, gap: int = 20, groups: int = 4,
+             tolerance: float = 1e-5) -> dict:
     """The one-step test on frozen thresholds. Adam's two running averages watch ``warm`` training batches without
-    anything moving. Then, with the change in KL at K on fixed validation rows as the measure, and the step undone
-    each time:
-    - real: for each of ``batches`` further batches, one Adam step at each rate from that batch's gradient;
-    - averaged: one Adam-scaled step at each rate from the gradient averaged over ``averaged`` batches;
-    - raw: the averaged gradient applied directly, scaled so that the largest threshold move is each of ``raw_moves``.
-    The gradient is the whole training loss's (KL and the count's hinge at ``objective``'s multiplier). For the
-    real step the share of (token, neuron) pairs whose state flips and the median relative change of a neuron's
-    count are recorded on the first batch, at the training gate."""
+    anything moving. Then, with the change in KL at K on fixed validation rows as the measure (the count matched to
+    ``tolerance``, far tighter than the scoring's 0.1%, so that matching does not hide a small step's effect), and
+    the step undone each time:
+    - real: ``batches`` measured batches, with ``gap`` unmeasured batches watched between them so that successive
+      measured steps do not share their momentum; at each, one Adam step at each rate;
+    - averaged: for each of ``groups`` disjoint sets of ``averaged`` batches, the mean gradient scaled by Adam's
+      second moment (no momentum: it is already a mean), one step at each rate;
+    - raw: the same mean gradients applied directly, scaled so that the largest threshold move is each of ``raw_moves``.
+    The gradient is the whole training loss's (KL and the count's hinge at ``objective``'s multiplier). Means and
+    standard errors are over measured batches (real) and over groups (averaged, raw); ``lag1`` is the correlation of
+    successive real changes. For the real step the share of (token, neuron) pairs whose state flips and the median
+    relative change of a neuron's count are recorded on the first measured batch, at the training gate.
+    ``hinge_on_share``: the share of batches whose count was over K, where the count term has a gradient."""
     device = _device(mask)
     stream = _batches(train_rows, batch_contexts, device)
-    if len(stream) < warm + batches + averaged:
-        raise ValueError(f"the one-step test needs {warm + batches + averaged} training batches; {len(stream)} given")
+    needed = warm + batches * (gap + 1) + groups * averaged
+    if len(stream) < needed:
+        raise ValueError(f"the one-step test needs {needed} training batches; {len(stream)} given")
     theta = mask.threshold.detach().clone()
     m, v = torch.zeros_like(theta), torch.zeros_like(theta)
-    t = 0
+    t, hinge = 0, []
 
-    def watch(grad):
+    def grad(tokens):
+        with torch.no_grad():
+            hinge.append(float(mask.masked_logits(tokens)[1][:, first:].sum(-1).mean()) > target)
+        return _threshold_grad(mask, tokens, objective)
+
+    def watch(g):
         nonlocal m, v, t
         t += 1
-        m = betas[0] * m + (1 - betas[0]) * grad
-        v = betas[1] * v + (1 - betas[1]) * grad * grad
+        m = betas[0] * m + (1 - betas[0]) * g
+        v = betas[1] * v + (1 - betas[1]) * g * g
 
-    def direction(first_moment):
-        return (first_moment / (1 - betas[0] ** t)) / ((v / (1 - betas[1] ** t)).sqrt() + eps)
+    def second():
+        return (v / (1 - betas[1] ** t)).sqrt() + eps
 
     def at(new_theta) -> float:
         with torch.no_grad():
             mask.threshold.copy_(new_theta.clamp_min(0.0))
         try:
-            return matched(model, mask, solve_rows, score_rows, batch_contexts, first, target)["kl"]
+            return matched(model, mask, solve_rows, score_rows, batch_contexts, first, target, tolerance)["kl"]
         finally:
             with torch.no_grad():
                 mask.threshold.copy_(theta)
 
-    def kept(tokens):
+    def flips(tokens, new_theta) -> tuple[float, float]:
         with torch.no_grad():
-            return mask.kept(tokens)[:, first:]
+            before = mask.kept(tokens)[:, first:]
+            mask.threshold.copy_(new_theta.clamp_min(0.0))
+            try:
+                after = mask.kept(tokens)[:, first:]
+            finally:
+                mask.threshold.copy_(theta)
+        counts_before, counts_after = before.flatten(0, 1).double().sum(0), after.flatten(0, 1).double().sum(0)
+        relative = ((counts_after - counts_before).abs() / counts_before.clamp_min(1.0)).flatten()
+        return float((before != after).double().mean()), float(relative.median())
 
+    def summary(values) -> dict:
+        values = np.array(values, dtype=float)
+        se = float(values.std(ddof=1) / np.sqrt(len(values))) if len(values) > 1 else float("nan")
+        return {"mean": float(values.mean()), "standard_error": se}
+
+    position = 0
     for tokens in stream[:warm]:
-        watch(_threshold_grad(mask, tokens, objective))
+        watch(grad(tokens))
+    position = warm
     base = at(theta)
     real = {rate: {"rate": rate, "changes": []} for rate in rates}
-    for index, tokens in enumerate(stream[warm:warm + batches]):
-        watch(_threshold_grad(mask, tokens, objective))
-        step = direction(m)
+    for index in range(batches):
+        for tokens in stream[position:position + gap]:
+            watch(grad(tokens))
+        tokens = stream[position + gap]
+        position += gap + 1
+        watch(grad(tokens))
+        step = (m / (1 - betas[0] ** t)) / second()
         for rate in rates:
             real[rate]["changes"].append(at(theta - rate * step) - base)
             if index == 0:
-                before = kept(tokens)
-                with torch.no_grad():
-                    mask.threshold.copy_((theta - rate * step).clamp_min(0.0))
-                after = kept(tokens)
-                with torch.no_grad():
-                    mask.threshold.copy_(theta)
-                counts_before, counts_after = before.flatten(0, 1).double().sum(0), after.flatten(0, 1).double().sum(0)
-                relative = ((counts_after - counts_before).abs() / counts_before.clamp_min(1.0)).flatten()
-                real[rate]["flipped_share"] = float((before != after).double().mean())
-                real[rate]["median_relative_count_change"] = float(relative.median())
+                real[rate]["flipped_share"], real[rate]["median_relative_count_change"] = flips(tokens, theta - rate * step)
     for row in real.values():
-        values = np.array(row["changes"])
-        row["mean"] = float(values.mean())
-        row["standard_error"] = float(values.std(ddof=1) / np.sqrt(len(values))) if len(values) > 1 else float("nan")
-    mean_grad = sum(_threshold_grad(mask, tokens, objective) for tokens in stream[warm + batches:warm + batches + averaged]) / averaged
-    scaled = direction(mean_grad)   # the averaged gradient in place of the first moment, the same second moment
-    out_averaged = [{"rate": rate, "change": at(theta - rate * scaled) - base} for rate in rates]
-    largest = float(mean_grad.abs().max())
-    out_raw = [{"move": move, "change": (at(theta - (move / largest) * mean_grad) - base) if largest > 0 else 0.0}
-               for move in raw_moves]
-    return {"base_kl": base, "counts": {"warm": warm, "batches": batches, "averaged": averaged},
-            "real": list(real.values()), "averaged": out_averaged, "raw": out_raw}
+        row.update(summary(row["changes"]))
+        c = np.array(row["changes"])
+        row["lag1"] = float(np.corrcoef(c[:-1], c[1:])[0, 1]) if len(c) > 2 and c.std() > 0 else float("nan")
+    out_averaged = {rate: {"rate": rate, "changes": []} for rate in rates}
+    out_raw = {move: {"move": move, "changes": [], "median_move": []} for move in raw_moves}
+    for _ in range(groups):
+        mean_grad = sum(grad(tokens) for tokens in stream[position:position + averaged]) / averaged
+        position += averaged
+        scaled = mean_grad / second()
+        for rate in rates:
+            out_averaged[rate]["changes"].append(at(theta - rate * scaled) - base)
+        largest = float(mean_grad.abs().max())
+        for move in raw_moves:
+            delta = (move / largest) * mean_grad if largest > 0 else torch.zeros_like(mean_grad)
+            out_raw[move]["changes"].append(at(theta - delta) - base)
+            out_raw[move]["median_move"].append(float(delta.abs().median()))
+    for row in list(out_averaged.values()) + list(out_raw.values()):
+        row.update(summary(row["changes"]))
+    return {"base_kl": base, "tolerance": tolerance, "hinge_on_share": float(np.mean(hinge)),
+            "counts": {"warm": warm, "batches": batches, "averaged": averaged, "gap": gap, "groups": groups},
+            "real": list(real.values()), "averaged": list(out_averaged.values()), "raw": list(out_raw.values())}
 
 
 def which_tokens(model, mask, solve_rows, score_rows, batch_contexts: int, first: int, target: float) -> dict:

@@ -211,25 +211,28 @@ def test_the_one_step_test_tries_each_rate_on_each_batch_and_puts_the_thresholds
     model = unsettled(tiny_model())
     m, _ = drifted(model, spread=0.3)
     before = m.threshold.detach().clone()
-    train = tiny_tokens(8 * 12, seed=11)
+    train = tiny_tokens(8 * 20, seed=11)
     r = drift.one_step(model, m, _objective(), train, SOLVE, SCORE, 8, 1, 16.0, rates=(0.0, 0.01, 0.3),
-                       warm=4, batches=3, averaged=4, raw_moves=(0.001, 0.01))
-    assert torch.equal(before, m.threshold.detach()) and m.threshold.grad is None
+                       warm=4, batches=3, averaged=3, raw_moves=(0.001, 0.01), gap=1, groups=2)
+    assert torch.equal(before, m.threshold.detach()) and m.threshold.grad is None and m.gate_scale == 1.0
     a = {row["rate"]: row for row in r["real"]}
     assert set(a) == {0.0, 0.01, 0.3} and all(len(row["changes"]) == 3 for row in a.values())
     assert a[0.0]["mean"] == 0.0 and a[0.0]["flipped_share"] == 0.0                     # no step, no change
     assert a[0.3]["flipped_share"] > a[0.01]["flipped_share"] > 0                        # a larger step flips more
-    assert [row["rate"] for row in r["averaged"]] == [0.0, 0.01, 0.3] and r["averaged"][0]["change"] == 0.0
-    assert [row["move"] for row in r["raw"]] == [0.001, 0.01]
-    assert r["base_kl"] > 0 and r["counts"] == {"warm": 4, "batches": 3, "averaged": 4}
+    b = {row["rate"]: row for row in r["averaged"]}
+    assert all(len(row["changes"]) == 2 for row in b.values()) and b[0.0]["mean"] == 0.0 and "standard_error" in b[0.3]
+    c = {row["move"]: row for row in r["raw"]}
+    assert set(c) == {0.001, 0.01} and all(len(row["changes"]) == 2 for row in c.values())
+    assert all(x <= 0.001 + 1e-9 for x in c[0.001]["median_move"])                       # the largest move is the named one
+    assert r["base_kl"] > 0 and r["counts"] == {"warm": 4, "batches": 3, "averaged": 3, "gap": 1, "groups": 2}
+    assert 0 <= r["hinge_on_share"] <= 1
 
 
-def test_the_averaged_step_uses_more_batches_than_the_real_one_so_they_differ():
+def test_the_one_step_test_refuses_too_few_training_batches():
     model = unsettled(tiny_model())
-    m, _ = drifted(model, spread=0.3)
-    r = drift.one_step(model, m, _objective(), tiny_tokens(8 * 12, seed=11), SOLVE, SCORE, 8, 1, 16.0, rates=(0.1,),
-                       warm=4, batches=3, averaged=4, raw_moves=(0.01,))
-    assert r["averaged"][0]["change"] != r["real"][0]["changes"][0]
+    m, _ = drifted(model)
+    with pytest.raises(ValueError):
+        drift.one_step(model, m, _objective(), tiny_tokens(8 * 5, seed=11), SOLVE, SCORE, 8, 1, 16.0, warm=4, batches=3, averaged=3, gap=1, groups=2)
 
 
 def test_which_tokens_gives_the_worst_hundredths_share_of_the_kl_and_the_kl_at_each_position():

@@ -27,8 +27,12 @@ from lsae.run import load_run
 
 K30 = "K35016-s42"
 FAST, SLOW, INST = f"nq-M-dual-snap-{K30}", f"nq-M-dual-lr0.01-{K30}", f"nq-M-dual-inst-{K30}"
-STARTS = (("qwen 30%, start", FAST, 0), ("qwen 30%, rate-0.01 mask", SLOW, None),
-          ("qwen 5%, start", "nq-M-dual-snap-K5832-s42", 0), ("gpt2 30%, start", "ng-M-dual-snap-K11064-s42", 0))
+# (label, run, snapshot step or None for the final checkpoint, the multiplier the step is taken at). A starting mask's
+# own multiplier is 0 (training has not begun); the step is taken at the value training had reached by step 100
+# (the mean of steps 95 to 105 in that run's log), and at 0 beside it for the cell R1 reads.
+STARTS = (("qwen 30%, start", FAST, 0, 0.3807), ("qwen 30%, start, multiplier 0", FAST, 0, 0.0),
+          ("qwen 30%, rate-0.01 mask", SLOW, None, None),
+          ("qwen 5%, start", "nq-M-dual-snap-K5832-s42", 0, 1.2033), ("gpt2 30%, start", "ng-M-dual-snap-K11064-s42", 0, 0.2343))
 
 
 def loaded(runs: Path, name: str, step: int | None, models: dict):
@@ -68,19 +72,23 @@ def main() -> None:
     args = parser.parse_args()
     q = args.quick
     sizes = {"solve": 16, "score": 16} if q else {"solve": 48, "score": 96}
-    step = dict(warm=2, batches=1, averaged=2, rates=(0.1,), raw_moves=(0.01,)) if q else {}
+    step = dict(warm=2, batches=2, averaged=2, rates=(0.1,), raw_moves=(0.01,), gap=1, groups=2) if q else {}
+    shape = dict(warm=100, batches=20, averaged=200, gap=20, groups=4) | {k: v for k, v in step.items() if k in ("warm", "batches", "averaged", "gap", "groups")}
     out, models = {"quick": q, "sizes": sizes}, {}
 
     out["one_step"] = {}
-    for label, name, at in STARTS:
+    for label, name, at, multiplier in STARTS:
         cfg, store, model, mask, objective, first = loaded(args.runs, name, at, models)
+        if multiplier is not None:
+            for term in objective.terms:
+                term.controller.value = multiplier
         b = cfg.data.batch_contexts
         val = store.rows(cfg.data.val)
-        need = (step.get("warm", 100) + step.get("batches", 20) + step.get("averaged", 200)) * b
+        need = (shape["warm"] + shape["batches"] * (shape["gap"] + 1) + shape["groups"] * shape["averaged"]) * b
         r = drift.one_step(model, mask, objective, store.rows(cfg.data.train)[:need], val[:sizes["solve"]],
                            val[sizes["solve"]:sizes["solve"] + sizes["score"]], b, first, mask_budget(cfg),
                            betas=tuple(cfg.optim.betas), eps=cfg.optim.eps, **step)
-        out["one_step"][label] = {"run": name, "step": at, **r}
+        out["one_step"][label] = {"run": name, "step": at, "multiplier": objective.terms[0].controller.value, **r}
         print(f"one-step {label}: base {r['base_kl']:.4f} " + " ".join(f"{x['rate']:g}:{x['mean']:+.4f}" for x in r["real"]), flush=True)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.with_suffix(".partial.json").write_text(json.dumps(out, indent=1))
@@ -98,6 +106,9 @@ def main() -> None:
     out["which_tokens"]["rate 0.01"] = drift.which_tokens(model, mask, solve, score, b, first, target)
     steps = (500, 1000) if q else tuple(range(500, 2501, 250))
     out["averaging"] = drift.averaged_snapshots(args.runs / FAST, model, steps=steps, sizes=sizes)
+    # the rate-0.01 mask on the averaging read's own rows: R2 compares the averaged mask with it
+    reference = drift.matched(model, mask, val[:sizes["solve"]], val[sizes["solve"]:sizes["solve"] + sizes["score"]], b, first, target)
+    out["averaging"]["rate_0.01_mask_same_rows"] = {"kl": reference["kl"], "active": reference["active"]}
     print("which tokens, damage, averaging: done", flush=True)
 
     try:
@@ -115,15 +126,16 @@ def instrumented(args, out: dict, models: dict, q: bool) -> None:
         states = [torch.load(p, map_location="cpu", weights_only=True) for p in snaps]
         rows = store.rows(cfg.data.val)[600:600 + (16 if q else 64)]
         inst = []
-        for previous, state in zip(states, states[1:]):
+        for index, (previous, state) in enumerate(zip(states, states[1:])):
             window = {key: state["trainable"][key] - previous["trainable"][key] for key in ("path_length", "reversals")}
             window["threshold"] = state["trainable"]["threshold"]
             entry = {"from": previous["step"], "to": state["step"],
                      **drift.movement(previous["trainable"], window, state["step"] - previous["step"])}
             if state["step"] in (states[1]["step"], 1500, states[-1]["step"]):
-                snap = drift._load_snapshot(mask, snaps[states.index(state)])
+                snap = drift._load_snapshot(mask, snaps[index + 1])
                 objective.load_state(snap["objective"])
                 entry["half_batch_sign_agreement"] = half_agreement(mask, objective, rows, cfg.data.batch_contexts)
+                entry["half_batch_sign_agreement_kl_only"] = half_agreement(mask, None, rows, cfg.data.batch_contexts)
             inst.append(entry)
         out["instrumented"] = inst
 

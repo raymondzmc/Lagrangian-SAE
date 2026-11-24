@@ -68,3 +68,37 @@ def test_the_pilot_says_yes_only_for_a_monotone_curve_that_ends_at_the_model_and
     assert ds.pilot_answer(curve[:2] + [(0.1, 0.4)] + curve[3:], 1.0, [0.6] * 3, [0.1] * 3)["answer"] == "no"
     assert ds.pilot_answer(curve, 1.0, [0.6] * 3, [0.4] * 3)["answer"] == "no"
     assert ds.pilot_answer(curve, 0.97, [0.6] * 3, [0.1] * 3)["answer"] == "no"
+
+
+# ------------------------------------------------------------------ stage C's design check (one-run plan of 24 Nov)
+
+
+def test_a_fixed_circuit_has_the_same_size_on_both_axes_and_a_per_token_mask_uses_more_distinct_neurons():
+    model = unsettled(tiny_model())
+    pairs = synthetic_pairs()
+    keep = torch.zeros(2, 32, dtype=torch.bool)
+    keep[0, :5] = True
+    keep[1, :3] = True
+    fixed = ds.static_score(model, keep, pairs)
+    assert fixed["active"] == 8.0 and fixed["distinct"] == 8
+    m = make(model, kind="topk_layer", k=[4, 4])
+    m.prepare([p.clean for p in pairs])
+    assert ds.distinct_neurons(model, m, pairs) > 8      # 8 a token, but not the same 8 on every token
+
+
+def test_a_fixed_circuit_of_every_neuron_is_the_model_and_of_none_is_the_empty_circuit():
+    model = unsettled(tiny_model())
+    pairs = synthetic_pairs()
+    assert ds.static_score(model, torch.ones(2, 32, dtype=torch.bool), pairs)["faithfulness"] == pytest.approx(1.0, abs=1e-5)
+    assert ds.static_score(model, torch.zeros(2, 32, dtype=torch.bool), pairs)["faithfulness"] == pytest.approx(0.0, abs=1e-5)
+
+
+def test_task_attribution_is_one_score_a_neuron_from_the_answers_logit_difference():
+    model = unsettled(tiny_model())
+    pairs = synthetic_pairs()
+    scores = ds.task_attribution(model, pairs)
+    assert scores.shape == (2, 32) and bool((scores >= 0).all()) and float(scores.sum()) > 0
+    same = [ds.Pairs(p.clean, p.clean, p.right, p.wrong) for p in pairs]      # no difference to the counterfactual: no score
+    assert float(ds.task_attribution(model, same).sum()) == 0.0
+    keep = ds.top_neurons(scores, 8)
+    assert keep.shape == (2, 32) and int(keep.sum()) == 8

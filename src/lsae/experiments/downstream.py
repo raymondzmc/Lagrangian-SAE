@@ -177,3 +177,72 @@ def pilot_answer(curve_b: list[tuple[float, float]], full_point: float, lead_tra
     shape = monotone(curve_b) and abs(full_point - 1.0) <= 0.01
     control = statistics.fmean(lead_random) < 0.5 * statistics.fmean(lead_trained)
     return {"curve_ok": shape, "control_ok": control, "answer": "yes" if shape and control else "no"}
+
+
+# ---------------------------------------------------------------------- stage C's shared size axis (one-run plan, 24 Nov)
+# Every method chooses among MLP neurons only, attention is left intact, and a dropped neuron takes its value on the
+# counterfactual prompt. Size is reported two ways: neurons active per token (``score``'s "active"), and distinct
+# neurons used anywhere on the task. For a fixed circuit the two are equal.
+
+
+@torch.no_grad()
+def distinct_neurons(model, mask, pairs: list[Pairs], batch: int = 64, first: int = 1) -> int:
+    """The number of neurons ``mask`` keeps on at least one scored token of ``pairs``."""
+    ever = None
+    for p in chunks(pairs, batch):
+        kept = mask.kept(p.clean, counterfactual=p.counterfactual)[:, first:].flatten(0, 1).any(0)
+        ever = kept if ever is None else ever | kept
+    return int(ever.sum())
+
+
+@torch.no_grad()
+def static_score(model, keep: torch.Tensor, pairs: list[Pairs], batch: int = 64) -> dict:
+    """Faithfulness of a fixed circuit: the neurons of ``keep`` ([layers, neurons]) run on the clean prompt at every
+    token, all others take their counterfactual value. Its size is the same on both axes."""
+    full, empty, circuit, n = 0.0, 0.0, 0.0, 0
+    layers = model.cfg.n_layers
+    keep = keep.to(pairs[0].clean.device)
+    for p in chunks(pairs, batch):
+        patched = {layer: forward(model, p.counterfactual, capture={(layer, "mlp_post")}, logits=False).captured[layer, "mlp_post"]
+                   for layer in range(layers)}
+        full += logit_difference(forward(model, p.clean).logits, p).sum().item()
+        empty += logit_difference(forward(model, p.clean, mlp_post=lambda layer, acts: patched[layer]).logits, p).sum().item()
+        circuit += logit_difference(forward(model, p.clean, mlp_post=lambda layer, acts: torch.where(keep[layer], acts, patched[layer])).logits, p).sum().item()
+        n += len(p.right)
+    full, empty, circuit = full / n, empty / n, circuit / n
+    size = int(keep.sum())
+    return {"examples": n, "faithfulness": (circuit - empty) / (full - empty), "active": float(size), "distinct": size,
+            "share": size / (layers * model.cfg.d_mlp)}
+
+
+def task_attribution(model, pairs: list[Pairs], batch: int = 64, first: int = 1) -> torch.Tensor:
+    """One score a neuron, [layers, neurons]: the mean over examples and scored positions of |a - a'| |dm/da|, with a
+    and a' the neuron's activation on the clean and the counterfactual prompt and m the answer's logit difference at
+    the last position. The derivative is the total one, through every later layer (attribution patching at neuron
+    level; the pilot of 18 Nov used the prompt's loss and a cut gradient)."""
+    layers = model.cfg.n_layers
+    total, n = None, 0
+    for p in chunks(pairs, batch):
+        with torch.no_grad():
+            other = {layer: forward(model, p.counterfactual, capture={(layer, "mlp_post")}, logits=False).captured[layer, "mlp_post"]
+                     for layer in range(layers)}
+        values, shifts = {}, {}
+
+        def shift(layer: int, acts: torch.Tensor) -> torch.Tensor:
+            values[layer] = acts.detach()
+            shifts[layer] = torch.zeros_like(acts, requires_grad=True)
+            return acts + shifts[layer]
+
+        with torch.enable_grad():
+            m = logit_difference(forward(model, p.clean, mlp_post=shift).logits, p).sum()
+            grads = torch.autograd.grad(m, [shifts[layer] for layer in range(layers)])
+        score = torch.stack([((values[layer] - other[layer]).abs() * grads[layer].abs())[:, first:].sum((0, 1)) for layer in range(layers)])
+        total = score if total is None else total + score
+        n += p.clean.shape[0] * (p.clean.shape[1] - first)
+    return (total / n).detach()
+
+
+def top_neurons(scores: torch.Tensor, size: int) -> torch.Tensor:
+    """The ``size`` neurons with the highest score, as a [layers, neurons] mask."""
+    chosen = scores.flatten().topk(size).indices
+    return torch.zeros(scores.numel(), dtype=torch.bool, device=scores.device).scatter_(0, chosen, True).view_as(scores)

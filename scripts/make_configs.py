@@ -28,6 +28,7 @@ GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.t
               "onerun-step2": lambda: onerun.step2_configs(
                   good_multiplier=neurons.finals_by_name("runs", "nq-M-dual-lr0.01-K35016-s42")["nq-M-dual-lr0.01-K35016-s42"]["objective"]["active"]["final"],
                   worst_multiplier=__import__("torch").load("runs/nq-M-dual-snap-K35016-s42/snapshots/step-001500.pt", weights_only=True, map_location="cpu")["objective"][0]["value"]),
+              "onerun-stA-seeds": lambda: onerun.stage_a_seed_configs([f for n, f in neurons.finals_by_name("runs").items() if neurons._NAME.fullmatch(n) and n.split("-")[0] in neurons.SETTINGS]),
               "onerun-inst": lambda: [onerun.instrumented_config()],
               "onerun-pilots": lambda: onerun.correction_pilot_configs({p.parent.name for p in __import__("pathlib").Path("runs").glob("*/final.json")}),
               "neurons-rate": neurons.rate_configs,

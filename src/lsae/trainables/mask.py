@@ -71,9 +71,10 @@ class NeuronMask(nn.Module):
             self._greedy_clean = None  # the unmodified model's output on the calibration batch in use
         if cfg.correction is not None:
             d = model.cfg.d_model
-            self.correction_weight = nn.Parameter(torch.zeros(self.n_layers, d, d))
+            if cfg.correction != "recon":  # the bypass from the MLP's input; the re-mixing-only form has none
+                self.correction_weight = nn.Parameter(torch.zeros(self.n_layers, d, d))
             self.correction_bias = nn.Parameter(torch.zeros(self.n_layers, d))
-            if cfg.correction == "recon_skip":
+            if cfg.correction in ("recon_skip", "recon"):
                 self.correction_recon = nn.Parameter(torch.eye(d).repeat(self.n_layers, 1, 1))
         if cfg.train == "correction":
             for name in ("threshold", "log_alpha"):
@@ -377,9 +378,11 @@ class NeuronMask(nn.Module):
         return logits, counts, kept
 
     def _correct(self, layer: int, mlp_in: torch.Tensor, written: torch.Tensor) -> torch.Tensor:
-        if self.cfg.correction == "recon_skip":
+        if self.cfg.correction in ("recon_skip", "recon"):
             written = written @ self.correction_recon[layer]
-        return written + mlp_in @ self.correction_weight[layer] + self.correction_bias[layer]
+        if self.cfg.correction != "recon":
+            written = written + mlp_in @ self.correction_weight[layer]
+        return written + self.correction_bias[layer]
 
     @torch.no_grad()
     def kept(self, tokens: torch.Tensor, counterfactual: torch.Tensor | None = None) -> torch.Tensor:

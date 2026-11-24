@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 
 from lsae.config import RunConfig
-from lsae.experiments import controller, crosslayer, dead, finetune, neuron_ablations, neurons, scale, screen, t1, t2, t3, t4, t5
+from lsae.experiments import onerun, controller, crosslayer, dead, finetune, neuron_ablations, neurons, scale, screen, t1, t2, t3, t4, t5
 
 GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.timing_configs,
               "t2": t2.configs, "t1s": t1.supplement_configs, "t1-followup": lambda: t1.followup_configs() + t1.c_extension_configs(), "t3": t3.static_configs,
@@ -25,6 +25,10 @@ GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.t
               "neurons-timing": neurons.timing_configs, "neurons-drift": neurons.drift_configs,
               "neurons-diag0": lambda: neurons.diagnosis_configs(0) + neurons.diagnosis_configs("check"),
               "neurons-diag2": lambda: neurons.diagnosis_configs(2, final_multiplier=neurons.finals_by_name("runs", "nq-M-dual-K35016-s42")["nq-M-dual-K35016-s42"]["objective"]["active"]["final"]),
+              "onerun-step2": lambda: onerun.step2_configs(
+                  good_multiplier=neurons.finals_by_name("runs", "nq-M-dual-lr0.01-K35016-s42")["nq-M-dual-lr0.01-K35016-s42"]["objective"]["active"]["final"],
+                  worst_multiplier=__import__("torch").load("runs/nq-M-dual-snap-K35016-s42/snapshots/step-001500.pt", weights_only=True, map_location="cpu")["objective"][0]["value"]),
+              "onerun-pilots": lambda: onerun.correction_pilot_configs({p.parent.name for p in __import__("pathlib").Path("runs").glob("*/final.json")}),
               "neurons-rate": neurons.rate_configs,
               "neurons-rate2": lambda: neurons.rate_configs(neurons.REMAINING_CELLS, momentum=False),
               "neurons-fair-pilots": neurons.fair_pilot_configs,

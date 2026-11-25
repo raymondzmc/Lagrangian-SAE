@@ -1080,12 +1080,169 @@ def neuron_rate_table(finals: list[dict], runs: Path) -> None:
               f"{', '.join(format(x, '+.1%') for x in v['by_seed']) if v else ''} | {v['standing'] + f' (mean {v[chr(109)+chr(101)+chr(97)+chr(110)]:+.1%})' if v else ''} |")
 
 
-TABLES = {"neuron-rates": neuron_rate_table, "neuron-diagnosis": neuron_diagnosis_table, "neuron-drift": neuron_drift_table, "neuron-joint": neuron_joint_table, "gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables, "neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
+def neuron_all_table(finals: list[dict], runs: Path) -> None:
+    """Every arm that has run under the neuron plans (lead author, 25 Nov): test KL at a matched count per model and
+    share, with what each arm trains; then the loss increase for the same rows and cells. Everything is read from
+    ``runs/`` (results, configs, the circuit check's files); ``lsae.experiments.allarms`` holds the grouping and flags."""
+    import yaml
+
+    from lsae.experiments import allarms as A
+    from lsae.experiments import neurons as N
+
+    cols = A.columns()
+    col_of = {(model, k): i for i, (model, _, k) in enumerate(cols)}
+    named = [f for f in finals if A.run_key(f["run"])]
+    reading = N.rate_reading([f for f in named if f["run"].split("-")[0] not in A.T3], N.REMAINING_CELLS + N.RATE_CELLS)
+    kept = {(A.MODEL_OF[test], k): c["rate"] for (test, k), c in reading["cells"].items()}
+    configs: dict = {}
+
+    def config_of(directory: Path) -> dict | None:
+        if directory not in configs:
+            path = directory / "config.yaml"
+            configs[directory] = yaml.safe_load(path.read_text()) if path.exists() else None
+        return configs[directory]
+
+    later = {A.run_key(f["run"])[1] for f in named if A.run_key(f["run"])[0] not in A.T3}
+    rows: dict = {}
+    outside: list[str] = []
+
+    def add(final: dict, directory: Path, set_aside: str | None = None) -> None:
+        test, arm, k, seed = A.run_key(final["run"])
+        model = A.MODEL_OF[test]
+        if (model, k) not in col_of:
+            outside.append(final["run"])
+            return
+        if test in A.T3 and arm in later and set_aside is None:
+            return   # run again under the later plans: shown there, at a matched count
+        config = config_of(directory)
+        start = (config or {}).get("run", {}).get("init_from")
+        source_dir = runs / Path(start).name if start else None
+        source = config_of(source_dir) if source_dir else None
+        source_final = json.loads((source_dir / "final.json").read_text()) if source_dir and (source_dir / "final.json").exists() else None
+        variant = f"set aside: {set_aside}" if set_aside else "twice the steps" if test in A.DOUBLED else "T3's run" if test in A.T3 else ""
+        rows.setdefault((arm, variant), {}).setdefault((model, k), []).append(
+            {"final": final, "config": config, "seed": seed, "test": test, "set_aside": set_aside is not None,
+             "threshold_rate": A.threshold_rate(config, final["steps"], source) if config else None,
+             "parameters": A.trained_parameters(config, model, final["steps"]) if config else None,
+             "steps": A.steps_text(final["steps"], source_final["steps"] if source_final else None),
+             "rate": A.rate_text(config, final["steps"], source) if config else "?"})
+
+    for f in named:
+        add(f, runs / f["run"])
+    for path in sorted((runs / "_superseded").glob("*/*/final.json")):
+        f = json.loads(path.read_text())
+        if A.run_key(f.get("run", "")):
+            add(f, path.parent, set_aside=path.parent.parent.name)
+    failed: dict = {}
+    for directory in sorted(runs.iterdir()):
+        key = A.run_key(directory.name)
+        if key and directory.is_dir() and not (directory / "final.json").exists():
+            test, arm, k, seed = key
+            variant = "twice the steps" if test in A.DOUBLED else ""
+            failed.setdefault((arm, variant), {}).setdefault((A.MODEL_OF[test], k), []).append(directory.name)
+            rows.setdefault((arm, variant), {})
+
+    def superseded(arm: str, variant: str, cell: tuple, members: list[dict]) -> bool:
+        if any(m["set_aside"] for m in members):
+            return True
+        if variant == "" and cell in rows.get((arm, "twice the steps"), {}):
+            return True
+        return any(cell in rows.get((arm + N.TUNED.removeprefix(N.JOINT_COMPETITOR), v), {}) for v in ("", "twice the steps"))
+
+    def by_model(row: dict, field) -> str:
+        values: dict = {}
+        for (model, _), members in row.items():
+            values.setdefault(model, set()).update(field(m) for m in members if m["config"])
+        distinct = {tuple(sorted(v)) for v in values.values()}
+        if len(distinct) == 1:
+            return " or ".join(next(iter(distinct)))
+        return "; ".join(f"{A.MODEL_NAMES[m]}: {' or '.join(sorted(values[m]))}" for m in ("gpt2", "qwen", "qwen15") if values.get(m))
+
+    def meta(row: dict) -> list[str]:
+        if not row:
+            return ["", "", "", ""]
+        return [by_model(row, lambda m: A.count_text(m["parameters"][0])), by_model(row, lambda m: A.count_text(m["parameters"][1])),
+                by_model(row, lambda m: m["steps"]), by_model(row, lambda m: m["rate"])]
+
+    # the circuit check: faithfulness on MIB IOI (GPT-2 small), from the design check's and the pilot's own files
+    circuit: dict = {}
+    share_k = {k: (model, k) for model, _, k in cols if model == "gpt2"}
+
+    def circuit_add(label: str, k: int, value: float, flags: str = "") -> None:
+        if k in share_k:
+            circuit.setdefault(label, {}).setdefault(share_k[k], {"values": [], "flags": flags})["values"].append(value)
+
+    for file, tag in (("stC-design-gpt2/final.json", "design check"), ("stC-design-gpt2/prompt_baseline.json", "design check, per-prompt baselines")):
+        path = runs / file
+        if path.exists():
+            for r in json.loads(path.read_text())["rows"]:
+                if tag.endswith("baselines") and not r["arm"].startswith("prompt-"):
+                    continue
+                circuit_add(f"{r['arm']} ({tag})", r["k"], r["faithfulness"])
+    pilot = runs / "g4-pilot-gpt2/final.json"
+    if pilot.exists():
+        for arm, members in json.loads(pilot.read_text())["arms"].items():
+            for r in members:
+                circuit_add(f"{arm} (pilot of 18 Nov)", r["k"], r["faithfulness"], flags="s")
+
+    head = "| Arm (config name) | What it is | Selection trained | Weights added | Steps | Rate | " + " | ".join(
+        f"{A.MODEL_NAMES[model]} {share:.0%}" for model, share, _ in cols) + " |"
+    rule = "|" + "---|" * (6 + len(cols))
+
+    def table(value, title: str, with_meta: bool) -> None:
+        print(f"\n### {title}\n")
+        print(head if with_meta else "| Arm (config name) | " + " | ".join(f"{A.MODEL_NAMES[m]} {s:.0%}" for m, s, _ in cols) + " |")
+        print(rule if with_meta else "|" + "---|" * (1 + len(cols)))
+        group = None
+        for key in sorted(rows, key=A.row_order):
+            arm, variant = key
+            if A.group_of(arm) != group:
+                group = A.group_of(arm)
+                print(f"| **{A.GROUPS[group]}** |" + " |" * ((5 if with_meta else 0) + len(cols)))
+            cells = [""] * len(cols)
+            for cell, members in rows[key].items():
+                cells[col_of[cell]] = value(arm, variant, cell, members)
+            for cell, names in failed.get(key, {}).items():
+                if with_meta and cell in col_of:
+                    cells[col_of[cell]] = (cells[col_of[cell]] + " " if cells[col_of[cell]] else "no result ") + "f"
+            label = f"`{arm}`" + (f" ({variant})" if variant else "")
+            print("| " + " | ".join([label] + ([A.name_of(arm)] + meta(rows[key]) if with_meta else []) + cells) + " |")
+        if with_meta:
+            print(f"| **{A.GROUPS[-1]}** (cells: faithfulness on MIB IOI, higher is better; not KL) |" + " |" * (5 + len(cols)))
+            for label, found in circuit.items():
+                cells = [""] * len(cols)
+                for cell, c in found.items():
+                    flags = ("1" if len(c["values"]) == 1 else "") + c["flags"]
+                    cells[col_of[cell]] = f"{A.mean_spread(c['values'], 3)} ({len(c['values'])}) {flags}".strip()
+                print("| " + " | ".join([label, "", "", "", "", ""] + cells) + " |")
+
+    def kl_cell(arm, variant, cell, members) -> str:
+        flags = A.cell_flags(members, cell[1], kept.get(cell), superseded(arm, variant, cell, members))
+        return f"{A.mean_spread([A.scored(m['final'])['kl'] for m in members])} ({len(members)}) {flags}".strip()
+
+    def loss_cell(arm, variant, cell, members) -> str:
+        return A.mean_spread([A.scored(m["final"])["ce_delta"] for m in members], 3)
+
+    print("Generated by `scripts/tables.py neuron-all` from `runs/`. Each cell: test KL at a matched count, mean ± standard "
+          "deviation over seeds, (number of seeds), flags. An empty cell was never run. Selection trained: thresholds or gates; "
+          "weights added: the add-on's matrices, scalars and offsets. Steps \"a + b\": b steps on a mask trained for a.")
+    print("\nFlags: " + "; ".join(f"**{flag}** {text}" for flag, text in A.FLAGS.items()) + ".")
+    print(f"\nThe rate the rate choice kept, by cell: " + ", ".join(
+        f"{A.MODEL_NAMES[model]} {share:.0%}: {kept[(model, k)]:g}" for model, share, k in cols if (model, k) in kept) + ".")
+    table(kl_cell, "Test KL at a matched count", True)
+    table(loss_cell, "Loss increase (cross-entropy of the masked model less the model's, nats), same rows and cells", False)
+    shown_later = sorted({A.run_key(f["run"])[1] for f in named if A.run_key(f["run"])[0] in A.T3 and A.run_key(f["run"])[1] in later})
+    print(f"\nNot shown twice: T3's own runs of arms run again under the later plans ({', '.join(f'`{a}`' for a in shown_later)}). "
+          f"Runs at a budget that is not a column ({len(outside)}: uniform top-k a little below and above each of T3's budgets): "
+          f"{', '.join(sorted({A.run_key(n)[0] + '-' + A.run_key(n)[1] + '-K' + str(A.run_key(n)[2]) for n in outside}))}.")
+
+
+TABLES = {"neuron-all": neuron_all_table, "neuron-rates": neuron_rate_table, "neuron-diagnosis": neuron_diagnosis_table, "neuron-drift": neuron_drift_table, "neuron-joint": neuron_joint_table, "gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables, "neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
           "crosslayer": crosslayer_tables, "controller": controller_tables, "sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
-TEST_OF = {"neuron-rates": ("ng", "ngl", "nq", "nql", "nq15", "nq15l"), "neuron-diagnosis": ("nq", "ng"), "neuron-drift": ("nq", "nql"), "neuron-joint": ("ng", "ngl", "nq", "nql"), "gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3", "nq", "t3q", "nq15", "nq15l"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3", "nq", "nql", "t3q"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
+TEST_OF = {"neuron-all": ("ng", "ngl", "nq", "nql", "nq15", "nq15l", "t3", "t3q"), "neuron-rates": ("ng", "ngl", "nq", "nql", "nq15", "nq15l"), "neuron-diagnosis": ("nq", "ng"), "neuron-drift": ("nq", "nql"), "neuron-joint": ("ng", "ngl", "nq", "nql"), "gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3", "nq", "t3q", "nq15", "nq15l"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3", "nq", "nql", "t3q"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
 
 
 def main() -> None:

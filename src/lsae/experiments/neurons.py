@@ -57,6 +57,7 @@ REFERENCES = ("attribution", "topk-random", "topk-inverse")
 MODIFYING = ("topk-uniform+rcorr", "M-dual+rcorr", "topk-uniform+corr")
 LEARNED = "M-dual"
 JOINT = "M-dual+rcorr-joint"
+SCALE_JOINT, SCALE_TOPK = "M-dual+scale-joint", "topk-uniform+scale"   # item 3 of 25 Nov: offset + one scalar a layer
 
 
 def budget(setting: t3.Setting, share: float) -> int:
@@ -168,7 +169,12 @@ def config(arm: str, setting: t3.Setting, k: int, seed: int, *, per_layer: list[
                 raise ValueError(f"{arm} needs the correction's rate")
             _learned(c, setting, k)
             c["trainable"].update({"correction": "recon_skip", "train": "both", "correction_lr": float(lr)})
-        elif arm.startswith(("topk-uniform+corr", "topk-uniform+rcorr", "topk-uniform+remix")) or arm in ("M-dual+corr", "M-dual+rcorr"):
+        elif arm == SCALE_JOINT:  # plan of 25 Nov, item 3: thresholds trained jointly with an offset and a scalar a layer
+            if lr is None:
+                raise ValueError(f"{arm} needs the add-on's rate")
+            _learned(c, setting, k)
+            c["trainable"].update({"correction": "scale", "train": "both", "correction_lr": float(lr)})
+        elif arm.startswith(("topk-uniform+corr", "topk-uniform+rcorr", "topk-uniform+remix", "topk-uniform+scale")) or arm in ("M-dual+corr", "M-dual+rcorr"):
             if lr is None:
                 raise ValueError(f"{arm} needs a learning rate")
             if arm.startswith("M-dual"):
@@ -177,7 +183,7 @@ def config(arm: str, setting: t3.Setting, k: int, seed: int, *, per_layer: list[
                 c["run"]["init_from"] = f"starts/{start}"
             else:
                 c["trainable"]["mask"] = {"kind": "topk_layer", "k": [k // layers] * layers}
-            form = "recon_skip" if "+rcorr" in arm else "recon" if "+remix" in arm else "linear"
+            form = "recon_skip" if "+rcorr" in arm else "recon" if "+remix" in arm else "scale" if "+scale" in arm else "linear"
             c["trainable"].update({"correction": form, "train": "correction"})
             c["optim"].update({"lr": float(lr), "train_contexts": setting.train_contexts})
             c["log"].update({"every_steps": 1, "validate_at": [0.9, 1.0]})

@@ -455,7 +455,7 @@ class NeuronMaskSection(Strict):
     # "linear": y + x S + b, S and b from zero (the skip term alone). "recon_skip": y R + x S + b with R from the
     # identity, the form of Shabalin and Piotrowski (arXiv 2610.24521, appendix A.1), found by the source check of 17 Nov.
     # "recon" (one-run plan of 24 Nov, stage A2): y R + b alone, the re-mixing without the bypass from the MLP's input.
-    correction: Literal["linear", "recon_skip", "recon"] | None = None
+    correction: Literal["linear", "recon_skip", "recon", "scale"] | None = None  # scale: s y + b, one s a layer
     # "both" (the joint test of 19 Nov): thresholds and correction trained together from the first step, the
     # correction at ``correction_lr`` (scaled by the run's schedule) and the thresholds at optim.lr.
     train: Literal["mask", "correction", "both"] = "mask"

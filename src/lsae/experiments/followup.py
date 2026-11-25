@@ -85,18 +85,54 @@ def role_verdict(mask: list[float], correction: list[float]) -> str:
 
 
 def recovered(read: dict, variant: str) -> float:
-    """Item 3: the share of the trained correction's gain over the mask alone that a variant keeps."""
+    """Item 3, step 1: the share of the trained correction's gain over mean replacement that a variant keeps."""
     return (read["kl_nothing"] - read[f"kl_{variant}"]) / (read["kl_nothing"] - read["kl_trained"])
 
 
-def remix_verdict(reads: list[dict]) -> str:
-    """Item 3's rule over the re-mixing-only arm's reads (every seed, both models)."""
-    shares = [recovered(r, "scalar") for r in reads]
-    if all(s >= 0.8 for s in shares):
-        return "a rescaling and a shift"
-    if all(s < 0.5 for s in shares):
-        return "a change of directions"
-    return "mixed"
+ADD_ON_RATE = 1e-4            # the rate the re-mixing-only and joint pilots chose on both 5% cells
+SCALE_CELLS = onerun.SEED_CELLS   # GPT-2 small 5% at its doubled length, Qwen2.5-0.5B 5%
+WITHIN, CLOSE, LEADS = 1.15, 1.30, 0.85
+
+
+def _cells(finals: list[dict], arm: str) -> dict:
+    return {("gpt2" if setting is GPT2 else "qwen"): neurons._cell(finals, setting, arm, k) for setting, k, _ in SCALE_CELLS}
+
+
+def scale_more_seeds(finals: list[dict]) -> bool | None:
+    """Item 3, step 2: seeds 0 and 1 are trained only if, on seed 42, top-k with offset + scalar is within 30% of the
+    re-mixing-only arm on both models. None until seed 42 is in."""
+    scale, remix = _cells(finals, neurons.SCALE_TOPK), _cells(finals, onerun.REMIX)
+    if not all(SEEDS[0] in scale[m] and SEEDS[0] in remix[m] for m in scale):
+        return None
+    return all(scale[m][SEEDS[0]]["kl"] <= CLOSE * remix[m][SEEDS[0]]["kl"] for m in scale)
+
+
+def scale_configs(finals: list[dict]) -> list[dict]:
+    """Item 3, step 2: seed 42 of both arms on both cells; then seeds 0 and 1 if ``scale_more_seeds``."""
+    have = {f["run"] for f in finals}
+    more = scale_more_seeds(finals)
+    out = [config(arm, setting, k, seed, lr=ADD_ON_RATE, long=long)
+           for seed in (SEEDS if more else SEEDS[:1]) for setting, k, long in SCALE_CELLS for arm in (neurons.SCALE_TOPK, neurons.SCALE_JOINT)]
+    return [c for c in out if c["run"]["name"] not in have]
+
+
+def scale_verdict(finals: list[dict]) -> dict | None:
+    """Item 3's two rules, per seed and model: "bias and rescale" (top-k with offset + scalar within 15% of the
+    re-mixing-only arm in every seed on both models; no, from seed 42, if the other seeds were not trained), and the
+    mask leads (the learned mask with the add-on at least 15% below top-k with it, every seed, both models;
+    preliminary on seed 42 alone)."""
+    more = scale_more_seeds(finals)
+    if more is None:
+        return None
+    seeds = SEEDS if more else SEEDS[:1]
+    scale, joint, remix = _cells(finals, neurons.SCALE_TOPK), _cells(finals, neurons.SCALE_JOINT), _cells(finals, onerun.REMIX)
+    if not all(s in cell[m] for cell in (scale, joint, remix) for m in cell for s in seeds):
+        return None
+    to_remix = {(m, s): scale[m][s]["kl"] / remix[m][s]["kl"] for m in scale for s in seeds}
+    to_topk = {(m, s): joint[m][s]["kl"] / scale[m][s]["kl"] for m in scale for s in seeds}
+    return {"seeds": list(seeds), "scale_over_remix": to_remix, "mask_over_topk": to_topk,
+            "bias_and_rescale": bool(more) and all(v <= WITHIN for v in to_remix.values()),
+            "mask_leads": all(v <= LEADS for v in to_topk.values()), "preliminary": not more}
 
 
 SMALL_SHARES, LEVEL = (0.02, 0.05, 0.10), 0.02

@@ -52,13 +52,44 @@ def test_the_role_rule_needs_the_margin_in_every_seed():
     assert F.role_verdict([0.20, 0.20, 0.20], [0.26, 0.27, 0.26]) == "the correction is the more faithful stand-in"
 
 
-def test_the_remixing_rule_reads_the_share_of_the_gain_a_scalar_keeps():
-    def read(scalar):
-        return {"kl_nothing": 2.0, "kl_trained": 1.0, "kl_scalar": scalar}
-    assert F.recovered(read(1.1), "scalar") == pytest.approx(0.9)
-    assert F.remix_verdict([read(1.1), read(1.2)]) == "a rescaling and a shift"
-    assert F.remix_verdict([read(1.6), read(1.9)]) == "a change of directions"
-    assert F.remix_verdict([read(1.1), read(1.6)]) == "mixed"
+def test_the_share_of_the_gain_a_variant_keeps():
+    assert F.recovered({"kl_nothing": 2.0, "kl_trained": 1.0, "kl_scalar": 1.1}, "scalar") == pytest.approx(0.9)
+
+
+def cell(test, arm, k, kls, seeds=(42, 0, 1)):
+    return [{"run": f"{test}-{arm}-K{k}-s{s}", "eval_matched": {"kl": kl, "active": float(k)}} for s, kl in zip(seeds, kls)]
+
+
+def scale_finals(gpt_scale, qwen_scale, gpt_joint, qwen_joint):
+    return (cell("ngl", "topk-uniform+remix", 1848, [0.20] * 3) + cell("nq", "topk-uniform+remix", 5832, [0.50] * 3)
+            + cell("ngl", "topk-uniform+scale", 1848, gpt_scale) + cell("nq", "topk-uniform+scale", 5832, qwen_scale)
+            + cell("ngl", "M-dual+scale-joint", 1848, gpt_joint) + cell("nq", "M-dual+scale-joint", 5832, qwen_joint))
+
+
+def test_step_2_trains_seed_42_first_and_the_other_seeds_only_when_top_k_is_within_30_percent_on_both_models():
+    first = F.scale_configs(cell("ngl", "topk-uniform+remix", 1848, [0.20] * 3))
+    assert sorted(c["run"]["name"] for c in first) == ["ngl-M-dual+scale-joint-K1848-s42", "ngl-topk-uniform+scale-K1848-s42",
+                                                        "nq-M-dual+scale-joint-K5832-s42", "nq-topk-uniform+scale-K5832-s42"]
+    by_name = {c["run"]["name"]: c for c in first}
+    top, joint = by_name["nq-topk-uniform+scale-K5832-s42"], by_name["nq-M-dual+scale-joint-K5832-s42"]
+    assert top["trainable"]["correction"] == "scale" and top["trainable"]["train"] == "correction" and top["optim"]["lr"] == 1e-4
+    assert joint["trainable"]["correction"] == "scale" and joint["trainable"]["train"] == "both"
+    assert joint["trainable"]["correction_lr"] == 1e-4 and joint["optim"]["lr"] == 0.1 and joint["objective"]["terms"][0]["target"] == 5832.0
+    far = scale_finals([0.25], [0.70], [0.2], [0.5])           # Qwen: 0.70 is 40% above 0.50
+    assert F.scale_more_seeds(far) is False and F.scale_configs(far) == []
+    near = scale_finals([0.25], [0.64], [0.2], [0.5])
+    assert F.scale_more_seeds(near) is True and len(F.scale_configs(near)) == 8
+    assert {c["run"]["seed"] for c in F.scale_configs(near)} == {0, 1}
+
+
+def test_step_2s_two_rules():
+    assert F.scale_verdict(scale_finals([0.25], [0.64], [0.2], [0.5])) is None           # the other seeds are owed
+    far = F.scale_verdict(scale_finals([0.25], [0.70], [0.2], [0.5]))
+    assert far["preliminary"] and far["bias_and_rescale"] is False and far["mask_leads"] is True and far["seeds"] == [42]
+    yes = F.scale_verdict(scale_finals([0.22] * 3, [0.57] * 3, [0.18] * 3, [0.48] * 3))
+    assert yes["bias_and_rescale"] is True and yes["mask_leads"] is True and not yes["preliminary"]
+    no = F.scale_verdict(scale_finals([0.22] * 3, [0.57, 0.57, 0.60], [0.18] * 3, [0.48, 0.48, 0.52]))
+    assert no["bias_and_rescale"] is False and no["mask_leads"] is False      # one seed over 1.15; one seed over 0.85
 
 
 def test_the_circuit_rule_withdraws_a_size_where_a_per_prompt_baseline_is_level_or_ahead():

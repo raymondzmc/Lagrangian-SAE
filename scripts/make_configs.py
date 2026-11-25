@@ -32,6 +32,7 @@ GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.t
               "onerun-fixes": onerun.fix_pilot_configs,
               "followup-item1": lambda: followup.item1_configs(list(neurons.finals_by_name("runs", "nq-*K35016-s*").values())),
               "followup-inst": followup.healthy_instrumented_configs,
+              "followup-scale": lambda: followup.scale_configs([f for n, f in neurons.finals_by_name("runs").items() if neurons._NAME.fullmatch(n) and n.split("-")[0] in neurons.SETTINGS]),
               "onerun-inst": lambda: [onerun.instrumented_config()],
               "onerun-pilots": lambda: onerun.correction_pilot_configs({p.parent.name for p in __import__("pathlib").Path("runs").glob("*/final.json")}),
               "neurons-rate": neurons.rate_configs,

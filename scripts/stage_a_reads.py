@@ -25,7 +25,8 @@ from lsae.experiments import drift, neurons
 from lsae.experiments import usefulness as U
 from lsae.run import load_model, load_run
 
-FILES = {"swap": "swap_sets.json", "apart": "correction_apart.json", "role": "role_transfer.json", "replaced": "correction_replaced.json"}
+FILES = {"swap": "swap_sets.json", "apart": "correction_apart.json", "role": "role_transfer.json", "replaced": "correction_replaced.json",
+         "directions": "correction_directions.json"}   # the same read under item 3's replacement of 25 Nov, with the rank-r variants
 
 
 def attribution_agreement(mask, rows, batch: int, first: int) -> float:
@@ -67,7 +68,7 @@ def main() -> None:
                     out["threshold_attribution_rank_correlation"] = attribution_agreement(mask, rows[200:216 if args.quick else 264], b, first)
             elif args.kind == "apart":
                 out = U.correction_apart(model, mask, rows[:16 if args.quick else 200], b, first)
-            elif args.kind == "replaced":
+            elif args.kind in ("replaced", "directions"):
                 # the plan of 25 Nov, item 3: the scalar is fitted on contexts that are not scored
                 out = U.correction_replaced(model, mask, rows[200:208 if args.quick else 264], rows[:16 if args.quick else 200], b, first)
             else:

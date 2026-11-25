@@ -180,17 +180,22 @@ def role_transfer(model, mask, rows, batch_contexts: int, first: int, n_neurons:
 
 
 @torch.no_grad()
-def correction_replaced(model, mask, fit_rows, rows, batch_contexts: int, first: int) -> dict:
+def correction_replaced(model, mask, fit_rows, rows, batch_contexts: int, first: int, ranks=(1, 8, 64)) -> dict:
     """For a mask with a re-mixing matrix R (a layer's output is y R + x S + b). KL on ``rows`` with R, in every layer
     at once: as trained; the identity (b and S kept); one scalar a layer (b and S kept), the least-squares scalar
     sum <y, yR> / sum <y, y> measured in the as-trained model on ``fit_rows``; the trace of R over its width as the
-    scalar; and with no correction at all (R = I, b = 0, S = 0)."""
+    scalar; the identity plus the ``ranks`` largest directions of R - I; and with no correction at all (R = I, b = 0,
+    S = 0)."""
     n = mask.n_layers
     recon = mask.correction_recon
     has_bypass = hasattr(mask, "correction_weight")
     num, den = torch.zeros(n, dtype=torch.float64), torch.zeros(n, dtype=torch.float64)
     trace = [float(recon[layer].diagonal().mean()) for layer in range(n)]
     state = {"mode": "fit", "scalar": [1.0] * n}
+    # the identity plus the best rank-r approximation of R - I, per layer (plan of 25 Nov, item 3, step 1)
+    eye = torch.eye(recon.shape[-1], device=recon.device, dtype=recon.dtype)
+    u, sv, vh = torch.linalg.svd((recon - eye).float())
+    low = {r: eye + ((u[:, :, :r] * sv[:, None, :r]) @ vh[:, :r]).to(recon.dtype) for r in ranks}
 
     def masked(layer: int, acts: torch.Tensor) -> torch.Tensor:
         return mask._mask_layer(layer, acts, None, training=False)[0]
@@ -207,6 +212,8 @@ def correction_replaced(model, mask, fit_rows, rows, batch_contexts: int, first:
                 den[layer] += float((y * y).sum())
         elif mode == "identity":
             remixed = written
+        elif mode.startswith("rank"):
+            remixed = written @ low[int(mode[4:])][layer]
         else:
             remixed = written * (state["scalar"][layer] if mode == "scalar" else trace[layer])
         if has_bypass:
@@ -216,7 +223,7 @@ def correction_replaced(model, mask, fit_rows, rows, batch_contexts: int, first:
     for batch in _batches(fit_rows, batch_contexts, _device(mask)):
         forward(model, batch, mlp_post=masked, mlp_out=correct)
     state["scalar"] = (num / den.clamp_min(1e-30)).tolist()
-    modes = ("trained", "identity", "scalar", "trace", "nothing")
+    modes = ("trained", "identity", "scalar", "trace", "nothing") + tuple(f"rank{r}" for r in ranks)
     kl = dict.fromkeys(modes, 0.0)
     tokens_seen = 0
     for batch in _batches(rows, batch_contexts, _device(mask)):

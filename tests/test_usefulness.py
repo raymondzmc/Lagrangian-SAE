@@ -107,3 +107,39 @@ def test_role_transfer_keeps_each_neurons_agreement_in_the_order_drawn():
     six = U.role_transfer(model, m, ROWS[:16], 8, 1, n_neurons=6, seed=0)
     three = U.role_transfer(model, m, ROWS[:16], 8, 1, n_neurons=3, seed=0)
     assert six["contexts"] == 16 and six["per_neuron"][:3] == three["per_neuron"]
+
+
+def test_the_largest_directions_of_the_remixing_go_from_the_offset_alone_to_the_trained_matrix():
+    model = unsettled(tiny_model())
+    m = corrected(model, "recon")
+    d = m.correction_recon.shape[-1]
+    r = U.correction_replaced(model, m, ROWS[16:], ROWS[:16], 8, 1, ranks=(1, d))
+    assert r[f"kl_rank{d}"] == pytest.approx(r["kl_trained"], abs=1e-5)       # every direction: the matrix itself
+    assert r["kl_rank1"] != pytest.approx(r["kl_trained"], abs=1e-6) and r["kl_rank1"] != pytest.approx(r["kl_identity"], abs=1e-6)
+    with torch.no_grad():   # R - I of rank one: one direction is all of it
+        g = torch.Generator().manual_seed(1)
+        m.correction_recon.copy_(torch.eye(d) + 0.1 * torch.randn(2, d, 1, generator=g) @ torch.randn(2, 1, d, generator=g))
+    one = U.correction_replaced(model, m, ROWS[16:], ROWS[:16], 8, 1, ranks=(1,))
+    assert one["kl_rank1"] == pytest.approx(one["kl_trained"], abs=1e-5)
+
+
+def test_the_offset_and_scalar_form_has_one_scalar_a_layer_and_trains_only_those_with_the_mask_fixed():
+    model = unsettled(tiny_model())
+    section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "calibration_batches": 2, "correction": "scale",
+                                                "train": "correction", "mask": {"kind": "topk_layer", "k": [8, 8]}})
+    m = NeuronMask(section, model, first_position=1)
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    assert m.correction_scale.shape == (2,) and not hasattr(m, "correction_weight") and not hasattr(m, "correction_recon")
+    assert {n for n, p in m.named_parameters() if p.requires_grad} == {"correction_scale", "correction_bias"}
+    plain = m.masked(tokens(seed=3))[0]
+    with torch.no_grad():
+        m.correction_scale.copy_(torch.tensor([2.0, 1.0]))
+    assert not torch.allclose(m.masked(tokens(seed=3))[0], plain)
+    out = m.training_step(tokens(seed=3))
+    out.task_loss.backward()
+    assert m.correction_scale.grad.abs().sum() > 0 and m.correction_bias.grad.abs().sum() > 0
+    joint = NeuronMask(NeuronMaskSection.model_validate({"kind": "neuron_mask", "calibration_batches": 2, "correction": "scale",
+                       "train": "both", "correction_lr": 1e-4, "mask": {"kind": "threshold", "bandwidth": 0.2, "initial_active": 16.0}}),
+                       model, first_position=1)
+    groups = joint.param_groups(0.1)
+    assert [g["lr"] for g in groups] == [0.1, 1e-4] and {tuple(p.shape) for p in groups[1]["params"]} == {(2,), tuple(joint.correction_bias.shape)}

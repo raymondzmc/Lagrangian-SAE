@@ -71,8 +71,10 @@ class NeuronMask(nn.Module):
             self._greedy_clean = None  # the unmodified model's output on the calibration batch in use
         if cfg.correction is not None:
             d = model.cfg.d_model
-            if cfg.correction != "recon":  # the bypass from the MLP's input; the re-mixing-only form has none
+            if cfg.correction not in ("recon", "scale"):  # the bypass from the MLP's input; two forms have none
                 self.correction_weight = nn.Parameter(torch.zeros(self.n_layers, d, d))
+            if cfg.correction == "scale":  # an offset and one scalar a layer (plan of 25 Nov, item 3, step 2)
+                self.correction_scale = nn.Parameter(torch.ones(self.n_layers))
             self.correction_bias = nn.Parameter(torch.zeros(self.n_layers, d))
             if cfg.correction in ("recon_skip", "recon"):
                 self.correction_recon = nn.Parameter(torch.eye(d).repeat(self.n_layers, 1, 1))
@@ -190,7 +192,7 @@ class NeuronMask(nn.Module):
                 self.kernel_ratio[layer] = self.cfg.mask.bandwidth / (2 * half_width)
         self.prepared.fill_(True)
 
-    CORRECTION = ("correction_weight", "correction_bias", "correction_recon")
+    CORRECTION = ("correction_weight", "correction_bias", "correction_recon", "correction_scale")
 
     def param_groups(self, lr: float) -> list[dict]:
         """The optimiser's groups, each with its ``base_lr`` (the rate the schedule scales): one group at ``lr``,
@@ -257,7 +259,7 @@ class NeuronMask(nn.Module):
     def load_mask(self, state: dict) -> None:
         """Another run's mask: its thresholds or gates, off values and scales; this run's correction, if it has
         one, and its own step count and averages start afresh."""
-        own = {"steps", "threshold_sum", "threshold_count", "correction_weight", "correction_bias", "correction_recon"}
+        own = {"steps", "threshold_sum", "threshold_count", "correction_weight", "correction_bias", "correction_recon", "correction_scale"}
         mine = self.state_dict()
         missing = sorted(set(mine) - set(state) - own)
         if missing:
@@ -405,7 +407,9 @@ class NeuronMask(nn.Module):
     def _correct(self, layer: int, mlp_in: torch.Tensor, written: torch.Tensor) -> torch.Tensor:
         if self.cfg.correction in ("recon_skip", "recon"):
             written = written @ self.correction_recon[layer]
-        if self.cfg.correction != "recon":
+        if self.cfg.correction == "scale":
+            written = written * self.correction_scale[layer]
+        elif self.cfg.correction != "recon":
             written = written + mlp_in @ self.correction_weight[layer]
         return written + self.correction_bias[layer]
 

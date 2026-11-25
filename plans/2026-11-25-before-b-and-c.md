@@ -46,6 +46,8 @@ says which.
 - **Rule** (A3's, at this cell): the mask is the more faithful stand-in if its direction agreement is at least 0.05
   above top-k with the correction's in every seed. The correction is the more faithful stand-in under the same
   margin the other way. Otherwise neither is.
+- **Changed on 25 Nov before any role read had started** (found by the independent review): the read takes whole
+  batches of 8 contexts, so "100 contexts" would have read 96. The reads use 104 (13 batches), and the report says 104.
 - If a read takes more than 45 minutes at full size, the remaining reads use the first 500 of the 1,000 neurons, and
   every run is reported on those 500 as well, so the comparison stays on one set.
 

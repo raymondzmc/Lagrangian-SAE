@@ -12,7 +12,7 @@ its log shows for each. Estimates are at $0.50 an hour with set-up included.
 |---|---|---|---|
 | 1 | Qwen2.5-0.5B 30%: mask alone against top-k with the correction, rate tuned | 3 training runs | $1.00 |
 | 2 | Role transfer at 30%, 100 contexts | 7 reads of about 35 minutes | $2.40 |
-| 3 | Correction read: R as the identity, R as one scalar a layer | reads only | $0.20 |
+| 3 | Replaced on 25 Nov: what the re-mixing is (no-training read; then offset + scalar trained) | reads; 4 to 12 training runs | $1.05 to $2.65, own cap $6 |
 | 4 | Circuit pilot: a per-prompt attribution baseline | scoring only | $0.15 |
 | 5 | Noise in the two healthy cells; the kernel band at the worst checkpoint | 2 training runs, 2 reads | $0.60 |
 | | | **Total** | **$4.35 of $7** |
@@ -49,26 +49,72 @@ says which.
 - If a read takes more than 45 minutes at full size, the remaining reads use the first 500 of the 1,000 neurons, and
   every run is reported on those 500 as well, so the comparison stays on one set.
 
-## Item 3. The correction read, no training
+## Item 3, replaced by the lead author on 25 Nov (before any result of the first version was seen)
 
-For a trained correction, a layer's output is `y R + x S + b` (y: the masked MLP's output; x: the MLP's input; S only
-in the arm with a bypass). The read replaces R in every layer at once and scores KL at K on 200 validation contexts:
+The first version of this item (R as the identity, R as one scalar a layer, rule on the share of the gain
+recovered) is withdrawn with its rule. Its read was already in the command of a machine that was still receiving
+its files when the replacement arrived; it computes three of step 1's rows and is used for them, under the rules
+below. Cap for this item: $6, read as this item's own cap beside the $7 of the others (the lead author is asked;
+see "Order, and the cap").
 
-- **as trained;**
-- **identity:** R = I, with b (and S, where the arm has it) kept;
-- **scalar:** R = s I with one s a layer, b (and S) kept. s is the least-squares scalar on data: the sum over tokens
-  of ⟨y, yR⟩ over the sum of ⟨y, y⟩, measured in the as-trained model on 64 validation contexts that are not scored.
-  The trace of R over its width is reported beside it, with no rule;
-- **nothing:** R = I, b = 0, S = 0 (the mask alone, on the same rows).
+### Step 0. What the earlier runs used (from the code and the checkpoints, no GPU)
 
-**Runs** (existing checkpoints): the re-mixing-only arm at 5% on both models, three seeds (R and b only: the arm the
-question is about); top-k with the correction at 5% on both models and at Qwen2.5-0.5B 30% (tuned), three seeds.
+- **Off value.** `trainable.off_value` defaults to `zero` in the config schema, and every neuron-mask run of the
+  plan sets `mean`: a dropped neuron takes its mean activation over the calibration tokens (`mask.baseline`,
+  non-zero in the checkpoints). So "top-k alone" in every table is mean replacement.
+- **The re-mixing-only arm included the offset.** Its layer output is `y R + b`; b (one vector of the residual width
+  a layer) starts at zero and is trained with R. Its norm in the trained Qwen2.5-0.5B checkpoint is 0.05 to 0.07 a layer.
+- **The form of R.** One full square matrix of the residual width a layer (896 x 896 on Qwen2.5-0.5B, 768 x 768 on
+  GPT-2 small), started at the identity, unconstrained, applied to the masked MLP's output after it is written in
+  the residual basis. In the trained checkpoints its diagonal averages 0.98 to 1.00 and R - I has a Frobenius norm
+  of 3 to 4 a layer.
 
-**Rule**, on the re-mixing-only arm, with *recovered* = (KL of nothing − KL of the variant) / (KL of nothing − KL as
-trained): the re-mixing is **a rescaling and a shift** if the scalar variant recovers at least 0.8 in every seed on
-both models; it is **a change of directions** if the scalar variant recovers under 0.5 in every seed on both models;
-otherwise mixed, with the table. The identity variant says how much of the gain is the bias alone. The arms with a
-bypass are reported the same way, with no rule (S was trained with R, so a variant there is not a clean read).
+### Step 1. No training: the re-mixing-only checkpoints at 5%, both models, three seeds
+
+KL at K on 200 validation contexts, with R replaced in every layer at once and b kept unless stated:
+
+- **as trained** (R, b);
+- **offset only:** R = I;
+- **offset + scalar:** R = s I, one s a layer, the least-squares scalar (sum of <y, yR> over sum of <y, y> in the
+  as-trained model, on 64 validation contexts that are not scored);
+- **offset + top 1, 8, 64 directions of R - I:** R = I + the best rank-r approximation of R - I (its r largest
+  singular values and their vectors), r = 1, 8, 64;
+- **mean replacement with no trained parts:** R = I, b = 0, which is top-k alone as every table has it (step 0).
+
+Reported per run, and as the share of the trained gain kept: (KL of mean replacement - KL of the variant) / (KL of
+mean replacement - KL as trained). No rule: step 2 carries the verdict.
+
+### Step 2. Training: offset + one scalar a layer
+
+A new correction form, `scale`: a layer's output is `s y + b`, s one number a layer started at 1, b started at zero.
+Trained at 5% on GPT-2 small (K = 1,848, the doubled length its 5% cell uses) and Qwen2.5-0.5B (K = 5,832), seed 42:
+
+- **on top-k** (`topk-uniform+scale`): the mask fixed, s and b trained, everything else as the re-mixing-only arm
+  (rate 1e-4, the rate that arm's pilots chose on both cells);
+- **on the learned mask** (`M-dual+scale-joint`): thresholds trained jointly with s and b from the first step, the
+  count held at K by the multiplier, everything else as the joint arm of 19 Nov (thresholds at 0.1, the add-on at
+  1e-4).
+
+No rate is tuned. The trained scalars are reported; Adam at 1e-4 can move a scalar by about 0.3 over a run, and a
+scalar that moved by more than 0.15 is flagged as possibly held back by the rate.
+
+**Seeds 0 and 1** (both arms, both models) are trained only if, on seed 42, top-k with the add-on is within 30% of
+the re-mixing-only arm on both models (KL no more than 1.30 times re-mixing-only's, same seed).
+
+**Rules** (test KL at a matched count, per seed):
+- **"Bias and rescale":** the re-mixing is a bias and a rescale if top-k with offset + scalar is within 15% of the
+  re-mixing-only arm (KL no more than 1.15 times) in every seed on both models. If seeds 0 and 1 were not trained,
+  the answer is no, from seed 42.
+- **The mask leads** under this add-on if the learned mask with offset + scalar is at least 15% below top-k with
+  offset + scalar (KL no more than 0.85 times) in every seed on both models. With seed 42 only it is reported as
+  preliminary, either way.
+
+### Order, and the cap
+
+Step 1 (about $0.25), then step 2's four seed-42 runs (about $0.80), then the eight further runs if the 30%
+condition holds (about $1.60). The first two fit under $7 for all five items together, so they do not depend on how
+the $6 is read; the eight further runs are launched only if the lead author's $6 is this item's own cap, or if the
+total with them stays under whichever cap the lead author confirms.
 
 ## Item 4. The circuit pilot: a per-prompt attribution baseline
 

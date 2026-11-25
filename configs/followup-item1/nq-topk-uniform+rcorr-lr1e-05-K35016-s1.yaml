@@ -1,8 +1,8 @@
 run:
-  name: nq-topk-uniform+rcorr-lr1e-06-K35016-s42
+  name: nq-topk-uniform+rcorr-lr1e-05-K35016-s1
   test: nq
-  arm: topk-uniform+rcorr-lr1e-06
-  seed: 42
+  arm: topk-uniform+rcorr-lr1e-05
+  seed: 1
   out_dir: runs
   device: cuda
 model:
@@ -22,7 +22,7 @@ data:
   - 43000
   batch_contexts: 8
   drop_first_position: true
-  order_seed: 42
+  order_seed: 1
 trainable:
   kind: neuron_mask
   calibration_batches: 16
@@ -59,7 +59,7 @@ trainable:
 objective:
   terms: []
 optim:
-  lr: 1.0e-06
+  lr: 1.0e-05
   betas:
   - 0.9
   - 0.999

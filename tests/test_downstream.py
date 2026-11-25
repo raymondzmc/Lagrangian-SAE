@@ -115,3 +115,33 @@ def test_neurons_used_on_at_least_half_of_the_prompts_are_counted_by_prompt_not_
     m.prepare([p.clean for p in pairs])
     half, any_ = ds.neurons_by_prompt_share(model, m, pairs, share=0.5), ds.distinct_neurons(model, m, pairs)
     assert 0 <= half <= any_ and ds.neurons_by_prompt_share(model, m, pairs, share=1e-9) == any_
+
+
+# ------------------------------------------------------------------ the per-prompt attribution baseline (25 Nov, item 4)
+
+
+def test_a_per_prompt_baseline_of_every_neuron_is_the_model_and_its_size_is_per_token():
+    model = unsettled(tiny_model())
+    pairs = synthetic_pairs()
+    for per in ("neurons", "pairs"):
+        everything = ds.prompt_attribution_score(model, pairs, 64, per)
+        assert everything["faithfulness"] == pytest.approx(1.0, abs=1e-4) and everything["active"] == pytest.approx(64.0)
+        some = ds.prompt_attribution_score(model, pairs, 8, per)
+        assert some["active"] == pytest.approx(8.0) and some["distinct_all"] <= some["distinct_half"] <= some["distinct"]
+    assert ds.prompt_attribution_score(model, pairs, 8, "neurons")["distinct"] >= 8
+
+
+def test_a_per_prompt_baseline_keeps_the_pairs_with_the_highest_attribution_on_that_prompt():
+    model = unsettled(tiny_model())
+    pairs = synthetic_pairs()
+    for index in range(3):
+        one = ds.Pairs(pairs[0].clean[index:index + 1], pairs[0].counterfactual[index:index + 1],
+                       pairs[0].right[index:index + 1], pairs[0].wrong[index:index + 1])
+        scores = ds.task_attribution(model, [one])                      # on one prompt: that prompt's attribution
+        keep, _ = ds.prompt_keep(model, one, 4, "neurons")
+        assert bool((keep[0, 0] == ds.top_neurons(scores, 4)).all()) and bool((keep[0] == keep[0, :1]).all())
+        by_pair, _ = ds.prompt_keep(model, one, 4, "pairs")
+        assert int(by_pair[0, 1:].sum()) == 4 * (one.clean.shape[1] - 1) and not bool(by_pair[0, 0].any())
+        assert not bool((by_pair[0, 1:] == by_pair[0, 1:2]).all())      # not the same neurons at every position
+    with pytest.raises(ValueError):
+        ds.prompt_keep(model, pairs[0], 4, "tokens")

@@ -258,3 +258,62 @@ def neurons_by_prompt_share(model, mask, pairs: list[Pairs], share: float = 0.5,
         used = total if used is None else used + total
         n += on_prompt.shape[0]
     return int((used / n >= share).sum())
+
+
+def prompt_keep(model, p: Pairs, size: int, per: str, first: int = 1) -> tuple[torch.Tensor, dict]:
+    """What a per-prompt attribution baseline keeps on the prompts of ``p``, [prompts, positions, layers, neurons],
+    and the counterfactual activations. The score of a (position, neuron) pair is |a - a'| |dm/da| on that prompt
+    (m: the answer's logit difference, total derivative). ``per`` "neurons": the ``size`` neurons with the highest
+    score summed over the prompt's scored positions, kept at every position. ``per`` "pairs": the ``size`` times
+    (scored positions) pairs with the highest score, so ``size`` neurons a token on average."""
+    layers = model.cfg.n_layers
+    with torch.no_grad():
+        patched = {layer: forward(model, p.counterfactual, capture={(layer, "mlp_post")}, logits=False).captured[layer, "mlp_post"]
+                   for layer in range(layers)}
+    values, shifts = {}, {}
+
+    def shift(layer: int, acts: torch.Tensor) -> torch.Tensor:
+        values[layer] = acts.detach()
+        shifts[layer] = torch.zeros_like(acts, requires_grad=True)
+        return acts + shifts[layer]
+
+    with torch.enable_grad():
+        m = logit_difference(forward(model, p.clean, mlp_post=shift).logits, p).sum()
+        grads = torch.autograd.grad(m, [shifts[layer] for layer in range(layers)])
+    with torch.no_grad():
+        score = torch.stack([(values[layer] - patched[layer]).abs() * grads[layer].abs() for layer in range(layers)], dim=2)
+        prompts, positions = score.shape[:2]
+        keep = torch.zeros(score.shape, dtype=torch.bool, device=score.device)
+        if per == "neurons":
+            chosen = score[:, first:].sum(1).flatten(1).topk(size, dim=1).indices
+            on = torch.zeros(prompts, score[0, 0].numel(), dtype=torch.bool, device=score.device).scatter_(1, chosen, True)
+            keep[:] = on.view(prompts, 1, *score.shape[2:])
+        elif per == "pairs":
+            scored = score[:, first:].flatten(1)
+            chosen = scored.topk(size * (positions - first), dim=1).indices
+            on = torch.zeros(scored.shape, dtype=torch.bool, device=score.device).scatter_(1, chosen, True)
+            keep[:, first:] = on.view(prompts, positions - first, *score.shape[2:])
+        else:
+            raise ValueError(f"unknown per {per!r}")
+    return keep, patched
+
+
+def prompt_attribution_score(model, pairs: list[Pairs], size: int, per: str, batch: int = 64, first: int = 1) -> dict:
+    """Faithfulness of the per-prompt attribution baseline (``prompt_keep``): kept pairs run on the clean prompt, all
+    others take their counterfactual value. With it the neurons kept per scored token, and the distinct neurons kept
+    on any prompt, on at least half and on every prompt."""
+    full, empty, circuit, kept, n_tokens, n, used = 0.0, 0.0, 0.0, 0.0, 0, 0, None
+    for p in chunks(pairs, batch):
+        keep, patched = prompt_keep(model, p, size, per, first)
+        with torch.no_grad():
+            full += logit_difference(forward(model, p.clean).logits, p).sum().item()
+            empty += logit_difference(forward(model, p.clean, mlp_post=lambda layer, acts: patched[layer]).logits, p).sum().item()
+            circuit += logit_difference(forward(model, p.clean, mlp_post=lambda layer, acts: torch.where(keep[:, :, layer], acts, patched[layer])).logits, p).sum().item()
+            kept += keep[:, first:].sum().item()
+            n_tokens += p.clean.shape[0] * (p.clean.shape[1] - first)
+            on_prompt = keep[:, first:].any(1).double().sum(0)
+            used = on_prompt if used is None else used + on_prompt
+            n += len(p.right)
+    full, empty, circuit = full / n, empty / n, circuit / n
+    return {"examples": n, "faithfulness": (circuit - empty) / (full - empty), "active": kept / n_tokens,
+            "distinct": int((used > 0).sum()), "distinct_half": int((used / n >= 0.5).sum()), "distinct_all": int((used == n).sum())}

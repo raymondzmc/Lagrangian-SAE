@@ -265,3 +265,23 @@ def test_an_instrumented_mask_counts_reversals_and_the_distance_its_thresholds_t
     assert bool((net <= path + 1e-5).all())                                              # net movement never exceeds the path
     r = drift.movement(first["trainable"], last["trainable"], steps=200)
     assert 0 <= r["median_reversal_rate"] <= 1 and 0 <= r["median_net_over_path"] <= 1
+
+
+# ------------------------------------------------------------------ the kernel band, per threshold (25 Nov, item 5b)
+
+
+def test_band_occupancy_counts_per_threshold_and_a_threshold_far_from_every_token_has_none():
+    model = unsettled(tiny_model())
+    m = thresholds(model, bandwidth=0.2)
+    r = drift.band_occupancy(model, m, ROWS, 8, 1, step_tokens=8 * 11)
+    by_layer = drift.units(model, m, ROWS, 8, 1, lr=0.1)
+    assert r["thresholds"] == m.threshold.numel() and r["tokens"] == ROWS.shape[0] * 11
+    assert r["mean_band_share"] == pytest.approx(sum(u["band_share"] for u in by_layer) / len(by_layer))
+    assert r["share_none"] <= r["share_under_one_a_step"] <= r["share_under_ten_a_step"] <= 1
+    with torch.no_grad():
+        m.threshold[0, :8] = 1e6
+    far = drift.band_occupancy(model, m, ROWS, 8, 1, step_tokens=8 * 11)
+    assert far["share_none"] >= r["share_none"] + 8 / m.threshold.numel() - 1e-9
+    assert far["share_under_one_a_step_by_layer"][0] >= 8 / m.n_neurons
+    wide = drift.band_occupancy(model, thresholds(model, bandwidth=0.8), ROWS, 8, 1, step_tokens=8 * 11)
+    assert wide["median_a_step"] > r["median_a_step"]

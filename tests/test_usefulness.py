@@ -71,3 +71,39 @@ def test_role_transfer_runs_with_a_correction():
     model = unsettled(tiny_model())
     r = U.role_transfer(model, corrected(model), ROWS[:16], 8, 1, n_neurons=4, seed=0)
     assert -1 <= r["direction_agreement"] <= 1
+
+
+# ------------------------------------------------------------------ the correction read of 25 Nov (item 3)
+
+
+def test_replacing_the_remixing_matrix_gives_the_trained_kl_back_when_it_already_is_a_scalar_and_the_masks_kl_with_nothing():
+    model = unsettled(tiny_model())
+    m = corrected(model, "recon")
+    with torch.no_grad():
+        m.correction_recon.copy_(torch.stack([1.3 * torch.eye(m.correction_recon.shape[-1]), 0.7 * torch.eye(m.correction_recon.shape[-1])]))
+        m.correction_bias.add_(0.01)
+    r = U.correction_replaced(model, m, ROWS[16:], ROWS[:16], 8, 1)
+    assert r["scalar"] == pytest.approx([1.3, 0.7], rel=1e-5) and r["trace_scalar"] == pytest.approx([1.3, 0.7], rel=1e-5)
+    assert r["kl_scalar"] == pytest.approx(r["kl_trained"], abs=1e-6) == pytest.approx(r["kl_trace"], abs=1e-6)
+    assert r["kl_identity"] != pytest.approx(r["kl_trained"], abs=1e-6)
+    plain = NeuronMask(NeuronMaskSection.model_validate({"kind": "neuron_mask", "calibration_batches": 2,
+                                                         "mask": {"kind": "topk_layer", "k": [8, 8]}}), model, first_position=1)
+    plain.prepare([tokens(seed=0), tokens(seed=1)])
+    alone = U.swap_sets(model, plain, [8, 8], ROWS[:16], 8, 1)["kl"]["mask"]
+    assert r["kl_nothing"] == pytest.approx(alone, abs=1e-6)
+
+
+def test_replacing_a_general_remixing_matrix_changes_the_kl_and_keeps_the_bypass():
+    model = unsettled(tiny_model())
+    r = U.correction_replaced(model, corrected(model), ROWS[16:], ROWS[:16], 8, 1)
+    assert r["has_bypass"] and len({round(r[k], 9) for k in ("kl_trained", "kl_identity", "kl_scalar", "kl_nothing")}) == 4
+    no_bypass = U.correction_replaced(model, corrected(model, "recon"), ROWS[16:], ROWS[:16], 8, 1)
+    assert not no_bypass["has_bypass"] and no_bypass["kl_identity"] == pytest.approx(no_bypass["kl_nothing"], abs=1e-6)  # its bias is still zero
+
+
+def test_role_transfer_keeps_each_neurons_agreement_in_the_order_drawn():
+    model = unsettled(tiny_model())
+    m = thresholds(model, active=8.0)
+    six = U.role_transfer(model, m, ROWS[:16], 8, 1, n_neurons=6, seed=0)
+    three = U.role_transfer(model, m, ROWS[:16], 8, 1, n_neurons=3, seed=0)
+    assert six["contexts"] == 16 and six["per_neuron"][:3] == three["per_neuron"]

@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 
 from lsae.config import RunConfig
-from lsae.experiments import onerun, controller, crosslayer, dead, finetune, neuron_ablations, neurons, scale, screen, t1, t2, t3, t4, t5
+from lsae.experiments import followup, onerun, controller, crosslayer, dead, finetune, neuron_ablations, neurons, scale, screen, t1, t2, t3, t4, t5
 
 GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.timing_configs,
               "t2": t2.configs, "t1s": t1.supplement_configs, "t1-followup": lambda: t1.followup_configs() + t1.c_extension_configs(), "t3": t3.static_configs,
@@ -30,6 +30,8 @@ GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.t
                   worst_multiplier=__import__("torch").load("runs/nq-M-dual-snap-K35016-s42/snapshots/step-001500.pt", weights_only=True, map_location="cpu")["objective"][0]["value"]),
               "onerun-stA-seeds": lambda: onerun.stage_a_seed_configs([f for n, f in neurons.finals_by_name("runs").items() if neurons._NAME.fullmatch(n) and n.split("-")[0] in neurons.SETTINGS]),
               "onerun-fixes": onerun.fix_pilot_configs,
+              "followup-item1": lambda: followup.item1_configs(list(neurons.finals_by_name("runs", "nq-*K35016-s*").values())),
+              "followup-inst": followup.healthy_instrumented_configs,
               "onerun-inst": lambda: [onerun.instrumented_config()],
               "onerun-pilots": lambda: onerun.correction_pilot_configs({p.parent.name for p in __import__("pathlib").Path("runs").glob("*/final.json")}),
               "neurons-rate": neurons.rate_configs,

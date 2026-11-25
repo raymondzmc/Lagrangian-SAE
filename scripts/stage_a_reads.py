@@ -2,7 +2,8 @@
 
     python scripts/stage_a_reads.py swap  runs/nq-M-dual-K5832-s42 ...      -> swap_sets.json in each run
     python scripts/stage_a_reads.py apart runs/nq-topk-uniform+rcorr-K5832-s42 ...   -> correction_apart.json
-    python scripts/stage_a_reads.py role  runs/<any mask run> ...           -> role_transfer.json
+    python scripts/stage_a_reads.py role  runs/<any mask run> ... [--contexts 100]   -> role_transfer.json
+    python scripts/stage_a_reads.py replaced runs/nq-topk-uniform+remix-K5832-s42 ...  -> correction_replaced.json
     add --quick to run each at a token size (a full-size check before the real job)
 
 Every mask is read at its budget: a threshold mask's common scale is solved on the first validation rows the matched
@@ -24,7 +25,7 @@ from lsae.experiments import drift, neurons
 from lsae.experiments import usefulness as U
 from lsae.run import load_model, load_run
 
-FILES = {"swap": "swap_sets.json", "apart": "correction_apart.json", "role": "role_transfer.json"}
+FILES = {"swap": "swap_sets.json", "apart": "correction_apart.json", "role": "role_transfer.json", "replaced": "correction_replaced.json"}
 
 
 def attribution_agreement(mask, rows, batch: int, first: int) -> float:
@@ -41,6 +42,8 @@ def main() -> None:
     parser.add_argument("kind", choices=sorted(FILES))
     parser.add_argument("runs", nargs="+", type=Path)
     parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--contexts", type=int, default=16, help="role: validation contexts a neuron is read on (plan of 23 Nov: 100)")
+    parser.add_argument("--neurons", type=int, default=1000, help="role: neurons drawn")
     args = parser.parse_args()
     models, failed = {}, []
     for run in args.runs:
@@ -64,9 +67,13 @@ def main() -> None:
                     out["threshold_attribution_rank_correlation"] = attribution_agreement(mask, rows[200:216 if args.quick else 264], b, first)
             elif args.kind == "apart":
                 out = U.correction_apart(model, mask, rows[:16 if args.quick else 200], b, first)
+            elif args.kind == "replaced":
+                # the plan of 25 Nov, item 3: the scalar is fitted on contexts that are not scored
+                out = U.correction_replaced(model, mask, rows[200:208 if args.quick else 264], rows[:16 if args.quick else 200], b, first)
             else:
                 # 1,024-token contexts with a 50k vocabulary: four contexts a batch fit a 24 GB card, eight do not (seen 24 Nov)
-                out = U.role_transfer(model, mask, rows[:16], b if rows.shape[1] < 1024 else 2, first, n_neurons=4 if args.quick else 1000)
+                out = U.role_transfer(model, mask, rows[:16 if args.quick else args.contexts], b if rows.shape[1] < 1024 else 2, first,
+                                      n_neurons=4 if args.quick else args.neurons)
             out.update({"run": run.name, "gate_scale": mask.gate_scale, "target": target, "quick": args.quick})
             (run / (("quick-" if args.quick else "") + FILES[args.kind])).write_text(json.dumps(out, indent=1) + "\n")
             print(f"{args.kind} {run.name}: written", flush=True)

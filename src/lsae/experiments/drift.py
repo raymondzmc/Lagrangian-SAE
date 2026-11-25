@@ -97,6 +97,31 @@ def units(model, mask, rows, batch_contexts: int, first: int, lr: float) -> list
     return out
 
 
+@torch.no_grad()
+def band_occupancy(model, mask, rows, batch_contexts: int, first: int, step_tokens: int) -> dict:
+    """Per threshold, the scored tokens inside the kernel's band (|m - theta| < width / 2, the only tokens that give
+    the threshold a gradient), as the number expected in one training step of ``step_tokens`` scored tokens. Shares
+    of thresholds with none on ``rows``, under one a step and under ten a step; the median; under one a step by layer."""
+    inside = torch.zeros(mask.n_layers, mask.n_neurons, dtype=torch.float64, device=_device(mask))
+    tokens = 0
+
+    def visit(layer: int, acts: torch.Tensor) -> torch.Tensor:
+        magnitude = (acts[:, first:] - mask.baseline[layer]).abs() / mask._scale(layer)
+        ratio = mask.kernel_ratio[layer] if hasattr(mask, "kernel_ratio") else 1.0
+        inside[layer] += (((magnitude - mask.threshold[layer]).abs() * ratio) < mask.cfg.mask.bandwidth / 2).flatten(0, 1).double().sum(0)
+        return mask._mask_layer(layer, acts, None, training=False)[0]
+
+    for batch in _batches(rows, batch_contexts, _device(mask)):
+        forward(model, batch, mlp_post=visit)
+        tokens += batch.shape[0] * (batch.shape[1] - first)
+    a_step = inside / tokens * step_tokens
+    return {"tokens": tokens, "step_tokens": step_tokens, "thresholds": a_step.numel(),
+            "share_none": float((inside == 0).double().mean()), "share_under_one_a_step": float((a_step < 1).double().mean()),
+            "share_under_ten_a_step": float((a_step < 10).double().mean()), "median_a_step": float(a_step.flatten().median()),
+            "mean_band_share": float((inside / tokens).mean()),
+            "share_under_one_a_step_by_layer": (a_step < 1).double().mean(1).tolist()}
+
+
 # ---------------------------------------------------------------------------------------------- the gradient
 
 

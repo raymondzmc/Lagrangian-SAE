@@ -172,4 +172,58 @@ def role_transfer(model, mask, rows, batch_contexts: int, first: int, n_neurons:
             "direction_agreement": float(per_neuron.mean()) if len(scored) else float("nan"),
             "direction_agreement_median": float(np.median(per_neuron)) if len(scored) else float("nan"),
             "size_rank_agreement": _spearman(sizes[:, 0], sizes[:, 1]) if len(scored) >= 3 else float("nan"),
-            "size_ratio_median": float(np.median(sizes[:, 1] / sizes[:, 0])) if len(scored) else float("nan")}
+            "size_ratio_median": float(np.median(sizes[:, 1] / sizes[:, 0])) if len(scored) else float("nan"),
+            "contexts": int(len(rows)),
+            # in the order drawn, so a read on the first n neurons can be taken from a read on more
+            "per_neuron": [[layer, neuron, float(np.mean(cosine[(layer, neuron)])) if cosine[(layer, neuron)] else None]
+                           for layer, neuron in picks]}
+
+
+@torch.no_grad()
+def correction_replaced(model, mask, fit_rows, rows, batch_contexts: int, first: int) -> dict:
+    """For a mask with a re-mixing matrix R (a layer's output is y R + x S + b). KL on ``rows`` with R, in every layer
+    at once: as trained; the identity (b and S kept); one scalar a layer (b and S kept), the least-squares scalar
+    sum <y, yR> / sum <y, y> measured in the as-trained model on ``fit_rows``; the trace of R over its width as the
+    scalar; and with no correction at all (R = I, b = 0, S = 0)."""
+    n = mask.n_layers
+    recon = mask.correction_recon
+    has_bypass = hasattr(mask, "correction_weight")
+    num, den = torch.zeros(n, dtype=torch.float64), torch.zeros(n, dtype=torch.float64)
+    trace = [float(recon[layer].diagonal().mean()) for layer in range(n)]
+    state = {"mode": "fit", "scalar": [1.0] * n}
+
+    def masked(layer: int, acts: torch.Tensor) -> torch.Tensor:
+        return mask._mask_layer(layer, acts, None, training=False)[0]
+
+    def correct(layer: int, mlp_in: torch.Tensor, written: torch.Tensor) -> torch.Tensor:
+        mode = state["mode"]
+        if mode == "nothing":
+            return written
+        if mode in ("fit", "trained"):
+            remixed = written @ recon[layer]
+            if mode == "fit":
+                y = written[:, first:].double()
+                num[layer] += float((y * remixed[:, first:].double()).sum())
+                den[layer] += float((y * y).sum())
+        elif mode == "identity":
+            remixed = written
+        else:
+            remixed = written * (state["scalar"][layer] if mode == "scalar" else trace[layer])
+        if has_bypass:
+            remixed = remixed + mlp_in @ mask.correction_weight[layer]
+        return remixed + mask.correction_bias[layer]
+
+    for batch in _batches(fit_rows, batch_contexts, _device(mask)):
+        forward(model, batch, mlp_post=masked, mlp_out=correct)
+    state["scalar"] = (num / den.clamp_min(1e-30)).tolist()
+    modes = ("trained", "identity", "scalar", "trace", "nothing")
+    kl = dict.fromkeys(modes, 0.0)
+    tokens_seen = 0
+    for batch in _batches(rows, batch_contexts, _device(mask)):
+        clean = forward(model, batch).logits
+        for mode in modes:
+            state["mode"] = mode
+            kl[mode] += float(_kl(clean, forward(model, batch, mlp_post=masked, mlp_out=correct).logits, first).sum())
+        tokens_seen += batch.shape[0] * (batch.shape[1] - first)
+    return {"tokens": tokens_seen, "scalar": state["scalar"], "trace_scalar": trace, "has_bypass": has_bypass,
+            **{f"kl_{mode}": value / tokens_seen for mode, value in kl.items()}}

@@ -1,5 +1,5 @@
 run:
-  name: nq17-M-dual+rcorr-joint-K1708-s42
+  name: nq17-M-dual+rcorr-joint-K17192-s42
   test: nq17
   arm: M-dual+rcorr-joint
   seed: 42
@@ -30,15 +30,15 @@ trainable:
   mask:
     kind: threshold
     bandwidth: 0.2
-    initial_active: 1708.0
+    initial_active: 17192.0
     average_from_step: 4750
   correction: recon_skip
   train: both
-  correction_lr: 0.0001
+  correction_lr: 1.0e-05
 objective:
   terms:
   - count: active
-    target: 1708.0
+    target: 17192.0
     sense: upper
     penalty:
       kind: hinge
@@ -49,7 +49,7 @@ objective:
       proportional_gain: 1.0
       initial: 0.0
 optim:
-  lr: 0.1
+  lr: 0.01
   betas:
   - 0.9
   - 0.999
@@ -72,7 +72,7 @@ eval:
   batch_contexts: 2
   spliced_loss: false
   matched:
-    target_l0: 1708.0
+    target_l0: 17192.0
     split: val
     contexts: 400
     tolerance: 0.001

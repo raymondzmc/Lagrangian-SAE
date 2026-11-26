@@ -1,7 +1,7 @@
 run:
-  name: nq17-M-dual+rcorr-joint-K1708-s0
+  name: nq17-topk-uniform+rcorr-lr1e-05-K17192-s0
   test: nq17
-  arm: M-dual+rcorr-joint
+  arm: topk-uniform+rcorr-lr1e-05
   seed: 0
   out_dir: runs
   device: cuda
@@ -28,28 +28,42 @@ trainable:
   calibration_batches: 64
   off_value: mean
   mask:
-    kind: threshold
-    bandwidth: 0.2
-    initial_active: 1708.0
-    average_from_step: 4750
+    kind: topk_layer
+    k:
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
+    - 614
   correction: recon_skip
-  train: both
-  correction_lr: 0.0001
+  train: correction
 objective:
-  terms:
-  - count: active
-    target: 1708.0
-    sense: upper
-    penalty:
-      kind: hinge
-      rho: 0.0
-    controller:
-      kind: pi
-      step_size: 0.1
-      proportional_gain: 1.0
-      initial: 0.0
+  terms: []
 optim:
-  lr: 0.1
+  lr: 1.0e-05
   betas:
   - 0.9
   - 0.999
@@ -72,7 +86,7 @@ eval:
   batch_contexts: 2
   spliced_loss: false
   matched:
-    target_l0: 1708.0
+    target_l0: 17192.0
     split: val
     contexts: 400
     tolerance: 0.001

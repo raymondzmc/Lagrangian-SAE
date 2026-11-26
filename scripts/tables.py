@@ -1237,12 +1237,102 @@ def neuron_all_table(finals: list[dict], runs: Path) -> None:
           f"{', '.join(sorted({A.run_key(n)[0] + '-' + A.run_key(n)[1] + '-K' + str(A.run_key(n)[2]) for n in outside}))}.")
 
 
-TABLES = {"neuron-all": neuron_all_table, "neuron-rates": neuron_rate_table, "neuron-diagnosis": neuron_diagnosis_table, "neuron-drift": neuron_drift_table, "neuron-joint": neuron_joint_table, "gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables, "neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
+def qwen3_tables(finals: list[dict], runs: Path) -> None:
+    """The plan of 25 Nov for Qwen3-0.6B and Qwen3-1.7B: the four arms at the four shares at their kept rates, the
+    count needed for a fixed KL, and sparse probing (``lsae.experiments.qwen3``, ``lsae.experiments.probing``)."""
+    from lsae.experiments import allarms as A
+    from lsae.experiments import neurons as N
+    from lsae.experiments import probing as P
+    from lsae.experiments import qwen3 as Q
+
+    def probing(name: str) -> dict | None:
+        path = runs / name / "probing.json"
+        return json.loads(path.read_text()) if path.exists() else None
+
+    for setting in Q.SETTINGS:
+        total = setting.n_layers * setting.n_neurons
+        print(f"\n## {setting.model} ({setting.n_layers} layers x {setting.n_neurons:,} neurons)\n")
+        print("### Rates kept (seed 42, validation KL at K)\n\n| Share | K | Mask at 0.1 | Mask at 0.01 | Kept | Correction, by rate | Kept |\n|---|---|---|---|---|---|---|")
+        for k in setting.budgets:
+            scores = {rate: Q._final(finals, Q.mask_config(setting, k, N.SEEDS[0], rate)["run"]["name"]) for rate in Q.MASK_RATES}
+            shown = [f"{f['validation_matched']['kl']:.4f}" if f and "validation_matched" in f else "" for f in scores.values()]
+            corr = Q._corrected_scores(finals, setting, k)
+            kept = (Q.mask_rate(finals, setting, k), Q.corrected_rate(finals, setting, k))
+            print(f"| {k / total:.0%} | {k:,} | {shown[0]} | {shown[1]} | {'' if kept[0] is None else format(kept[0], 'g')} | "
+                  f"{', '.join(f'{rate:g}: {v:.4f}' for rate, v in sorted(corr.items()))} | {'' if kept[1] is None else format(kept[1], 'g')} |")
+        for title, field, digits in (("Test KL at a matched count", "kl", 4), ("Loss increase (nats)", "ce_delta", 3)):
+            print(f"\n### {title}: mean ± standard deviation over seeds (seeds)\n\n| Method | " + " | ".join(f"{k / total:.0%} (K = {k:,})" for k in setting.budgets) + " |")
+            print("|---|" + "---|" * len(setting.budgets))
+            for method in Q.METHODS:
+                cells = []
+                for k in setting.budgets:
+                    arm = Q.arms(finals, setting, k)[method]
+                    scores = Q.cell(finals, setting, arm, k) if arm else {}
+                    off = [s for s, e in scores.items() if not N.on_target(e, k)]
+                    cells.append(f"{A.mean_spread([e[field] for e in scores.values()], digits)} ({len(scores)}){' x' if off else ''}" if scores else "")
+                print(f"| {method} | " + " | ".join(cells) + " |")
+        print("\nx: a seed's matched count is more than 1% from K.")
+        print("\n### Against top-k with the trained correction, by the rule of 19 Nov (lower in every seed, 15% on the mean)\n\n| Share | Learned mask | Learned mask + trained correction |\n|---|---|---|")
+        for k in setting.budgets:
+            names = Q.arms(finals, setting, k)
+            theirs = Q.cell(finals, setting, names[Q.METHODS[1]], k) if names[Q.METHODS[1]] else {}
+            cells = []
+            for method in Q.METHODS[2:]:
+                mine = Q.cell(finals, setting, names[method], k) if names[method] else {}
+                if not all(s in mine and s in theirs for s in N.SEEDS):
+                    cells.append("")
+                    continue
+                a, b = [mine[s]["kl"] for s in N.SEEDS], [theirs[s]["kl"] for s in N.SEEDS]
+                lower = 1 - statistics.fmean(a) / statistics.fmean(b)
+                standing = "beats" if all(x < y for x, y in zip(a, b)) and lower >= N.JOINT_BEATS else "is beaten" if all(
+                    y < x for x, y in zip(a, b)) and statistics.fmean(b) <= (1 - N.JOINT_BEATS) * statistics.fmean(a) else "neither"
+                cells.append(f"{lower:+.1%} ({standing})")
+            print(f"| {k / total:.0%} | " + " | ".join(cells) + " |")
+        print("\n### The count needed for a fixed KL (interpolated in log count against log KL; share of all neurons; times top-k alone's count)\n\n| Method | " + " | ".join(f"KL {level:g}" for level in Q.LEVELS) + " |")
+        print("|---|" + "---|" * len(Q.LEVELS))
+        base = {level: Q.count_for_kl(Q.curve(finals, setting, Q.METHODS[0]), level) for level in Q.LEVELS}
+        for method in Q.METHODS:
+            points, cells = Q.curve(finals, setting, method), []
+            for level in Q.LEVELS:
+                count = Q.count_for_kl(points, level) if len(points) == len(setting.budgets) else None
+                if count is None:
+                    cells.append("")
+                elif isinstance(count, str):
+                    cells.append("under 1%" if count == "under" else "over 30%")
+                else:
+                    ratio = f", x{count / base[level]:.2f}" if isinstance(base[level], float) else ""
+                    cells.append(f"{count:,.0f} ({count / total:.1%}{ratio})")
+            print(f"| {method} | " + " | ".join(cells) + " |")
+        unmasked = probing(f"{setting.test}-unmasked-probe")
+        print("\n### Sparse probing: mean test AUC over the datasets, by k (seed 42 of each arm; all MLP neurons, last token)\n")
+        print("| Model probed | Share | Datasets | " + " | ".join(f"k = {k}" for k in P.KS) + " | Against the unmasked model at k = 16 (k = 128) | Against top-k alone at k = 16 (k = 128) |")
+        print("|---|---|---|" + "---|" * (len(P.KS) + 2))
+
+        def versus(a: dict, b: dict | None) -> str:
+            if b is None:
+                return ""
+            return " (".join(f"{r['mean']:+.3f} ± {r['se']:.3f}, {r['standing']}" for r in (P.paired(a["by_dataset"], b["by_dataset"], k) for k in (16, 128))) + ")"
+
+        if unmasked:
+            print(f"| Unmasked | 100% | {unmasked['datasets']} | " + " | ".join(f"{unmasked['mean_test_auc'][str(k)]:.3f}" for k in P.KS) + " | | |")
+        for k in setting.budgets:
+            names = Q.arms(finals, setting, k)
+            topk = probing(f"{setting.test}-topk-uniform-K{k}-s{N.SEEDS[0]}")
+            for method in Q.METHODS:
+                found = probing(f"{setting.test}-{names[method]}-K{k}-s{N.SEEDS[0]}") if names[method] else None
+                if found is None:
+                    continue
+                against_topk = versus(found, topk) if method != Q.METHODS[0] else ""
+                print(f"| {method} | {k / total:.0%} | {found['datasets']} | " + " | ".join(f"{found['mean_test_auc'][str(kk)]:.3f}" for kk in P.KS)
+                      + f" | {versus(found, unmasked)} | {against_topk} |")
+
+
+TABLES = {"qwen3": qwen3_tables, "neuron-all": neuron_all_table, "neuron-rates": neuron_rate_table, "neuron-diagnosis": neuron_diagnosis_table, "neuron-drift": neuron_drift_table, "neuron-joint": neuron_joint_table, "gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables, "neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,
           "crosslayer": crosslayer_tables, "controller": controller_tables, "sweep-reads": sweep_reads, "screen": screen_tables, "screen-long": screen_tables, "screen-wide": screen_tables,
           "screen-gpu": screen_tables, "screen-gpu-wide": screen_tables, "t1": t1_tables, "t1s": t1_tables, "t3": t3_tables, "t3q": t3_tables, "t4": t4_tables, "t5": t5_tables}
 
 
-TEST_OF = {"neuron-all": ("ng", "ngl", "nq", "nql", "nq15", "nq15l", "t3", "t3q"), "neuron-rates": ("ng", "ngl", "nq", "nql", "nq15", "nq15l"), "neuron-diagnosis": ("nq", "ng"), "neuron-drift": ("nq", "nql"), "neuron-joint": ("ng", "ngl", "nq", "nql"), "gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3", "nq", "t3q", "nq15", "nq15l"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3", "nq", "nql", "t3q"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
+TEST_OF = {"qwen3": ("nq06", "nq17"), "neuron-all": ("ng", "ngl", "nq", "nql", "nq15", "nq15l", "t3", "t3q"), "neuron-rates": ("ng", "ngl", "nq", "nql", "nq15", "nq15l"), "neuron-diagnosis": ("nq", "ng"), "neuron-drift": ("nq", "nql"), "neuron-joint": ("ng", "ngl", "nq", "nql"), "gate4-pilot": ("ng",), "neuron-prices": ("ng", "t3", "nq", "t3q", "nq15", "nq15l"), "neurons": ("ng", "nq", "nq15", "ngl", "nql", "nq15l"), "neuron-ablations": ("ng", "ngl", "t3", "nq", "nql", "t3q"), "sweep-reads": "screen-gpu", "controller-reads": "controller", "dead-logs": "scale", "dead": ("dead", "scale")}  # a table that reads another test's runs
 
 
 def main() -> None:

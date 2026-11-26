@@ -174,15 +174,15 @@ def curve(finals: list[dict], setting, method: str) -> list[tuple[float, float]]
     return points
 
 
-def timing_configs(n_steps: int = 100) -> list[dict]:
+def timing_configs(n_steps: int = 100, tag: str = "time", settings=SETTINGS) -> list[dict]:
     """Wave 0: ``n_steps`` of each trained arm at 5% on both models, scored on a few validation contexts."""
     out = []
-    for setting in SETTINGS:
+    for setting in settings:
         k = setting.budgets[1]
-        contexts = neurons.CONTEXTS_A_STEP[setting.test]
-        for c, arm in ((mask_config(setting, k, SEEDS[0], neurons.LR), "M-time"),
-                       (corrected_config(setting, k, SEEDS[0], 1e-4), "topk-uniform+rcorr-time"),
-                       (joint_config(setting, k, SEEDS[0], neurons.LR, 1e-4), "M-dual+rcorr-joint-time")):
+        contexts = neurons.CONTEXTS_A_STEP[setting.test] * neurons.ACCUMULATE.get(setting.test, 1)
+        for c, arm in ((mask_config(setting, k, SEEDS[0], neurons.LR), f"M-{tag}"),
+                       (corrected_config(setting, k, SEEDS[0], 1e-4), f"topk-uniform+rcorr-{tag}"),
+                       (joint_config(setting, k, SEEDS[0], neurons.LR, 1e-4), f"M-dual+rcorr-joint-{tag}")):
             c["run"].update({"name": f"{setting.test}-{arm}-K{k}-s{SEEDS[0]}", "arm": arm})
             c["optim"]["train_contexts"] = n_steps * contexts
             c["trainable"]["mask"].pop("average_from_step", None)

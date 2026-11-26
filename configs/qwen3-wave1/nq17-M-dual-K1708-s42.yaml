@@ -20,12 +20,12 @@ data:
   test:
   - 41000
   - 43000
-  batch_contexts: 4
+  batch_contexts: 2
   drop_first_position: true
   order_seed: 42
 trainable:
   kind: neuron_mask
-  calibration_batches: 32
+  calibration_batches: 64
   off_value: mean
   mask:
     kind: threshold
@@ -56,6 +56,7 @@ optim:
   min_lr_factor: 0.1
   max_grad_norm: null
   train_contexts: 20000
+  accumulate: 2
 log:
   every_steps: 1
   checkpoint_every_steps: null
@@ -65,7 +66,7 @@ log:
 eval:
   split: test
   contexts: 2000
-  batch_contexts: 4
+  batch_contexts: 2
   spliced_loss: false
   matched:
     target_l0: 1708.0

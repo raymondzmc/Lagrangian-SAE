@@ -53,7 +53,10 @@ QWEN3_17 = dataclasses.replace(t3.QWEN, test="nq17", model="Qwen/Qwen3-1.7B", n_
 SETTINGS = {"ng": GPT2, "t3": GPT2, "nq": QWEN, "t3q": QWEN, "nq15": QWEN15, "ngl": GPT2, "nql": QWEN, "nq15l": QWEN15,
             "nq06": QWEN3_06, "nq17": QWEN3_17}
 LONG = {"ng": "ngl", "nq": "nql", "nq15": "nq15l"}  # runs of a cell the convergence rule doubled
-CONTEXTS_A_STEP = {"ng": 8, "nq": 8, "nq15": 4, "nq06": 8, "nq17": 4}
+CONTEXTS_A_STEP = {"ng": 8, "nq": 8, "nq15": 4, "nq06": 8, "nq17": 2}   # contexts in one batch
+# Qwen3-1.7B: a step of 4 contexts fits a 24 GB card for the mask alone (20.8 GB) but not with the trained correction
+# (timing run of 26 Nov), so every run of it takes batches of 2 and a trained run adds two batches' gradients a step
+ACCUMULATE = {"nq17": 2}
 SOLVE_CONTEXTS = {"ng": 100, "nq": 400, "nq15": 400, "nq06": 400, "nq17": 400}
 MODELS = {"gpt2": GPT2, "qwen": QWEN, "qwen15": QWEN15, "qwen3-06": QWEN3_06, "qwen3-17": QWEN3_17}
 FIXED_BUDGETS = ("nq15", "nq06", "nq17")   # settings whose budgets are listed, not SHARES of their neurons
@@ -80,7 +83,7 @@ def budgets(setting: t3.Setting) -> list[int]:
 
 
 def steps(setting: t3.Setting) -> int:
-    return setting.train_contexts // CONTEXTS_A_STEP[setting.test]
+    return setting.train_contexts // (CONTEXTS_A_STEP[setting.test] * ACCUMULATE.get(setting.test, 1))
 
 
 # ----------------------------------------------------------------------------------- configs
@@ -96,8 +99,10 @@ def _finish(c: dict, setting: t3.Setting, arm: str, k: int, seed: int, long: boo
     c["eval"].update({"contexts": scored, "batch_contexts": contexts,
                       "matched": {"target_l0": float(k), "split": "val", "contexts": SOLVE_CONTEXTS[setting.test],
                                   "tolerance": 0.001}})
-    if contexts == 4:
-        c["trainable"]["calibration_batches"] = 32  # the 16 batches of 8 contexts the smaller models calibrate on
+    if contexts < 8:
+        c["trainable"]["calibration_batches"] = 128 // contexts  # the 16 batches of 8 contexts the smaller models calibrate on
+    if setting.test in ACCUMULATE and c["optim"].get("train_contexts", 0) > 0:
+        c["optim"]["accumulate"] = ACCUMULATE[setting.test]
     return c
 
 

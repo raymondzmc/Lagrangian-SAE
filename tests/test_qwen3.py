@@ -24,8 +24,13 @@ def test_wave_1_is_seed_42_of_both_rates_of_the_mask_and_the_correction_and_top_
     for c in configs.values():
         RunConfig.model_validate(c)
     slow, fast = configs["nq17-M-dual-lr0.01-K8596-s42"], configs["nq17-M-dual-K8596-s42"]
-    assert slow["optim"]["lr"] == 0.01 and fast["optim"]["lr"] == 0.1 and slow["data"]["batch_contexts"] == 4
-    assert slow["optim"]["train_contexts"] == 20000 and slow["trainable"]["calibration_batches"] == 32
+    assert slow["optim"]["lr"] == 0.01 and fast["optim"]["lr"] == 0.1
+    # Qwen3-1.7B: batches of 2 contexts, two a step (4 contexts a step, 5,000 steps), the same 128 calibration contexts
+    assert slow["data"]["batch_contexts"] == 2 and slow["optim"]["accumulate"] == 2 and RunConfig.model_validate(slow).n_steps == 5000
+    assert slow["optim"]["train_contexts"] == 20000 and slow["trainable"]["calibration_batches"] == 64
+    assert all(c["data"]["batch_contexts"] == 2 and c["trainable"]["calibration_batches"] == 64 for n, c in configs.items() if n.startswith("nq17"))
+    assert all(c["optim"].get("accumulate", 1) == (2 if c["optim"].get("train_contexts", 0) else 1) for n, c in configs.items() if n.startswith("nq17"))
+    assert all(c["optim"].get("accumulate", 1) == 1 and c["data"]["batch_contexts"] == 8 for n, c in configs.items() if n.startswith("nq06"))
     assert configs["nq06-M-dual-K868-s42"]["data"]["batch_contexts"] == 8
     corr = configs["nq06-topk-uniform+rcorr-lr1e-05-K25816-s42"]
     assert corr["optim"]["lr"] == 1e-5 and corr["trainable"]["correction"] == "recon_skip" and corr["trainable"]["mask"]["k"] == [922] * 28

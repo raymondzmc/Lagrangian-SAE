@@ -32,7 +32,7 @@ GENERATORS = {"t1": t1.static_configs, "smoke": t1.smoke_configs, "timing": t1.t
               "onerun-fixes": onerun.fix_pilot_configs,
               "followup-item1": lambda: followup.item1_configs(list(neurons.finals_by_name("runs", "nq-*K35016-s*").values())),
               "followup-inst": followup.healthy_instrumented_configs,
-              "qwen3-timing": qwen3.timing_configs, "qwen3-wave1": qwen3.wave1_configs,
+              "qwen3-timing": qwen3.timing_configs, "qwen3-timing2": lambda: qwen3.timing_configs(tag="time2", settings=qwen3.SETTINGS[1:]), "qwen3-wave1": qwen3.wave1_configs,
               "qwen3-wave1b": lambda: qwen3.wave1b_configs(list(neurons.finals_by_name("runs", "nq[01][67]-*").values())),
               "qwen3-wave2": lambda: qwen3.wave2_configs(list(neurons.finals_by_name("runs", "nq[01][67]-*").values())),
               "followup-scale": lambda: followup.scale_configs([f for n, f in neurons.finals_by_name("runs").items() if neurons._NAME.fullmatch(n) and n.split("-")[0] in neurons.SETTINGS]),

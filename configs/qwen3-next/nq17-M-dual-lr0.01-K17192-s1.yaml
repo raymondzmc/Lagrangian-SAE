@@ -1,12 +1,12 @@
 run:
-  name: nq06-M-dual-K4312-s0
-  test: nq06
-  arm: M-dual
-  seed: 0
+  name: nq17-M-dual-lr0.01-K17192-s1
+  test: nq17
+  arm: M-dual-lr0.01
+  seed: 1
   out_dir: runs
   device: cuda
 model:
-  name: Qwen/Qwen3-0.6B
+  name: Qwen/Qwen3-1.7B
 site: null
 data:
   token_file: data/tokens/openwebtext-qwen2.5-c256-s42.npy
@@ -20,22 +20,22 @@ data:
   test:
   - 41000
   - 43000
-  batch_contexts: 8
+  batch_contexts: 2
   drop_first_position: true
-  order_seed: 0
+  order_seed: 1
 trainable:
   kind: neuron_mask
-  calibration_batches: 16
+  calibration_batches: 64
   off_value: mean
   mask:
     kind: threshold
     bandwidth: 0.2
-    initial_active: 4312.0
+    initial_active: 17192.0
     average_from_step: 4750
 objective:
   terms:
   - count: active
-    target: 4312.0
+    target: 17192.0
     sense: upper
     penalty:
       kind: hinge
@@ -46,7 +46,7 @@ objective:
       proportional_gain: 1.0
       initial: 0.0
 optim:
-  lr: 0.1
+  lr: 0.01
   betas:
   - 0.9
   - 0.999
@@ -55,7 +55,8 @@ optim:
   warmup_steps: 100
   min_lr_factor: 0.1
   max_grad_norm: null
-  train_contexts: 40000
+  train_contexts: 20000
+  accumulate: 2
 log:
   every_steps: 1
   checkpoint_every_steps: null
@@ -65,10 +66,10 @@ log:
 eval:
   split: test
   contexts: 2000
-  batch_contexts: 8
+  batch_contexts: 2
   spliced_loss: false
   matched:
-    target_l0: 4312.0
+    target_l0: 17192.0
     split: val
     contexts: 400
     tolerance: 0.001

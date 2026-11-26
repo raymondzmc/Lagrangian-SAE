@@ -26,7 +26,18 @@ from lsae.experiments import probing as P
 from lsae.run import load_model, load_run
 from lsae.training.runlog import environment
 
-MAX_TOKENS, BATCH_TOKENS = 256, 2048
+MAX_TOKENS, BATCH_TOKENS = 256, 8192   # no logits are computed, so a batch of 32 full contexts fits
+
+
+def cores(limit: int = 32) -> int:
+    """The cores this container may use: its cgroup quota where it has one (``nproc`` reports the host's), else the count."""
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        if quota != "max":
+            return max(1, min(limit, int(quota) // int(period)))
+    except (OSError, ValueError):
+        pass
+    return max(1, min(limit, os.cpu_count() or 4))
 
 
 def probe_model(model, mask, datasets, ids_of: dict, args, device) -> dict:
@@ -61,7 +72,7 @@ def main() -> None:
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--unmasked", nargs="*", default=[], help="tests whose unmasked model is probed (nq06, nq17)")
     parser.add_argument("--penalty", choices=["l1", "l2"], default="l1")
-    parser.add_argument("--jobs", type=int, default=int(os.environ.get("OMP_NUM_THREADS") or 0) or (os.cpu_count() or 4))
+    parser.add_argument("--jobs", type=int, default=cores(), help="probes fitted side by side (default: the cores this container may use, at most 32)")
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()

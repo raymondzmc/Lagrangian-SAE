@@ -93,7 +93,9 @@ def last_token_units(model, mask, ids: list[list[int]], batch_tokens: int, devic
             return used
 
         correct = mask._correct if mask is not None and mask.cfg.correction is not None else None
-        forward(model, tokens, mlp_post=visit, **({"mlp_out": correct} if correct else {}))
+        # every block is run and the pass stops before the unembedding: the logits are not needed
+        forward(model, tokens, mlp_post=visit, capture={(model.cfg.n_layers - 1, "mlp_post")}, logits=False,
+                **({"mlp_out": correct} if correct else {}))
         block = torch.cat([kept[layer] for layer in sorted(kept)], dim=1)
         if out is None:
             out = torch.empty(len(ids), block.shape[1], dtype=torch.float16, device=device)

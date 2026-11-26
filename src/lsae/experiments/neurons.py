@@ -517,9 +517,9 @@ def smoke_configs() -> list[dict]:
 # ----------------------------------------------------------------------------------- cost
 
 SECONDS_A_STEP = {"gpt2": 889 / 2500, "Qwen/Qwen2.5-0.5B": 1517 / 5000, "Qwen/Qwen2.5-1.5B": 176 / 500,  # T3's and gate 0's runs
-                  "Qwen/Qwen3-0.6B": 0.35, "Qwen/Qwen3-1.7B": 0.45}   # guesses until the timing run of 25 Nov is read
+                  "Qwen/Qwen3-0.6B": 0.48, "Qwen/Qwen3-1.7B": 0.36}   # the timing run of 26 Nov (100 steps, warm-up included); Qwen3-1.7B a batch of 2, two a step
 SCORING_SECONDS = {"gpt2": 150, "Qwen/Qwen2.5-0.5B": 200, "Qwen/Qwen2.5-1.5B": 400,  # load, calibrate, score twice (a guess)
-                   "Qwen/Qwen3-0.6B": 250, "Qwen/Qwen3-1.7B": 450}
+                   "Qwen/Qwen3-0.6B": 300, "Qwen/Qwen3-1.7B": 600}
 GREEDY_SECONDS = {"gpt2": 240, "Qwen/Qwen2.5-0.5B": 480, "Qwen/Qwen2.5-1.5B": 900}  # a guess
 
 

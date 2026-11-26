@@ -16,6 +16,7 @@ dependencies = [
   "pyarrow==21.0.0",
   "pydantic==2.11.7",
   "pyyaml==6.0.2",
+  "scikit-learn==1.6.1",  # the sparse probes of plans/2026-11-25-qwen3.md
 ]
 
 [project.optional-dependencies]

@@ -1,8 +1,8 @@
 run:
-  name: nq06-topk-uniform+rcorr-lr1e-05-K8596-s0
+  name: nq06-topk-uniform+rcorr-lr1e-05-K25816-s1
   test: nq06
   arm: topk-uniform+rcorr-lr1e-05
-  seed: 0
+  seed: 1
   out_dir: runs
   device: cuda
 model:
@@ -22,7 +22,7 @@ data:
   - 43000
   batch_contexts: 8
   drop_first_position: true
-  order_seed: 0
+  order_seed: 1
 trainable:
   kind: neuron_mask
   calibration_batches: 16
@@ -30,34 +30,34 @@ trainable:
   mask:
     kind: topk_layer
     k:
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
-    - 307
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
+    - 922
   correction: recon_skip
   train: correction
 objective:
@@ -85,7 +85,7 @@ eval:
   batch_contexts: 8
   spliced_loss: false
   matched:
-    target_l0: 8596.0
+    target_l0: 25816.0
     split: val
     contexts: 400
     tolerance: 0.001

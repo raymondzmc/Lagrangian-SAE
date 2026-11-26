@@ -1,8 +1,8 @@
 run:
-  name: nq06-topk-uniform+rcorr-lr0.0001-K4312-s0
+  name: nq06-M-dual+rcorr-joint-K25816-s42
   test: nq06
-  arm: topk-uniform+rcorr-lr0.0001
-  seed: 0
+  arm: M-dual+rcorr-joint
+  seed: 42
   out_dir: runs
   device: cuda
 model:
@@ -22,48 +22,34 @@ data:
   - 43000
   batch_contexts: 8
   drop_first_position: true
-  order_seed: 0
+  order_seed: 42
 trainable:
   kind: neuron_mask
   calibration_batches: 16
   off_value: mean
   mask:
-    kind: topk_layer
-    k:
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
-    - 154
+    kind: threshold
+    bandwidth: 0.2
+    initial_active: 25816.0
+    average_from_step: 4750
   correction: recon_skip
-  train: correction
+  train: both
+  correction_lr: 1.0e-05
 objective:
-  terms: []
+  terms:
+  - count: active
+    target: 25816.0
+    sense: upper
+    penalty:
+      kind: hinge
+      rho: 0.0
+    controller:
+      kind: pi
+      step_size: 0.1
+      proportional_gain: 1.0
+      initial: 0.0
 optim:
-  lr: 0.0001
+  lr: 0.01
   betas:
   - 0.9
   - 0.999
@@ -85,7 +71,7 @@ eval:
   batch_contexts: 8
   spliced_loss: false
   matched:
-    target_l0: 4312.0
+    target_l0: 25816.0
     split: val
     contexts: 400
     tolerance: 0.001

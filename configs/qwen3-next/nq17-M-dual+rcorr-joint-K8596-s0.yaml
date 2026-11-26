@@ -1,8 +1,8 @@
 run:
-  name: nq17-M-dual-K8596-s1
+  name: nq17-M-dual+rcorr-joint-K8596-s0
   test: nq17
-  arm: M-dual
-  seed: 1
+  arm: M-dual+rcorr-joint
+  seed: 0
   out_dir: runs
   device: cuda
 model:
@@ -22,7 +22,7 @@ data:
   - 43000
   batch_contexts: 2
   drop_first_position: true
-  order_seed: 1
+  order_seed: 0
 trainable:
   kind: neuron_mask
   calibration_batches: 64
@@ -32,6 +32,9 @@ trainable:
     bandwidth: 0.2
     initial_active: 8596.0
     average_from_step: 4750
+  correction: recon_skip
+  train: both
+  correction_lr: 1.0e-05
 objective:
   terms:
   - count: active

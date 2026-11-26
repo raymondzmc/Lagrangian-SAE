@@ -1,5 +1,5 @@
 run:
-  name: nq06-M-dual+rcorr-joint-K868-s0
+  name: nq06-M-dual+rcorr-joint-K4312-s0
   test: nq06
   arm: M-dual+rcorr-joint
   seed: 0
@@ -30,7 +30,7 @@ trainable:
   mask:
     kind: threshold
     bandwidth: 0.2
-    initial_active: 868.0
+    initial_active: 4312.0
     average_from_step: 4750
   correction: recon_skip
   train: both
@@ -38,7 +38,7 @@ trainable:
 objective:
   terms:
   - count: active
-    target: 868.0
+    target: 4312.0
     sense: upper
     penalty:
       kind: hinge
@@ -71,7 +71,7 @@ eval:
   batch_contexts: 8
   spliced_loss: false
   matched:
-    target_l0: 868.0
+    target_l0: 4312.0
     split: val
     contexts: 400
     tolerance: 0.001

@@ -1,5 +1,5 @@
 run:
-  name: nq06-topk-uniform+rcorr-lr0.0001-K868-s1
+  name: nq06-topk-uniform+rcorr-lr0.0001-K4312-s1
   test: nq06
   arm: topk-uniform+rcorr-lr0.0001
   seed: 1
@@ -30,34 +30,34 @@ trainable:
   mask:
     kind: topk_layer
     k:
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
-    - 31
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
+    - 154
   correction: recon_skip
   train: correction
 objective:
@@ -85,7 +85,7 @@ eval:
   batch_contexts: 8
   spliced_loss: false
   matched:
-    target_l0: 868.0
+    target_l0: 4312.0
     split: val
     contexts: 400
     tolerance: 0.001

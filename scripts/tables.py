@@ -1290,7 +1290,8 @@ def qwen3_tables(finals: list[dict], runs: Path) -> None:
             print(f"| {k / total:.0%} | " + " | ".join(cells) + " |")
         print("\n### The count needed for a fixed KL (interpolated in log count against log KL; share of all neurons; times top-k alone's count)\n\n| Method | " + " | ".join(f"KL {level:g}" for level in Q.LEVELS) + " |")
         print("|---|" + "---|" * len(Q.LEVELS))
-        base = {level: Q.count_for_kl(Q.curve(finals, setting, Q.METHODS[0]), level) for level in Q.LEVELS}
+        top = Q.curve(finals, setting, Q.METHODS[0])
+        base = {level: Q.count_for_kl(top, level) if len(top) == len(setting.budgets) else None for level in Q.LEVELS}
         for method in Q.METHODS:
             points, cells = Q.curve(finals, setting, method), []
             for level in Q.LEVELS:
@@ -1305,8 +1306,12 @@ def qwen3_tables(finals: list[dict], runs: Path) -> None:
             print(f"| {method} | " + " | ".join(cells) + " |")
         unmasked = probing(f"{setting.test}-unmasked-probe")
         print("\n### Sparse probing: mean test AUC over the datasets, by k (seed 42 of each arm; all MLP neurons, last token)\n")
-        print("| Model probed | Share | Datasets | " + " | ".join(f"k = {k}" for k in P.KS) + " | Against the unmasked model at k = 16 (k = 128) | Against top-k alone at k = 16 (k = 128) |")
-        print("|---|---|---|" + "---|" * (len(P.KS) + 2))
+        print("| Model probed | Share | Datasets | " + " | ".join(f"k = {k}" for k in P.KS) + " | Fits at exactly 0.5, k = 1 / 16 / 128 | Against the unmasked model at k = 16 (k = 128) | Against top-k alone at k = 16 (k = 128) |")
+        print("|---|---|---|" + "---|" * (len(P.KS) + 3))
+
+        def collapsed(found: dict) -> str:
+            """Datasets whose probe gave a test AUC of exactly 0.5 (every coefficient zeroed by the chosen penalty)."""
+            return " / ".join(str(sum(1 for rows in found["by_dataset"].values() for r in rows if r["k"] == k and r["test_auc"] == 0.5)) for k in (1, 16, 128))
 
         def versus(a: dict, b: dict | None) -> str:
             if b is None:
@@ -1314,7 +1319,7 @@ def qwen3_tables(finals: list[dict], runs: Path) -> None:
             return " (".join(f"{r['mean']:+.3f} ± {r['se']:.3f}, {r['standing']}" for r in (P.paired(a["by_dataset"], b["by_dataset"], k) for k in (16, 128))) + ")"
 
         if unmasked:
-            print(f"| Unmasked | 100% | {unmasked['datasets']} | " + " | ".join(f"{unmasked['mean_test_auc'][str(k)]:.3f}" for k in P.KS) + " | | |")
+            print(f"| Unmasked | 100% | {unmasked['datasets']} | " + " | ".join(f"{unmasked['mean_test_auc'][str(k)]:.3f}" for k in P.KS) + f" | {collapsed(unmasked)} | | |")
         for k in setting.budgets:
             names = Q.arms(finals, setting, k)
             topk = probing(f"{setting.test}-topk-uniform-K{k}-s{N.SEEDS[0]}")
@@ -1324,7 +1329,7 @@ def qwen3_tables(finals: list[dict], runs: Path) -> None:
                     continue
                 against_topk = versus(found, topk) if method != Q.METHODS[0] else ""
                 print(f"| {method} | {k / total:.0%} | {found['datasets']} | " + " | ".join(f"{found['mean_test_auc'][str(kk)]:.3f}" for kk in P.KS)
-                      + f" | {versus(found, unmasked)} | {against_topk} |")
+                      + f" | {collapsed(found)} | {versus(found, unmasked)} | {against_topk} |")
 
 
 TABLES = {"qwen3": qwen3_tables, "neuron-all": neuron_all_table, "neuron-rates": neuron_rate_table, "neuron-diagnosis": neuron_diagnosis_table, "neuron-drift": neuron_drift_table, "neuron-joint": neuron_joint_table, "gate4-pilot": gate4_pilot_table, "neuron-prices": neuron_price_tables, "neurons": neuron_tables, "neuron-ablations": neuron_ablation_tables, "dead-logs": dead_logs, "dead": dead_tables, "controller-reads": controller_reads, "high-l0": high_l0_tables, "scale": scale_tables, "finetune": finetune_tables, "finetune-pilot": pilot_tables,

@@ -42,11 +42,21 @@ QWEN15 = dataclasses.replace(t3.QWEN, test="nq15", model="Qwen/Qwen2.5-1.5B", n_
                              budgets=(12544, 75264),  # 448 and 2,688 neurons a layer: 5% and 30% of 250,880
                              train_contexts=20000,    # 5,000 steps of 4 contexts of 256 tokens
                              pilot_contexts=4000, eval_contexts=2000, pilot_eval_contexts=96)
-SETTINGS = {"ng": GPT2, "t3": GPT2, "nq": QWEN, "t3q": QWEN, "nq15": QWEN15, "ngl": GPT2, "nql": QWEN, "nq15l": QWEN15}
+# the plan of 25 Nov (plans/2026-11-25-qwen3.md): 1%, 5%, 10% and 30% of each model's neurons, multiples of 28. Both
+# read Qwen2.5's token file (the Qwen3 tokenizers encode it identically: scripts/check_tokenizers.py, 25 Nov)
+QWEN3_06 = dataclasses.replace(t3.QWEN, test="nq06", model="Qwen/Qwen3-0.6B", n_layers=28, n_neurons=3072,
+                               budgets=(868, 4312, 8596, 25816), eval_contexts=2000)
+QWEN3_17 = dataclasses.replace(t3.QWEN, test="nq17", model="Qwen/Qwen3-1.7B", n_layers=28, n_neurons=6144,
+                               budgets=(1708, 8596, 17192, 51604),
+                               train_contexts=20000,    # 5,000 steps of 4 contexts of 256 tokens, as Qwen2.5-1.5B
+                               pilot_contexts=4000, eval_contexts=2000, pilot_eval_contexts=96)
+SETTINGS = {"ng": GPT2, "t3": GPT2, "nq": QWEN, "t3q": QWEN, "nq15": QWEN15, "ngl": GPT2, "nql": QWEN, "nq15l": QWEN15,
+            "nq06": QWEN3_06, "nq17": QWEN3_17}
 LONG = {"ng": "ngl", "nq": "nql", "nq15": "nq15l"}  # runs of a cell the convergence rule doubled
-CONTEXTS_A_STEP = {"ng": 8, "nq": 8, "nq15": 4}
-SOLVE_CONTEXTS = {"ng": 100, "nq": 400, "nq15": 400}
-MODELS = {"gpt2": GPT2, "qwen": QWEN, "qwen15": QWEN15}
+CONTEXTS_A_STEP = {"ng": 8, "nq": 8, "nq15": 4, "nq06": 8, "nq17": 4}
+SOLVE_CONTEXTS = {"ng": 100, "nq": 400, "nq15": 400, "nq06": 400, "nq17": 400}
+MODELS = {"gpt2": GPT2, "qwen": QWEN, "qwen15": QWEN15, "qwen3-06": QWEN3_06, "qwen3-17": QWEN3_17}
+FIXED_BUDGETS = ("nq15", "nq06", "nq17")   # settings whose budgets are listed, not SHARES of their neurons
 
 UNTRAINED = ("topk-uniform", "topk-pooled", "topk-contrib", "topk-pooled-contrib", "M-pct", "L-pct", "topk-realloc",
              "topk-greedy")
@@ -66,7 +76,7 @@ def budget(setting: t3.Setting, share: float) -> int:
 
 
 def budgets(setting: t3.Setting) -> list[int]:
-    return list(setting.budgets) if setting.test == "nq15" else [budget(setting, share) for share in SHARES]
+    return list(setting.budgets) if setting.test in FIXED_BUDGETS else [budget(setting, share) for share in SHARES]
 
 
 def steps(setting: t3.Setting) -> int:
@@ -86,8 +96,8 @@ def _finish(c: dict, setting: t3.Setting, arm: str, k: int, seed: int, long: boo
     c["eval"].update({"contexts": scored, "batch_contexts": contexts,
                       "matched": {"target_l0": float(k), "split": "val", "contexts": SOLVE_CONTEXTS[setting.test],
                                   "tolerance": 0.001}})
-    if setting.test == "nq15":
-        c["trainable"]["calibration_batches"] = 32  # the 16 batches of 8 contexts the smaller model calibrates on
+    if contexts == 4:
+        c["trainable"]["calibration_batches"] = 32  # the 16 batches of 8 contexts the smaller models calibrate on
     return c
 
 
@@ -501,8 +511,10 @@ def smoke_configs() -> list[dict]:
 
 # ----------------------------------------------------------------------------------- cost
 
-SECONDS_A_STEP = {"gpt2": 889 / 2500, "Qwen/Qwen2.5-0.5B": 1517 / 5000, "Qwen/Qwen2.5-1.5B": 176 / 500}  # T3's and gate 0's runs
-SCORING_SECONDS = {"gpt2": 150, "Qwen/Qwen2.5-0.5B": 200, "Qwen/Qwen2.5-1.5B": 400}  # load, calibrate, score twice (a guess)
+SECONDS_A_STEP = {"gpt2": 889 / 2500, "Qwen/Qwen2.5-0.5B": 1517 / 5000, "Qwen/Qwen2.5-1.5B": 176 / 500,  # T3's and gate 0's runs
+                  "Qwen/Qwen3-0.6B": 0.35, "Qwen/Qwen3-1.7B": 0.45}   # guesses until the timing run of 25 Nov is read
+SCORING_SECONDS = {"gpt2": 150, "Qwen/Qwen2.5-0.5B": 200, "Qwen/Qwen2.5-1.5B": 400,  # load, calibrate, score twice (a guess)
+                   "Qwen/Qwen3-0.6B": 250, "Qwen/Qwen3-1.7B": 450}
 GREEDY_SECONDS = {"gpt2": 240, "Qwen/Qwen2.5-0.5B": 480, "Qwen/Qwen2.5-1.5B": 900}  # a guess
 
 

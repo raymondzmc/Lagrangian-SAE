@@ -1,0 +1,91 @@
+run:
+  name: nq06-topk-uniform+rcorr-lr0.0001-K8596-s42
+  test: nq06
+  arm: topk-uniform+rcorr-lr0.0001
+  seed: 42
+  out_dir: runs
+  device: cuda
+model:
+  name: Qwen/Qwen3-0.6B
+site: null
+data:
+  token_file: data/tokens/openwebtext-qwen2.5-c256-s42.npy
+  token_sha256: c3c191d91e59a380ec31da060886f7398999493a5ec94f70aaeaa7373c777cf5
+  train:
+  - 0
+  - 40000
+  val:
+  - 40000
+  - 41000
+  test:
+  - 41000
+  - 43000
+  batch_contexts: 8
+  drop_first_position: true
+  order_seed: 42
+trainable:
+  kind: neuron_mask
+  calibration_batches: 16
+  off_value: mean
+  mask:
+    kind: topk_layer
+    k:
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+    - 307
+  correction: recon_skip
+  train: correction
+objective:
+  terms: []
+optim:
+  lr: 0.0001
+  betas:
+  - 0.9
+  - 0.999
+  eps: 1.0e-08
+  schedule: cosine
+  warmup_steps: 100
+  min_lr_factor: 0.1
+  max_grad_norm: null
+  train_contexts: 40000
+log:
+  every_steps: 1
+  checkpoint_every_steps: null
+  validate_at:
+  - 0.9
+  - 1.0
+eval:
+  split: test
+  contexts: 2000
+  batch_contexts: 8
+  spliced_loss: false
+  matched:
+    target_l0: 8596.0
+    split: val
+    contexts: 400
+    tolerance: 0.001

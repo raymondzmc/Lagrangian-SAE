@@ -1,8 +1,8 @@
 run:
-  name: nq17-topk-uniform+rcorr-lr1e-05-K17192-s0
+  name: nq17-M-dual-K8596-s1
   test: nq17
-  arm: topk-uniform+rcorr-lr1e-05
-  seed: 0
+  arm: M-dual
+  seed: 1
   out_dir: runs
   device: cuda
 model:
@@ -22,48 +22,31 @@ data:
   - 43000
   batch_contexts: 2
   drop_first_position: true
-  order_seed: 0
+  order_seed: 1
 trainable:
   kind: neuron_mask
   calibration_batches: 64
   off_value: mean
   mask:
-    kind: topk_layer
-    k:
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-    - 614
-  correction: recon_skip
-  train: correction
+    kind: threshold
+    bandwidth: 0.2
+    initial_active: 8596.0
+    average_from_step: 4750
 objective:
-  terms: []
+  terms:
+  - count: active
+    target: 8596.0
+    sense: upper
+    penalty:
+      kind: hinge
+      rho: 0.0
+    controller:
+      kind: pi
+      step_size: 0.1
+      proportional_gain: 1.0
+      initial: 0.0
 optim:
-  lr: 1.0e-05
+  lr: 0.1
   betas:
   - 0.9
   - 0.999
@@ -86,7 +69,7 @@ eval:
   batch_contexts: 2
   spliced_loss: false
   matched:
-    target_l0: 17192.0
+    target_l0: 8596.0
     split: val
     contexts: 400
     tolerance: 0.001

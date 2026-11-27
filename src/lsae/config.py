@@ -399,6 +399,10 @@ class ThresholdMask(Strict):
     # a candidate fix of the plan of 23 Nov (cause 2): each neuron's kernel width is set, when the thresholds are, so
     # that this share of its calibration tokens lie inside the kernel; ``bandwidth`` is then only a reference width
     band_share: float | None = Field(None, gt=0, lt=1)
+    # improvement loop of 27 Nov: what a neuron's magnitude is measured in. "neuron": its own mean magnitude, so every
+    # neuron starts kept on the same share of tokens (every run before). "layer_cut": the layer's cut-off, so the
+    # mask starts as a magnitude cut-off per layer and every threshold starts at 1.
+    units: Literal["neuron", "layer_cut"] = "neuron"
 
 
 class TopKLayerMask(Strict):
@@ -414,7 +418,7 @@ class TopKLayerMask(Strict):
 
 
 class TopKScaledMask(Strict):
-    """Per-layer top-k on ``scale_i * |a_i - b_i|`` with one trained scale per neuron, started at 1 (the improvement
+    """Per-layer top-k on ``scale_i * |a_i - b_i|`` with one trained scale per neuron (its log, started at 0) (the improvement
     loop of 27 Nov, lead a): with every scale at 1 it is ``topk_layer`` exactly, and it keeps exactly k per token
     and layer whatever the scales are. A scale's gradient is the kernel estimate of the threshold masks, taken on
     the magnitude over the token's own cut-off."""

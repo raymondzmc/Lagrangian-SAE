@@ -71,3 +71,45 @@ def test_a_correction_with_no_neuron_kept_trains_and_reports_a_count_of_zero(tmp
     t = table(tmp_path, "none")
     assert value(t, "active_count", 200) == 0.0 and value(t, "output_share_from_kept_neurons", 200) == 0.0
     assert value(t, "validation_kl", 200) < value(t, "validation_kl", 0) and final["validation_at_k"]["active"] == 0.0
+
+
+def round2(tmp_path):
+    root = finals(tmp_path)
+    for name, counts in (("il06-joint-K4312-s42", [100.0] * 14 + [208.0] * 14), ("il06-joint-K25816-s42", [500.0] * 14 + [1344.0] * 14)):
+        (root / name).mkdir()
+        (root / name / "final.json").write_text(json.dumps({"eval_matched": {"active_per_layer": counts}}))
+    return {c["run"]["name"]: c for c in improve.round2_configs(root)}, root
+
+
+def test_round_2_changes_one_thing_in_each_run_and_keeps_the_scoring(tmp_path):
+    by, root = round2(tmp_path)
+    assert len(by) == 14
+    base = improve.baseline("il06", 4312, 42, 1e-4)
+    old_joint = improve.joint("il06", 4312, 42, 0.1, 1e-4)
+    for name, c in by.items():
+        cfg = RunConfig.model_validate(c)
+        assert cfg.n_steps == (10000 if "-10k-" in name else 5000), name
+        assert c["eval"] == base["eval"] or "K25816" in name
+        assert c["log"]["probe"]["rows"] == [40992, 41000] and c["log"]["probe"]["final_rows"] == [40400, 40992]
+    scaled = by["il06-scaled-lr0.01-K4312-s42"]
+    assert scaled["trainable"]["mask"] == {"kind": "topk_scaled", "k": [154] * 28} and scaled["objective"]["terms"] == []
+    assert scaled["trainable"]["correction_lr"] == 1e-4 and scaled["optim"]["lr"] == 0.01 and scaled["trainable"]["train"] == "both"
+    for section in ("data", "eval"):
+        assert scaled[section] == base[section]
+    assert sum(by["il06-scaled-jointalloc-lr0.01-K4312-s42"]["trainable"]["mask"]["k"]) == 4312
+    cut = by["il06-joint-cut-lr0.02-K4312-s42"]
+    assert cut["trainable"]["mask"]["units"] == "layer_cut" and cut["optim"]["lr"] == 0.02
+    assert {k: v for k, v in cut["trainable"]["mask"].items() if k != "units"} == old_joint["trainable"]["mask"]
+    assert cut["objective"] == old_joint["objective"]
+    assert by["il06-joint-layerthr-K4312-s42"]["trainable"]["mask"]["per"] == "layer"
+    slow = by["il06-joint-thr0.01-K4312-s42"]
+    assert slow["optim"]["lr"] == 0.01 and slow["trainable"] == old_joint["trainable"]
+    long = by["il06-joint-10k-K4312-s42"]
+    assert long["optim"]["train_contexts"] == 80000 and long["optim"]["repeat"] and long["trainable"]["mask"]["average_from_step"] == 9500
+    assert by["il06-topk-rcorr-10k-K4312-s42"]["trainable"] == base["trainable"]
+    for name in ("il06-topk-rcorr-warm-K4312-s42", "il06-scaled-warm-lr0.01-K4312-s42"):   # the same warm start for both
+        assert by[name]["run"]["init_from"] == "starts/il06-topk-rcorr-K4312-s42" and by[name]["trainable"]["init_correction"]
+    split = by["il06-topk-jointalloc-rcorr-K25816-s42"]["trainable"]["mask"]["k"]
+    assert sum(split) == 25816 and split[0] < 922 < split[-1]
+    checks = improve.check2_configs(root)
+    assert len(checks) == 4 and all(RunConfig.model_validate(c).n_steps == 100 and c["eval"]["split"] == "val" for c in checks)

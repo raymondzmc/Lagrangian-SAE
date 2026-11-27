@@ -20,7 +20,7 @@ from lsae.data.fused import forward
 from lsae.evaluation.mask import mask_budget, solve_mask_scale
 
 WHOLE = -1
-SELECTION = ("threshold", "neuron_scale", "log_alpha")  # the one trained number per neuron that decides what is kept
+SELECTION = ("threshold", "neuron_log_scale", "log_alpha")  # the one trained number per neuron that decides what is kept
 CORRECTION = {"recon": "correction_recon", "skip": "correction_weight", "offset": "correction_bias", "scale": "correction_scale"}
 POSITIONS = ((1, 16), (16, 64), (64, 128), (128, 256))
 
@@ -50,7 +50,7 @@ SCHEMA = {
     "selection_quantile_50": ("median of the selection numbers", "selection units", "", "neither"),
     "selection_quantile_75": ("75th percentile of the selection numbers", "selection units", "", "neither"),
     "selection_quantile_95": ("95th percentile of the selection numbers", "selection units", "", "neither"),
-    "selection_movement_from_start": ("mean absolute change of the selection numbers since step 0, over their mean absolute value at step 0", "ratio", "0 to 2", "neither"),
+    "selection_movement_from_start": ("mean absolute change of the selection numbers since step 0, over their mean absolute value at step 0 (log scales start at 0: their change is not divided)", "ratio", "0 to 2", "neither"),
     "selection_gradient_share_nonzero": ("share of selection numbers with a non-zero gradient on the training batch", "fraction 0 to 1", "0.1 to 1", "neither"),
     "selection_gradient_norm": ("norm of the gradient on the selection numbers, training batch, whole loss", "nats per unit", "", "neither"),
     "selection_update_to_weight_ratio": ("norm of this step's change of the selection numbers over their norm", "ratio", "1e-5 to 1e-2", "neither"),
@@ -353,9 +353,10 @@ class Probe:
             for q, value in zip(("05", "25", "50", "75", "95"), torch.quantile(sample, torch.tensor([0.05, 0.25, 0.5, 0.75, 0.95], device=flat.device)).tolist()):
                 self.add(step, f"selection_quantile_{q}", value)
             moved, size = (values - self.start[name]).abs(), self.start[name].abs()
-            self.add(step, "selection_movement_from_start", moved.mean() / size.mean().clamp_min(1e-30))
+            unit = lambda x: x.mean() if x.mean() > 0 else torch.ones(())   # scales start at 0 in log units: movement is absolute  # noqa: E731
+            self.add(step, "selection_movement_from_start", moved.mean() / unit(size))
             for layer in range(mask.n_layers):
-                self.add(step, "selection_movement_from_start", moved[layer].mean() / size[layer].mean().clamp_min(1e-30), layer)
+                self.add(step, "selection_movement_from_start", moved[layer].mean() / unit(size[layer]), layer)
         eye = None
         for part, metric in (("recon", "correction_recon_change_from_start"), ("skip", "correction_skip_norm"),
                              ("offset", "correction_offset_norm"), ("scale", "correction_scale_change_from_start")):

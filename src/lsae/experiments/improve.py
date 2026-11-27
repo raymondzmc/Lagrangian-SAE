@@ -153,3 +153,97 @@ def round1_configs(runs: Path, test: str = "il06") -> list[dict]:
     for arm, source in (("topk-maskalloc-rcorr", mask_alone(test, k, mask_rate)), ("topk-jointalloc-rcorr", old_name(test, JOINT, k))):
         out.append(top_k_variant(test, k, SEED, rate, arm, per_layer=allocation(read_final(runs, source), k)))
     return out
+
+
+# ----------------------------------------------------------------------------------- round 2
+
+RATE_5 = 1e-4          # the correction's rate at 5% on Qwen3-0.6B, as the baseline's pilots chose it
+
+
+def tag(rate: float) -> str:
+    return f"lr{rate:g}"
+
+
+def scaled(test: str, k: int, seed: int, scale_rate: float, correction_rate: float, arm: str,
+           per_layer: list[int] | None = None, start: str | None = None) -> dict:
+    """Per-layer top-k on a trained scale per neuron, trained with the correction: plain top-k at step 0, exactly
+    its count at every token, no multiplier. ``start``: a finished baseline whose correction it takes over."""
+    c = neurons.config(f"topk-uniform+rcorr-{neurons.rate_tag(correction_rate)}", SETTINGS[test], k, seed, lr=correction_rate)
+    layers = SETTINGS[test].n_layers
+    c["trainable"]["mask"] = {"kind": "topk_scaled", "k": list(per_layer) if per_layer is not None else [k // layers] * layers}
+    c["trainable"].update({"train": "both", "correction_lr": float(correction_rate)})
+    c["optim"]["lr"] = float(scale_rate)
+    return warm(probed(c, test, arm), start)
+
+
+def warm(c: dict, start: str | None) -> dict:
+    """``c`` started from a finished run of this loop: its mask's off values and its trained correction."""
+    if start is not None:
+        c["run"]["init_from"] = f"starts/{start}"
+        c["trainable"]["init_correction"] = True
+    return c
+
+
+def longer(c: dict, factor: int, arm: str) -> dict:
+    """``c`` with ``factor`` times the steps (a second pass over the training contexts), renamed."""
+    c = copy.deepcopy(c)
+    c["optim"]["train_contexts"] *= factor
+    c["optim"]["repeat"] = True
+    n = c["optim"]["train_contexts"] // (c["data"]["batch_contexts"] * c["optim"].get("accumulate", 1))
+    if c["trainable"]["mask"].get("average_from_step") is not None:
+        c["trainable"]["mask"]["average_from_step"] = n - round(neurons.AVERAGE_SHARE * n)
+    k = round(c["eval"]["matched"]["target_l0"])
+    c["run"].update({"name": f"{c['run']['test']}-{arm}-K{k}-s{c['run']['seed']}", "arm": arm})
+    return c
+
+
+def round2_configs(runs: Path, test: str = "il06") -> list[dict]:
+    """Seed 42. At 5%: selections that start at magnitude ranking (a trained scale inside top-k at three rates, and
+    under the joint run's split; one threshold a layer; thresholds in the layer's cut-off at two rates), the joint
+    arm at two lower threshold rates, the baseline and the joint arm at twice the steps, and a warm start of the
+    baseline and of the scaled top-k from the finished baseline. At 30%: top-k under the joint run's split."""
+    setting = SETTINGS[test]
+    k, k30 = setting.budgets[1], setting.budgets[3]
+    out = [scaled(test, k, SEED, rate, RATE_5, f"scaled-{tag(rate)}") for rate in (0.003, 0.01, 0.03)]
+    split = allocation(read_final(runs, f"{test}-joint-K{k}-s{SEED}"), k)
+    out.append(scaled(test, k, SEED, 0.01, RATE_5, "scaled-jointalloc-lr0.01", per_layer=split))
+    one_a_layer = joint(test, k, SEED, neurons.LR, RATE_5, arm="joint-layerthr")
+    one_a_layer["trainable"]["mask"]["per"] = "layer"
+    out.append(one_a_layer)
+    for rate in (0.02, 0.005):
+        c = joint(test, k, SEED, rate, RATE_5, arm=f"joint-cut-{tag(rate)}")
+        c["trainable"]["mask"]["units"] = "layer_cut"
+        out.append(c)
+    out += [joint(test, k, SEED, rate, RATE_5, arm=f"joint-thr{rate:g}") for rate in (0.03, 0.01)]
+    out.append(longer(baseline(test, k, SEED, RATE_5), 2, "topk-rcorr-10k"))
+    out.append(longer(joint(test, k, SEED, neurons.LR, RATE_5), 2, "joint-10k"))
+    start = f"{test}-topk-rcorr-K{k}-s{SEED}"
+    out.append(warm(baseline(test, k, SEED, RATE_5, arm="topk-rcorr-warm"), start))
+    out.append(scaled(test, k, SEED, 0.01, RATE_5, "scaled-warm-lr0.01", start=start))
+    split30 = allocation(read_final(runs, f"{test}-joint-K{k30}-s{SEED}"), k30)
+    out.append(top_k_variant(test, k30, SEED, KEPT_06[k30][1], "topk-jointalloc-rcorr", per_layer=split30))
+    return out
+
+
+def shortened(c: dict, n_steps: int = 100) -> dict:
+    """``c`` as a full-size check: ``n_steps`` steps, scored on a few validation contexts, named ``...-check``."""
+    c = copy.deepcopy(c)
+    setting = SETTINGS[c["run"]["test"]]
+    contexts = c["data"]["batch_contexts"] * c["optim"].get("accumulate", 1)
+    c["optim"]["train_contexts"] = n_steps * contexts
+    c["optim"].pop("repeat", None)
+    c["trainable"]["mask"].pop("average_from_step", None)
+    c["log"].update({"validate_at": [1.0], "snapshot_at": [1.0]})
+    c["log"]["probe"]["final_rows"] = [setting.val[0] + 400, setting.val[0] + 464]
+    c["eval"].update({"split": "val", "contexts": setting.pilot_eval_contexts})
+    k = round(c["eval"]["matched"]["target_l0"])
+    arm = c["run"]["arm"] + "-check"
+    c["run"].update({"name": f"{c['run']['test']}-{arm}-K{k}-s{c['run']['seed']}", "arm": arm})
+    return c
+
+
+def check2_configs(runs: Path) -> list[dict]:
+    """Round 2's new kinds of run at full size for 100 steps: a scale inside top-k, thresholds in the layer's
+    cut-off, one threshold a layer, and a warm start from the finished baseline."""
+    wanted = ("scaled-lr0.01", "joint-cut-lr0.02", "joint-layerthr", "scaled-warm-lr0.01")
+    return [shortened(c) for c in round2_configs(runs) if c["run"]["arm"] in wanted]

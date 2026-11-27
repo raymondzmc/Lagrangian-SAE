@@ -64,7 +64,7 @@ class NeuronMask(nn.Module):
         if kind == "hard_concrete":
             self.log_alpha = nn.Parameter(torch.zeros(self.n_layers, self.n_neurons))
         if kind == "topk_scaled":
-            self.neuron_scale = nn.Parameter(torch.ones(self.n_layers, self.n_neurons))
+            self.neuron_log_scale = nn.Parameter(torch.zeros(self.n_layers, self.n_neurons))  # scale 1: plain top-k
         if kind == "topk_greedy":
             if cfg.mask.k % self.n_layers:
                 raise ValueError(f"topk_greedy needs a budget that divides by {self.n_layers}: {cfg.mask.k}")
@@ -81,7 +81,7 @@ class NeuronMask(nn.Module):
             if cfg.correction in ("recon_skip", "recon"):
                 self.correction_recon = nn.Parameter(torch.eye(d).repeat(self.n_layers, 1, 1))
         if cfg.train == "correction":
-            for name in ("threshold", "log_alpha", "neuron_scale"):
+            for name in ("threshold", "log_alpha", "neuron_log_scale"):
                 if hasattr(self, name):
                     getattr(self, name).requires_grad_(False)
         averaging = kind == "threshold" and cfg.mask.average_from_step is not None
@@ -160,7 +160,11 @@ class NeuronMask(nn.Module):
 
         share = self.cfg.mask.initial_active / (self.n_layers * self.n_neurons)
         kept_tokens = max(1, round(share * n_tokens))  # tokens on which each neuron starts kept
-        if self.per_layer:  # (token, neuron) pairs kept in each layer
+        # ``units: layer_cut`` (improvement loop of 27 Nov): every neuron of a layer is measured in one unit, the
+        # magnitude above which the layer keeps its share of (token, neuron) pairs, and every threshold starts at 1.
+        # The mask then starts as a magnitude cut-off per layer (top-k's ranking, the count free to vary by token).
+        cut_units = self.cfg.mask.units == "layer_cut"
+        if self.per_layer or cut_units:  # (token, neuron) pairs kept in each layer
             kept_tokens = max(1, round(self.cfg.mask.initial_active / self.n_layers * n_tokens))
         for layer in range(self.n_layers):
 
@@ -171,14 +175,21 @@ class NeuronMask(nn.Module):
             for tokens in batches:
                 acts = forward(self.model, tokens, capture={(layer, "mlp_post")}, mlp_post=earlier_masked,
                                      logits=False).captured[layer, "mlp_post"]
-                magnitude = (acts[:, self.first:] - self.baseline[layer]).abs().flatten(0, 1) / self._scale(layer)
-                if self.per_layer:
+                magnitude = (acts[:, self.first:] - self.baseline[layer]).abs().flatten(0, 1)
+                if not cut_units:
+                    magnitude = magnitude / self._scale(layer)
+                if self.per_layer or cut_units:
                     magnitude = magnitude.reshape(-1, 1)
                 candidates = magnitude if top is None else torch.cat([top, magnitude], dim=0)
                 top = candidates.topk(min(kept_tokens + 1, candidates.shape[0]), dim=0).values
             # halfway between the last magnitude kept and the first one dropped: exactly kept_tokens lie
             # above it, and none sits on it where rounding could tip it either way
-            self.threshold[layer] = (top[-1] + top[-2]) / 2 if top.shape[0] > 1 else top[-1]
+            cut = (top[-1] + top[-2]) / 2 if top.shape[0] > 1 else top[-1]
+            if cut_units:
+                self.scale[layer] = cut.clamp_min(1e-8)
+                self.threshold[layer] = 1.0
+            else:
+                self.threshold[layer] = cut
             if self.cfg.mask.band_share is not None and not self.per_layer:
                 # each neuron's width: twice the distance from its threshold to the calibration token that makes
                 # ``band_share`` of them lie nearer
@@ -267,7 +278,7 @@ class NeuronMask(nn.Module):
             own |= set(self.CORRECTION)
         mine = self.state_dict()
         # a start with no scales of its own (a top-k baseline) leaves this run's at 1, which is that top-k
-        missing = sorted(set(mine) - set(state) - own - {"neuron_scale"})
+        missing = sorted(set(mine) - set(state) - own - {"neuron_log_scale"})
         if missing:
             raise ValueError(f"the checkpoint has no {missing}")
         for key, value in state.items():
@@ -370,17 +381,17 @@ class NeuronMask(nn.Module):
         if kind == "topk_scaled":
             k = self.cfg.mask.k[layer]
             magnitude = deviation.detach().abs()
-            scale = self.neuron_scale[layer]
-            top = (magnitude * scale.detach()).topk(min(k + 1, self.n_neurons), dim=-1)
+            log_scale = self.neuron_log_scale[layer]
+            top = (magnitude * log_scale.detach().exp()).topk(min(k + 1, self.n_neurons), dim=-1)
             keep = torch.zeros_like(acts, dtype=torch.bool).scatter_(-1, top.indices[..., :k], True)
             out = off + deviation * keep
             count = keep.sum(-1).to(acts.dtype)
-            if not training or k == 0 or k >= self.n_neurons or not scale.requires_grad:
+            if not training or k == 0 or k >= self.n_neurons or not log_scale.requires_grad:
                 return out, count, keep
             # the token's cut-off, halfway between the last score kept and the first dropped; a neuron is kept when
             # its magnitude over the cut-off is above 1 / scale, which is a threshold the kernel estimate applies to
             cut = ((top.values[..., k - 1] + top.values[..., k]) / 2).clamp_min(1e-30).unsqueeze(-1)
-            gate = step(magnitude / cut, 1.0 / scale, self.cfg.mask.bandwidth)
+            gate = step(magnitude / cut, torch.exp(-log_scale), self.cfg.mask.bandwidth)
             estimate = deviation * gate
             return out.detach() + estimate - estimate.detach(), count, keep
         if kind == "topk_greedy":
@@ -485,8 +496,6 @@ class NeuronMask(nn.Module):
 
     @torch.no_grad()
     def after_optimizer_step(self) -> None:
-        if self.cfg.mask.kind == "topk_scaled":
-            self.neuron_scale.clamp_(min=1e-3)
         if self.cfg.mask.kind == "threshold":
             self.threshold.clamp_(min=0.0)
             if self.cfg.instrument:

@@ -662,12 +662,12 @@ def test_scaled_top_k_with_every_scale_at_one_is_top_k_and_keeps_exactly_k_whate
     assert torch.equal(plain.kept(tokens()), scaled.kept(tokens()))
     assert torch.equal(plain.masked_logits(tokens())[0], scaled.masked_logits(tokens())[0])
     with torch.no_grad():
-        scaled.neuron_scale.copy_(torch.rand_like(scaled.neuron_scale) * 3 + 0.01)
+        scaled.neuron_log_scale.copy_(torch.randn_like(scaled.neuron_log_scale))
     kept = scaled.kept(tokens())
     assert (kept[:, :, 0].sum(-1) == 3).all() and (kept[:, :, 1].sum(-1) == 5).all()
     assert not torch.equal(kept, plain.kept(tokens()))
     acts = fused_forward(model, tokens(), capture={(0, "mlp_post")}).captured[0, "mlp_post"]
-    score = (acts - scaled.baseline[0]).abs() * scaled.neuron_scale[0]
+    score = (acts - scaled.baseline[0]).abs() * scaled.neuron_log_scale[0].exp()
     assert kept[:, :, 0].gather(-1, score.topk(3, dim=-1).indices).all()      # the k largest scaled magnitudes
 
 
@@ -681,7 +681,7 @@ def test_a_scale_gets_gradient_only_from_tokens_near_its_cut_off_and_the_trainin
     kl = (clean.exp() * (clean - logits.log_softmax(-1))).sum(-1)[:, 1:].mean()
     assert out.task_loss.item() == pytest.approx(kl.item(), rel=1e-5) and out.metrics["active"] == 8.0
     out.task_loss.backward()
-    grad = m.neuron_scale.grad
+    grad = m.neuron_log_scale.grad
     assert grad is not None and (grad != 0).any() and not (grad != 0).all()
     # a neuron whose magnitude is never within the kernel of any token's cut-off gets none: check layer 1 by hand
     kept = m.kept(tokens())[:, :, 1]
@@ -701,7 +701,7 @@ def test_scaled_top_k_under_train_correction_leaves_the_scales_fixed():
     m = NeuronMask(section, model, first_position=1)
     m.prepare([tokens()])
     m.training_step(tokens()).task_loss.backward()
-    assert m.neuron_scale.grad is None and m.correction_bias.grad is not None
+    assert m.neuron_log_scale.grad is None and m.correction_bias.grad is not None
 
 
 def test_a_warm_start_takes_over_the_baselines_correction_and_starts_as_that_baseline():
@@ -725,3 +725,22 @@ def test_a_warm_start_takes_over_the_baselines_correction_and_starts_as_that_bas
     cold = built("topk_scaled", train="both")
     cold.load_mask(base.state_dict())
     assert torch.equal(cold.correction_weight, torch.zeros_like(cold.correction_weight))      # as every run before: a fresh correction
+
+
+def test_layer_cut_units_start_the_thresholds_as_one_magnitude_cut_off_per_layer():
+    model = unsettled(tiny_model())
+    cut = make(model, kind="threshold", bandwidth=0.2, initial_active=16.0, units="layer_cut")
+    layer = make(model, kind="threshold", bandwidth=0.2, initial_active=16.0, per="layer")
+    for m in (cut, layer):
+        m.prepare([tokens(seed=0), tokens(seed=1)])
+    assert torch.equal(cut.threshold, torch.ones_like(cut.threshold))
+    assert all(cut.scale[i].unique().numel() == 1 for i in range(2))                      # one unit per layer
+    assert torch.equal(cut.kept(tokens(seed=0)), layer.kept(tokens(seed=0)))              # the per-layer cut-off, exactly
+    kept = cut.kept(tokens(seed=0))[:, 1:]
+    assert kept.sum((-1, -2)).float().mean().item() == pytest.approx(16.0, rel=0.1)       # about 16 a token, not exactly: the count is free
+    acts = fused_forward(model, tokens(seed=0), capture={(0, "mlp_post")}).captured[0, "mlp_post"]
+    magnitude = (acts - cut.baseline[0]).abs()[:, 1:]
+    assert torch.equal(kept[:, :, 0], magnitude > cut.scale[0, 0])                        # inside a layer: the largest magnitudes
+    out = cut.training_step(tokens(seed=0))
+    out.task_loss.backward()
+    assert (cut.threshold.grad != 0).any()

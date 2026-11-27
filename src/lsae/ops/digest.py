@@ -28,6 +28,7 @@ PER_LAYER = ("active_count", "output_share_from_kept_neurons", "output_share_fro
 SETTLED = 0.01          # "within 1%" of a final value
 FLIP_RATE = 0.001       # kept-set change per 100 steps under which the kept set has stopped moving
 CORRECTION_STILL = 1e-4  # update-to-weight ratio under which the correction has stopped changing
+SPIKE_DEVIATIONS, SPIKE_RATIO = 6.0, 2.0
 STILL_IMPROVING = -0.01  # validation KL falling by more than 1% of itself over the last 10% of steps
 
 
@@ -45,6 +46,13 @@ def sig(x, digits: int = 3) -> str:
         return f"{x:.{digits - 1}e}"
     rounded = round(x, digits - 1 - exponent)
     return f"{rounded:.{max(0, digits - 1 - exponent)}f}"
+
+
+def whole(x) -> str:
+    """A count of neurons: to the neuron from 1,000 up, one decimal below."""
+    if x is None:
+        return "-"
+    return f"{x:.0f}" if abs(x) >= 1000 else f"{x:.1f}"
 
 
 def percent(new, old) -> str:
@@ -187,12 +195,14 @@ def reaches(s: pd.Series, share: float = 0.9) -> int | None:
 
 
 def spikes(run: Run) -> list[tuple[int, float, float]]:
-    """Light points whose largest training KL is above the previous window's mean by three of its standard
-    deviations: (step, the maximum, the previous mean)."""
+    """Light points whose largest training KL is above the previous window's mean by six of its standard deviations
+    and above twice that mean: (step, the maximum, the previous mean). (Until round 1 the rule was three standard
+    deviations alone, which a third of the windows of every healthy run met: a window is 10 to 50 batches.)"""
     mean, top, sd = (run.series(f"train_kl_window_{name}") for name in ("mean", "max", "standard_deviation"))
     out = []
     for before, step in zip(top.index[:-1], top.index[1:]):
-        if before in mean.index and before in sd.index and sd[before] > 0 and top[step] > mean[before] + 3 * sd[before]:
+        if (before in mean.index and before in sd.index and sd[before] > 0
+                and top[step] > mean[before] + SPIKE_DEVIATIONS * sd[before] and top[step] > SPIKE_RATIO * mean[before]):
             out.append((int(step), float(top[step]), float(mean[before])))
     return out
 
@@ -254,7 +264,7 @@ def health(run: Run) -> list[str]:
         lines.append("- reached the count: not measured")
     else:
         lines.append(f"- reached the count: {'yes' if abs(count - k) <= SETTLED * k else 'no'} "
-                     f"(active_count {sig(count, 4)} against K {sig(k, 4)}, {percent(count, k)})")
+                     f"(active_count {whole(count)} against K {whole(k)}, {percent(count, k)})")
     bad = int((~run.table.value.apply(math.isfinite)).sum()) if len(run.table) else 0
     found = spikes(run)
     lines.append(f"- NaN or spike: {'yes' if bad or found else 'no'} ({bad} non-finite values, {len(found)} of "
@@ -352,7 +362,7 @@ def key_numbers(run: Run, others: dict[str, Run | None]) -> list[str]:
                                   ("probe validation_kl at own count, final step (nats; lower is better)", "validation_kl", 3),
                                   ("active_count, final step (neurons per token; nearer K is better)", "active_count", 4)):
         mine = run.last(metric)
-        rows.append([label] + ["-" if o is None else sig(o.last(metric), digits) + ("" if o is run or metric == "active_count" else f" [{percent(mine, o.last(metric))}]")
+        rows.append([label] + ["-" if o is None else (whole(o.last(metric)) if metric == "active_count" else sig(o.last(metric), digits)) + ("" if o is run or metric == "active_count" else f" [{percent(mine, o.last(metric))}]")
                                for _, o in columns])
     rows.append(["trained numbers (count)"] + ["-" if o is None else str(o.final.get("trained_parameters", "-")) for _, o in columns])
     rows.append(["training steps (count)"] + ["-" if o is None else str(o.steps) for _, o in columns])
@@ -437,7 +447,7 @@ def check(run_dir: str | Path, text: str) -> None:
     wanted = {
         "probe validation_kl at own count, final step": f"| {sig(val[-1][1])}",
         "best validation_kl on the probe batch": f"- step {best_step}: best validation_kl",
-        "reached the count": f"active_count {sig(count[-1][1], 4)} against",
+        "reached the count": f"active_count {whole(count[-1][1])} against",
     }
     for label, piece in wanted.items():
         line = next((ln for ln in text.splitlines() if label in ln), None)

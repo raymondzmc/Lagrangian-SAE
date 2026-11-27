@@ -129,7 +129,7 @@ def mask_budget(cfg) -> float:
         return float(mask.initial_active)
     if mask.kind == "hard_concrete":
         return float(round(mask.initial_active))
-    return float(sum(mask.k)) if mask.kind == "topk_layer" else float(mask.k)
+    return float(sum(mask.k)) if mask.kind in ("topk_layer", "topk_scaled") else float(mask.k)
 
 
 def score_matched(run_dir, model, solve_contexts: int, contexts: int, split: str = "val") -> dict:

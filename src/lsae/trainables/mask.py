@@ -63,6 +63,8 @@ class NeuronMask(nn.Module):
             self.threshold = nn.Parameter(torch.zeros(self.n_layers, 1 if self.per_layer else self.n_neurons))
         if kind == "hard_concrete":
             self.log_alpha = nn.Parameter(torch.zeros(self.n_layers, self.n_neurons))
+        if kind == "topk_scaled":
+            self.neuron_scale = nn.Parameter(torch.ones(self.n_layers, self.n_neurons))
         if kind == "topk_greedy":
             if cfg.mask.k % self.n_layers:
                 raise ValueError(f"topk_greedy needs a budget that divides by {self.n_layers}: {cfg.mask.k}")
@@ -79,7 +81,7 @@ class NeuronMask(nn.Module):
             if cfg.correction in ("recon_skip", "recon"):
                 self.correction_recon = nn.Parameter(torch.eye(d).repeat(self.n_layers, 1, 1))
         if cfg.train == "correction":
-            for name in ("threshold", "log_alpha"):
+            for name in ("threshold", "log_alpha", "neuron_scale"):
                 if hasattr(self, name):
                     getattr(self, name).requires_grad_(False)
         averaging = kind == "threshold" and cfg.mask.average_from_step is not None
@@ -96,7 +98,7 @@ class NeuronMask(nn.Module):
         if kind == "threshold" and cfg.instrument:
             for name in ("path_length", "reversals", "last_move", "before_step"):
                 self.register_buffer(name, torch.zeros_like(self.threshold))
-        if kind == "topk_layer" and len(cfg.mask.k) != self.n_layers:
+        if kind in ("topk_layer", "topk_scaled") and len(cfg.mask.k) != self.n_layers:
             raise ValueError(f"topk_layer needs one k per layer: {len(cfg.mask.k)} given for {self.n_layers} layers")
         out_norm = torch.stack([model.blocks[layer].mlp.W_out.detach().norm(dim=-1) for layer in range(self.n_layers)])
         self.register_buffer("out_norm", out_norm, persistent=False)  # the model's, so not part of this module's state
@@ -258,10 +260,14 @@ class NeuronMask(nn.Module):
     @torch.no_grad()
     def load_mask(self, state: dict) -> None:
         """Another run's mask: its thresholds or gates, off values and scales; this run's correction, if it has
-        one, and its own step count and averages start afresh."""
-        own = {"steps", "threshold_sum", "threshold_count", "correction_weight", "correction_bias", "correction_recon", "correction_scale"}
+        one, and its own step count and averages start afresh. With ``init_correction`` the start's trained
+        correction is taken over too."""
+        own = {"steps", "threshold_sum", "threshold_count"}
+        if not self.cfg.init_correction:
+            own |= set(self.CORRECTION)
         mine = self.state_dict()
-        missing = sorted(set(mine) - set(state) - own)
+        # a start with no scales of its own (a top-k baseline) leaves this run's at 1, which is that top-k
+        missing = sorted(set(mine) - set(state) - own - {"neuron_scale"})
         if missing:
             raise ValueError(f"the checkpoint has no {missing}")
         for key, value in state.items():
@@ -361,6 +367,22 @@ class NeuronMask(nn.Module):
             z = (gate * (hc.high - hc.low) + hc.low).clamp(0.0, 1.0)
             expected = self.expected_open()[layer].sum().expand(acts.shape[:-1])
             return off + deviation * z, expected, z.detach() > 0
+        if kind == "topk_scaled":
+            k = self.cfg.mask.k[layer]
+            magnitude = deviation.detach().abs()
+            scale = self.neuron_scale[layer]
+            top = (magnitude * scale.detach()).topk(min(k + 1, self.n_neurons), dim=-1)
+            keep = torch.zeros_like(acts, dtype=torch.bool).scatter_(-1, top.indices[..., :k], True)
+            out = off + deviation * keep
+            count = keep.sum(-1).to(acts.dtype)
+            if not training or k == 0 or k >= self.n_neurons or not scale.requires_grad:
+                return out, count, keep
+            # the token's cut-off, halfway between the last score kept and the first dropped; a neuron is kept when
+            # its magnitude over the cut-off is above 1 / scale, which is a threshold the kernel estimate applies to
+            cut = ((top.values[..., k - 1] + top.values[..., k]) / 2).clamp_min(1e-30).unsqueeze(-1)
+            gate = step(magnitude / cut, 1.0 / scale, self.cfg.mask.bandwidth)
+            estimate = deviation * gate
+            return out.detach() + estimate - estimate.detach(), count, keep
         if kind == "topk_greedy":
             chosen = deviation.detach().abs().topk(int(self.greedy_k[layer]), dim=-1).indices
             keep = torch.zeros_like(acts, dtype=torch.bool).scatter_(-1, chosen, True)
@@ -463,6 +485,8 @@ class NeuronMask(nn.Module):
 
     @torch.no_grad()
     def after_optimizer_step(self) -> None:
+        if self.cfg.mask.kind == "topk_scaled":
+            self.neuron_scale.clamp_(min=1e-3)
         if self.cfg.mask.kind == "threshold":
             self.threshold.clamp_(min=0.0)
             if self.cfg.instrument:

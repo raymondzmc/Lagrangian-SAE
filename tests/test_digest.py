@@ -15,8 +15,8 @@ from test_probe import probed
 
 
 def test_three_significant_figures():
-    assert [D.sig(x) for x in (0.123456, 12.3456, 1234.5, 0.0001234, 0, None, float("nan"))] == ["0.123", "12.3", "1.23e+03", "0.000123", "0", "-", "-"]
-    assert D.sig(4312.4, 4) == "4312" and D.sig(0.00001234) == "1.23e-05"
+    assert [D.sig(x) for x in (0.123456, 12.3456, 1234.5, 0.0001234, 0, None, float("nan"))] == ["0.123", "12.3", "1230", "0.000123", "0", "-", "-"]
+    assert D.sig(4312.4, 4) == "4312" and D.sig(0.00001234) == "1.23e-05" and D.sig(58834944) == "5.88e+07" and D.sig(25816.3) == "25800"
     assert D.percent(0.9, 1.0) == "-10.0%" and D.percent(None, 1.0) == "-"
 
 

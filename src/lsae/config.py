@@ -413,6 +413,17 @@ class TopKLayerMask(Strict):
     seed: int = 0  # for "random"
 
 
+class TopKScaledMask(Strict):
+    """Per-layer top-k on ``scale_i * |a_i - b_i|`` with one trained scale per neuron, started at 1 (the improvement
+    loop of 27 Nov, lead a): with every scale at 1 it is ``topk_layer`` exactly, and it keeps exactly k per token
+    and layer whatever the scales are. A scale's gradient is the kernel estimate of the threshold masks, taken on
+    the magnitude over the token's own cut-off."""
+
+    kind: Literal["topk_scaled"]
+    k: list[int]  # neurons kept per token, one entry per layer
+    bandwidth: float = Field(0.2, gt=0)  # kernel width, as a share of the token's cut-off
+
+
 class TopKPooledMask(Strict):
     kind: Literal["topk_pooled"]
     k: int  # neurons kept per token over all layers
@@ -447,7 +458,8 @@ class NeuronMaskSection(Strict):
     """The model's own MLP neurons, kept or zeroed per token; the model's weights stay frozen."""
 
     kind: Literal["neuron_mask"]
-    mask: Annotated[ThresholdMask | TopKLayerMask | TopKPooledMask | HardConcreteMask | TopKGreedyMask, Field(discriminator="kind")]
+    mask: Annotated[ThresholdMask | TopKLayerMask | TopKPooledMask | HardConcreteMask | TopKGreedyMask | TopKScaledMask,
+                    Field(discriminator="kind")]
     calibration_batches: int  # training batches used for per-neuron scales and the initial thresholds
     # What a dropped neuron is set to, and what magnitude is measured from: zero, or the neuron's
     # mean activation on the calibration batches. A GELU neuron that is "off" is not at zero.
@@ -458,6 +470,9 @@ class NeuronMaskSection(Strict):
     # identity, the form of Shabalin and Piotrowski (arXiv 2610.24521, appendix A.1), found by the source check of 17 Nov.
     # "recon" (one-run plan of 24 Nov, stage A2): y R + b alone, the re-mixing without the bypass from the MLP's input.
     correction: Literal["linear", "recon_skip", "recon", "scale"] | None = None  # scale: s y + b, one s a layer
+    # improvement loop of 27 Nov: with ``run.init_from``, the start's trained correction is taken over as well as its
+    # mask (a warm start from a finished baseline); absent, and so a correction from the identity, in every run before
+    init_correction: bool = False
     # "both" (the joint test of 19 Nov): thresholds and correction trained together from the first step, the
     # correction at ``correction_lr`` (scaled by the run's schedule) and the thresholds at optim.lr.
     train: Literal["mask", "correction", "both"] = "mask"

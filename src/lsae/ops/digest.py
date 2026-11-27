@@ -39,7 +39,9 @@ def sig(x, digits: int = 3) -> str:
     if x == 0:
         return "0"
     exponent = math.floor(math.log10(abs(x)))
-    if exponent >= digits or exponent < -4:
+    if digits <= exponent < 6:       # a count: whole, rounded to the figures asked for
+        return f"{round(x, digits - 1 - exponent):.0f}"
+    if exponent >= 6 or exponent < -4:
         return f"{x:.{digits - 1}e}"
     rounded = round(x, digits - 1 - exponent)
     return f"{rounded:.{max(0, digits - 1 - exponent)}f}"

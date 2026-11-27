@@ -7,7 +7,16 @@ __pycache__/
 .DS_Store
 
 # outputs and data are never tracked (anchored: src/lsae/data is code)
-/runs/
+/runs/*
+# ... apart from what the improvement loop reads and writes by hand (plans/2026-11-27-improvement-loop.md)
+!/runs/SCHEMA.md
+!/runs/INDEX.md
+!/runs/*/
+/runs/*/*
+!/runs/*/digest.md
+!/runs/*/hypothesis.md
+!/runs/*/postmortem.md
+!/runs/*/plots/
 /logs/
 /fleet/
 /data/

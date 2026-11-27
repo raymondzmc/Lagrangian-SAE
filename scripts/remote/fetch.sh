@@ -11,10 +11,10 @@ set -euo pipefail
 port="$1"
 host="$2"
 dest="${3:-/workspace/lsae}"
-exclude="--exclude=checkpoint.pt"
+exclude="--exclude=checkpoint.pt --exclude=snapshots"   # snapshots (a checkpoint each) stay on the machine unless asked for
 if [ "${4:-}" = "--checkpoints" ]; then
   # a checkpoint is about 150 MB: leave out the ones that are already here
-  exclude=""
+  exclude="--exclude=snapshots"
   for kept in runs/*/checkpoint.pt; do
     [ -f "$kept" ] && exclude="$exclude --exclude=$kept"
   done

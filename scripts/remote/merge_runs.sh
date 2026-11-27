@@ -25,8 +25,11 @@ for dir in "$staging"/*/; do
     conflicts=$((conflicts + 1))
     continue
   fi
-  rm -rf "${dest:?}/$name"
-  cp -R "$dir" "$dest/$name"
+  # what is written by hand on the laptop (the improvement loop's hypothesis, digest, postmortem and plots)
+  # stays; everything else in an unfinished run is replaced by the machine's
+  mkdir -p "$dest/$name"
+  find "${dest:?}/$name" -mindepth 1 -maxdepth 1 ! -name hypothesis.md ! -name postmortem.md ! -name digest.md ! -name plots -exec rm -rf {} +
+  find "$dir" -mindepth 1 -maxdepth 1 ! -name hypothesis.md ! -name postmortem.md ! -name digest.md ! -name plots -exec cp -R {} "$dest/$name/" \;
   if [ -f "$dest/$name/final.json" ]; then
     new="$new $name"
     count=$((count + 1))

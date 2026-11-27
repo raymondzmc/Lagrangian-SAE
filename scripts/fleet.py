@@ -306,8 +306,11 @@ def cmd_launch(args) -> None:
             files += [str(Path(f).with_suffix(".json")) for f in files]
         # a run that starts from another run's checkpoint needs it there, under starts/ (a hard link to the
         # finished run's own checkpoint is made here); one already on the machine is left alone
-        starts = sorted({str(Path(start) / "checkpoint.pt") for p in queue
-                         if (start := yaml.safe_load((source / p).read_text())["run"].get("init_from"))})
+        # (the same for a run whose probe compares its kept set with another run's: ``log.probe.reference``)
+        loaded = [yaml.safe_load((source / p).read_text()) for p in queue]
+        starts = sorted({str(Path(start) / "checkpoint.pt") for c in loaded
+                         for start in (c["run"].get("init_from"), ((c.get("log") or {}).get("probe") or {}).get("reference"))
+                         if start})
         have = set(ssh(m, f"cd {WORKDIR} 2> /dev/null && ls {' '.join(starts)} 2> /dev/null").stdout.split()) if starts else set()
         for start in starts:
             copy, original = ROOT / start, ROOT / "runs" / Path(start).parent.name / "checkpoint.pt"

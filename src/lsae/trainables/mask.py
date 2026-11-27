@@ -372,6 +372,8 @@ class NeuronMask(nn.Module):
                 score = score * self.out_norm[layer]
             elif how == "inverse":
                 score = -score
+            elif how == "absolute":  # the activation's own size, not its distance from the off value
+                score = acts.detach().abs()
             elif how == "random":  # the same draw for the same seed, layer and batch
                 generator = torch.Generator().manual_seed(self.cfg.mask.seed * 1_000_003 + layer * 7919 + self._batch_key)
                 score = torch.rand(score.shape, generator=generator).to(score.device)

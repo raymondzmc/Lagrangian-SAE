@@ -150,3 +150,19 @@ def test_the_script_job_builds_the_tokens_its_command_and_its_sent_runs_need():
     from pathlib import Path
     text = (Path(__file__).parents[1] / "scripts" / "remote" / "script.sh").read_text()
     assert "tokens_for.sh" in text and "runs/*/config.yaml" in text and text.index("tokens_for.sh") < text.index("start script")
+
+
+def test_what_is_written_by_hand_in_an_unfinished_run_survives_the_merge(tmp_path):
+    staging, dest = tmp_path / "staging", tmp_path / "runs"
+    run_dir(staging, "il06-joint-K4312-s42", final={"run": "il06-joint-K4312-s42"})
+    (staging / "il06-joint-K4312-s42" / "hypothesis.md").write_text("the copy shipped to the machine\n")
+    (staging / "il06-joint-K4312-s42" / "metrics.parquet").write_text("raw\n")
+    local = run_dir(dest, "il06-joint-K4312-s42", metrics="stale\n")        # no final.json here yet
+    (local / "hypothesis.md").write_text("written before the run\n")
+    (local / "plots").mkdir()
+    (local / "plots" / "kl.png").write_text("png\n")
+    result = merge(staging, dest)
+    assert result.returncode == 0, result.stderr
+    assert (local / "hypothesis.md").read_text() == "written before the run\n" and (local / "plots" / "kl.png").exists()
+    assert (local / "metrics.jsonl").read_text() == "{}\n" and (local / "metrics.parquet").read_text() == "raw\n"
+    assert (local / "final.json").exists() and "new finished runs: 1" in result.stdout

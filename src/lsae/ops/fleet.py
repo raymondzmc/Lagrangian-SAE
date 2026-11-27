@@ -127,7 +127,9 @@ def unverified(runs_dir: str | Path, names: list[str], commit: str, pinned: dict
             continue
         final = json.loads(path.read_text())
         env = final["environment"]
-        if env["git_commit"] != commit:
+        if "probe" in final and not (path.parent / "metrics.parquet").exists():
+            problems[name] = "no metrics.parquet"   # a run of the improvement loop: its probe's log must be here too
+        elif env["git_commit"] != commit:
             problems[name] = f"from commit {env['git_commit'][:7]}, not {commit[:7]}"
         elif env["git_dirty"]:
             problems[name] = "from modified code"

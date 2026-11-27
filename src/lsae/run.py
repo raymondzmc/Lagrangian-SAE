@@ -99,6 +99,19 @@ def _evaluate_matched(cfg: RunConfig, model, trainable, store: TokenStore | None
             "solved_on": {"split": matched.split, "contexts": matched.contexts, "l0": solved["l0"]}}
 
 
+def _validation_at_k(cfg: RunConfig, model, trainable, store: TokenStore, matched: dict | None) -> dict:
+    """What the improvement loop chooses on: KL at exactly K on validation rows the scale was not solved on (the
+    scale is the matched scoring's, solved on the first validation rows)."""
+    rows = store.rows(cfg.log.probe.final_rows)
+    trainable.gate_scale = 1.0 if matched is None else matched["gate_scale"]
+    try:
+        scored = evaluate_mask(model, trainable, rows, cfg.eval.batch_contexts, cfg.data.drop_first_position, cfg.run.device)
+    finally:
+        trainable.gate_scale = 1.0
+    return {"rows": list(cfg.log.probe.final_rows), "gate_scale": 1.0 if matched is None else matched["gate_scale"],
+            **{key: scored[key] for key in ("tokens", "kl", "ce_delta", "active", "active_per_layer", "active_sd_over_tokens")}}
+
+
 def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
     store, digest = (None, None) if cfg.is_toy else _token_store(cfg)
     run = RunDir(cfg.run.out_dir, cfg.run.name, force=force)
@@ -109,7 +122,9 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
     if cfg.log.validate_at:
         n = cfg.eval.matched.contexts if cfg.eval.matched is not None else cfg.eval.contexts
         val_tokens = store.rows(cfg.data.val)[:n]
-    trainable, objective, summary = train(cfg, model, None if cfg.is_toy else store.rows(cfg.data.train), run, val_tokens)
+    probe = None if cfg.is_toy else cfg.log.probe
+    trainable, objective, summary = train(cfg, model, None if cfg.is_toy else store.rows(cfg.data.train), run, val_tokens,
+                                          probe_tokens=None if probe is None else store.rows(probe.rows))
     run.save_checkpoint(checkpoint(cfg, trainable, objective))
     final = {
         "run": cfg.run.name,
@@ -127,6 +142,8 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
     matched = _evaluate_matched(cfg, model, trainable, store)
     if matched is not None:
         final["eval_matched"] = matched
+    if probe is not None and probe.final_rows is not None:
+        final["validation_at_k"] = _validation_at_k(cfg, model, trainable, store, matched)
     if cfg.trainable.kind == "neuron_mask" and int(trainable.threshold_count) > 0:
         # the thresholds' average over the last steps, scored like the last values beside it
         trainable.use_averaged = True

@@ -17,7 +17,7 @@ class RunDir:
         if (self.path / "final.json").exists() and not force:
             raise FileExistsError(f"{self.path} holds a finished run; pass force to replace it")
         self.path.mkdir(parents=True, exist_ok=True)
-        for stale in ("metrics.jsonl", "final.json", "checkpoint.pt"):
+        for stale in ("metrics.jsonl", "final.json", "checkpoint.pt", "metrics.parquet"):
             (self.path / stale).unlink(missing_ok=True)
         self._metrics = self.path / "metrics.jsonl"
 

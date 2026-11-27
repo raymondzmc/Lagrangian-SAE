@@ -407,7 +407,9 @@ class TopKLayerMask(Strict):
     # ranked by magnitude, or by magnitude times the norm of the neuron's output weights (added
     # after T3's first runs; absent, and so "magnitude", in every run before)
     # "random" and "inverse" (k at random, the k smallest) added for the plan of 2026-11-17, as references
-    score: Literal["magnitude", "contribution", "random", "inverse"] = "magnitude"
+    # "absolute" (27 Nov): ranked by |activation| itself, as Shabalin and Piotrowski describe their top-k, whatever the
+    # off value; "magnitude" ranks by the distance from the off value, so the two agree only with off_value zero
+    score: Literal["magnitude", "contribution", "random", "inverse", "absolute"] = "magnitude"
     seed: int = 0  # for "random"
 
 
@@ -558,7 +560,19 @@ class OptimSection(Strict):
     consistency_scaled: bool = False
 
 
+class ProbeSection(Strict):
+    """The improvement loop's probe (``lsae.training.probe``): one fixed batch of held-out contexts every run
+    measures itself on, written to ``metrics.parquet``."""
+
+    rows: tuple[int, int]            # rows of the token file: held out, not test, the same for every run
+    deep_points: int = Field(14, ge=2)   # about this many log-spaced steps get the per-layer reads
+    reference: str | None = None     # a finished run (``starts/<name>``) whose final kept set this run's is compared with
+    # validation KL at exactly K at the end: the common scale solved on the matched scoring's rows, these rows scored
+    final_rows: tuple[int, int] | None = None
+
+
 class LogSection(Strict):
+    probe: ProbeSection | None = None  # plan of 2026-11-27; absent, and so off, in every run before
     every_steps: int
     checkpoint_every_steps: int | None
     # plan of 2026-11-17: fractions of the run's steps after which a neuron mask scores its validation rows

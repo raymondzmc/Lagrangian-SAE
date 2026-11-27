@@ -191,3 +191,13 @@ def test_a_launch_that_would_pass_the_cap_is_refused():
     from lsae.ops import fleet
     assert fleet.within_cap(spent=3.0, planned_hours=2.0, price=0.5, cap=5.0, overhead=1.25) is True    # 3 + 1.25 = 4.25
     assert fleet.within_cap(spent=4.0, planned_hours=2.0, price=0.5, cap=5.0, overhead=1.25) is False   # 4 + 1.25 = 5.25
+
+
+def test_a_run_with_a_probe_is_not_accepted_without_its_raw_metrics(tmp_path):
+    write_final(tmp_path, "il06-joint-K4312-s42")
+    path = tmp_path / "il06-joint-K4312-s42" / "final.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "probe": {"probe_rows": 10}}))
+    commit = "abc1234" + "0" * 33
+    assert fleet.unverified(tmp_path, ["il06-joint-K4312-s42"], commit=commit) == {"il06-joint-K4312-s42": "no metrics.parquet"}
+    (tmp_path / "il06-joint-K4312-s42" / "metrics.parquet").write_text("raw")
+    assert fleet.unverified(tmp_path, ["il06-joint-K4312-s42"], commit=commit) == {}

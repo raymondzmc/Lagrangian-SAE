@@ -395,6 +395,26 @@ def test_inverse_selection_keeps_the_smallest_magnitudes():
     assert (kept[:, :, 0].sum(-1) == 3).all() and kept[:, :, 0].gather(-1, bottom).all()
 
 
+def test_absolute_selection_ranks_by_the_activation_itself_and_still_drops_to_the_mean():
+    model = unsettled(tiny_model())
+
+    def built(off_value, **mask):
+        section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "calibration_batches": 2, "off_value": off_value,
+                                                    "mask": {"kind": "topk_layer", "k": [3, 5], **mask}})
+        m = NeuronMask(section, model, first_position=1)
+        m.prepare([tokens()])
+        return m
+
+    m = built("mean", score="absolute")
+    kept = m.kept(tokens())
+    acts = fused_forward(model, tokens(), capture={(0, "mlp_post")}).captured[0, "mlp_post"]
+    assert torch.equal(kept[:, :, 0], torch.zeros_like(kept[:, :, 0]).scatter_(-1, acts.abs().topk(3, dim=-1).indices, True))
+    assert m.baseline.abs().sum() > 0                                  # dropped neurons still go to their mean
+    assert not torch.equal(kept, built("mean").kept(tokens()))         # the distance from the mean chooses differently
+    # with dropped neurons at zero the two scores agree (first layer: later layers see different inputs)
+    assert torch.equal(kept[:, :, 0], built("zero").kept(tokens())[:, :, 0])
+
+
 def test_attribution_keeps_the_k_largest_activation_times_loss_gradient_and_falls_back_at_the_last_position():
     model = unsettled(tiny_model())
     m = make(model, kind="topk_pooled", k=10, score="attribution")

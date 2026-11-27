@@ -31,9 +31,11 @@ def lr_factor(step: int, n_steps: int, warmup_steps: int, min_factor: float) -> 
     return min_factor + (1.0 - min_factor) * 0.5 * (1.0 + math.cos(math.pi * min(progress, 1.0)))
 
 
-def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_tokens: np.ndarray | None = None):
+def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_tokens: np.ndarray | None = None,
+          probe_tokens: np.ndarray | None = None):
     """Train one trainable under one objective. Returns (trainable, objective, summary). ``val_tokens``: the rows a
-    neuron mask scores at the fractions of training in ``log.validate_at``."""
+    neuron mask scores at the fractions of training in ``log.validate_at``. ``probe_tokens``: the fixed batch a run
+    with ``log.probe`` measures itself on (``lsae.training.probe``)."""
     torch.manual_seed(cfg.run.seed)
     device = cfg.run.device
     trainable = build_trainable(cfg, model).to(device)
@@ -100,6 +102,16 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
     snapshot_after = {round(f * n_steps) for f in cfg.log.snapshot_at}
     if 0 in snapshot_after:
         run.save_snapshot(0, checkpoint(cfg, trainable, objective))
+    probe = None
+    if cfg.log.probe is not None:
+        from lsae.training.probe import Probe, reference_kept
+
+        reference = None
+        if cfg.log.probe.reference is not None:
+            reference = reference_kept(cfg.log.probe.reference, model, probe_tokens, device, trainable.first)
+        probe = Probe(cfg, model, trainable, objective, probe_tokens, run.path, n_steps,
+                      train_rows=train_tokens[:2000], reference_kept=reference)
+        probe.measure(0)
 
     for step, batch in enumerate(_grouped(source, optim.accumulate)):
         constant = optim.schedule == "constant"
@@ -126,6 +138,8 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
         if hasattr(trainable, "before_optimizer_step"):
             trainable.before_optimizer_step()  # a gradient the trainable corrects itself (the hybrid gate's projection)
         grad_norm = torch.nn.utils.clip_grad_norm_(trainable.parameters(), max_norm)
+        if probe is not None:
+            probe.before_update(step)
         if optim.consistency_scaled:
             before = [p.detach().clone() for group in optimizer.param_groups for p in group["params"]]
         optimizer.step()
@@ -162,6 +176,10 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
             if hasattr(trainable, "log_state"):
                 row.update(trainable.log_state())
             run.log(row)
+        if probe is not None:
+            probe.observe(out.metrics.get("kl", float(out.task_loss)))
+            probe.after_update(step, {"train_penalty": float(penalty), "learning_rate": lr, "gradient_norm": float(grad_norm),
+                                      "multiplier": objective.terms[0].controller.value if objective.terms else None})
         if step + 1 in validate_after:
             validation.append(_validate(cfg, model, trainable, val_tokens, step + 1))
         every = cfg.log.checkpoint_every_steps
@@ -179,8 +197,11 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
         "tokens": tokens_seen,
         "train_seconds": time.time() - started,
         "activation_reader": source.reader,
+        "trained_parameters": sum(p.numel() for p in trainable.parameters() if p.requires_grad),
         "objective": stats,
     }
+    if probe is not None:
+        summary["probe"] = probe.close()
     if validation:
         summary["validation"] = validation
     return trainable, objective, summary

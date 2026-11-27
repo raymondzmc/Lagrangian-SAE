@@ -136,6 +136,8 @@ def config(arm: str, setting: t3.Setting, k: int, seed: int, *, per_layer: list[
         mask = c["trainable"]["mask"]
         if arm == "L-pct":
             mask["per"] = "layer"
+        elif arm == "topk-uniform-abs":  # uniform top-k ranked by |activation|, dropped neurons still at their mean
+            c["trainable"]["mask"] = {"kind": "topk_layer", "k": [k // layers] * layers, "score": "absolute"}
         elif arm in ("topk-random", "topk-inverse"):
             c["trainable"]["mask"] = {"kind": "topk_layer", "k": [k // layers] * layers, "score": arm.split("-")[1]}
             if arm == "topk-random":

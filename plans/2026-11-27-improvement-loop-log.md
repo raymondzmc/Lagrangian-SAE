@@ -89,6 +89,18 @@ machine. It passes if every file is written, the digest builds, and the probe ta
 GPU-hours. On 8 machines of 2 runs each, with about 12 minutes of set-up a machine: about 15 machine-hours, **$7**
 at $0.45 an hour. The check: one machine for about 25 minutes, **$0.20**. Under the $30 line, so it proceeds.
 
+### The full-size check (27 Nov, 21:28 to 21:49 UTC)
+
+Passed. One RTX 4090, commit 2720d67, 100 steps of the three arms at 5%: every run wrote `metrics.parquet`,
+`final.json` with `validation_at_k` and `trained_parameters`, and its digest built with the three re-computed
+numbers agreeing. A light point of the probe takes 0.3 s and a deep point 6 to 7 s, so a 5,000-step run (141 light
+points, 14 deep) spends about 145 s in the probe, about 6% of the run (limit 10%). In the 100-step check itself
+nearly every point is a deep one, so its own digests flag the probe as over 10%; that flag is expected there.
+Trained numbers: 58,748,928 for the correction, 86,016 for the thresholds, 58,834,944 for the joint arm.
+Cost: $0.17. The machine was destroyed after its three runs were verified on the laptop.
+
+Round 1 was launched at 21:56 UTC on eight machines from commit 2ae144e.
+
 ### Result
 
 (to be filled in after the postmortems)

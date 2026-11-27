@@ -101,7 +101,7 @@ Cost: $0.17. The machine was destroyed after its three runs were verified on the
 
 Round 1 was launched at 21:56 UTC on eight machines from commit 2ae144e.
 
-### A sixth explanation, written at 23:40 UTC while two runs were still training
+### A sixth explanation, written at 23:30 UTC while two runs were still training
 
 Written after reading 14 digests and before `il06-maskfrozen-rcorr-K4312-s42` and `il06-random-rcorr-K4312-s42`
 had finished (the first failed at its first step for lack of GPU memory and was started again at 23:26 UTC).
@@ -113,3 +113,63 @@ had finished (the first failed at its first step for lack of GPU memory and was 
 ### Result
 
 (to be filled in after the postmortems)
+
+## Round 2: start the selection at magnitude ranking; retune and lengthen the joint arm
+
+Written at 23:45 UTC on 27 Nov, after the postmortems of 14 of round 1's 16 runs and before the other two
+(`il06-maskfrozen-rcorr-K4312-s42`, `il06-random-rcorr-K4312-s42`) had finished. Round 1's result section above is
+filled in when they have; nothing in this plan depends on them except explanation F's second test.
+
+### What round 1 left standing
+
+Refuted at 5%: A (the thresholds are not starved: they move as far as with no correction), B (the bypass is worth
+8%, and the mask's lead is 4% with it and without it), D (the scale for exactly K is 0.995). C is half right: the
+joint run's split of K across layers gives 2.3% of its 4.0%, and the mask-alone run's split gives nothing. E is
+true: every arm but the 30% baseline is still improving at the end, by 1% to 3% per 500 steps.
+
+### Competing explanations for the small lead at 5%
+
+| | Family | Explanation | If true | If false |
+|---|---|---|---|---|
+| F | What the model class wants | Under a re-mixing matrix the best selection is near magnitude ranking; the thresholds start far from it and creep towards it under noisy gradients. | A selection that starts at magnitude ranking and learns from there ends below the joint arm (0.297) and at least 5% below the baseline (0.309): a trained scale inside top-k, thresholds measured in the layer's cut-off, one threshold a layer. Its share of kept neurons inside own-count top-k stays above 0.9. | These runs end at the baseline (within 2%) or above it: magnitude ranking is already what the correction wants and there is nothing to learn from that start, or the selection gradient is too noisy to learn it in 5,000 steps. |
+| G | Optimisation of the joint arm | The joint arm's threshold rate (0.1) was chosen for the mask alone. With a correction that needs thousands of steps, thresholds at that rate random-walk; a lower rate would let them settle. | The joint arm at threshold rate 0.03 or 0.01 is at least 5% below the joint arm at 0.1, and its kept set changes less per 100 steps at the end. | Within 2% of the joint arm at 0.1. |
+| E | Training length | The ordering at 5,000 steps is set by where the cosine schedule stops, not by the methods. | At 10,000 steps both arms are more than 5% lower than at 5,000, and the joint arm's lead over the baseline changes (it widens if the thresholds need longer than the correction, closes if the baseline was further from done). | Both within 2% of their 5,000-step values. |
+| H | What the 30% lead is | At 30% the joint arm ranks almost as top-k does (0.90 inside own-count top-k), so its 28% lead is its split of K across layers, which top-k can be given. | Top-k under the joint run's split at 30%, with the correction, is within 5% of the joint run (0.0632). | It is nearer the uniform baseline (0.0875): the lead is the count varying by token, or the choice of neurons. |
+
+Lead a of the brief (start from the trained baseline, so the new selection cannot be worse at step 0) is run as
+one pair: the finished 5% baseline continued for 5,000 more steps, and the same start with a trained scale inside
+top-k. Whatever the warm start gains, the baseline gets the same.
+
+### Experiment
+
+Seed 42, Qwen3-0.6B, the correction at 1e-4 as the baseline's pilots chose it at 5% (1e-5 at 30%). Configs:
+`configs/improve-r2/` (14 runs), written by `scripts/derive_improve.py round2`.
+
+| Run | What changes, against what | Tests |
+|---|---|---|
+| `il06-scaled-lr0.003`, `-lr0.01`, `-lr0.03` (K4312) | The baseline with one trained scale per neuron inside each layer's top-k (the scale's log trained at that rate, from 0); exactly 154 a layer at every token, no multiplier | F |
+| `il06-scaled-jointalloc-lr0.01` | The same under the joint run's split of K across layers | F with C's half |
+| `il06-joint-layerthr` | The joint arm with one threshold a layer (28 numbers) in place of one a neuron: magnitude ranking, a learned split, a count that varies by token | F |
+| `il06-joint-cut-lr0.02`, `-lr0.005` | The joint arm with thresholds measured in the layer's cut-off, all starting at 1: it starts as a magnitude cut-off per layer and may leave it | F |
+| `il06-joint-thr0.03`, `-thr0.01` | The joint arm at a lower threshold rate | G |
+| `il06-topk-rcorr-10k`, `il06-joint-10k` | Both arms at 10,000 steps (a second pass over the training contexts) | E |
+| `il06-topk-rcorr-warm`, `il06-scaled-warm-lr0.01` | The finished baseline continued 5,000 steps; the same start with a trained scale | lead a |
+| `il06-topk-jointalloc-rcorr-K25816` | Top-k under the joint run's split at 30% | H |
+
+A run of this round is compared at exactly K on the 592 validation contexts with the baseline of the same length
+and start: `il06-topk-rcorr-K4312-s42` for the 5,000-step runs, `il06-topk-rcorr-10k` for the 10,000-step one,
+`il06-topk-rcorr-warm` for the warm start. No rate of the correction is tuned in this round and no claim against
+the baseline is made from it: a change that passes here is tuned fairly, with the same grid for the baseline,
+before it counts.
+
+The count is not held by the multiplier in the five `scaled` runs: top-k holds it exactly at every token. Rule 6 of
+the brief asks for evidence before the multiplier is dropped. The evidence is round 1's
+`il06-topk-jointalloc-rcorr-K4312-s42`: with the count exact at every token it is within 1.8% of the joint arm,
+so the count varying by token (standard deviation 701 around 4,312) is not where the joint arm's lead comes from.
+
+Before them, a full-size check of the four new kinds of run for 100 steps (`configs/improve-check2/`).
+
+### Cost quoted before renting
+
+14 runs: 12 of about 50 minutes and 2 of about 95 minutes, 13 GPU-hours. On 8 machines, with set-up: about 15
+machine-hours, **$8** at $0.50 an hour (the cheaper machines ran out in round 1). The check: **$0.20**.

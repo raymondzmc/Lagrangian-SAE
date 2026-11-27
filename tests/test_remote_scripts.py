@@ -166,3 +166,14 @@ def test_what_is_written_by_hand_in_an_unfinished_run_survives_the_merge(tmp_pat
     assert (local / "hypothesis.md").read_text() == "written before the run\n" and (local / "plots" / "kl.png").exists()
     assert (local / "metrics.jsonl").read_text() == "{}\n" and (local / "metrics.parquet").read_text() == "raw\n"
     assert (local / "final.json").exists() and "new finished runs: 1" in result.stdout
+
+
+def test_a_folder_the_machine_only_has_a_shipped_hypothesis_for_is_not_a_run_of_that_machine(tmp_path):
+    staging, dest = tmp_path / "staging", tmp_path / "runs"
+    (staging / "il06-mask-K4312-s42").mkdir(parents=True)
+    (staging / "il06-mask-K4312-s42" / "hypothesis.md").write_text("shipped\n")       # another machine ran this one
+    run_dir(staging, "il06-joint-K4312-s42", final={"run": "il06-joint-K4312-s42"})
+    local = run_dir(dest, "il06-mask-K4312-s42", final={"run": "il06-mask-K4312-s42"})
+    result = merge(staging, dest)
+    assert result.returncode == 0, result.stderr
+    assert (local / "final.json").exists() and "new finished runs: 1 (il06-joint-K4312-s42)" in result.stdout

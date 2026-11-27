@@ -16,6 +16,10 @@ conflicts=0
 for dir in "$staging"/*/; do
   [ -d "$dir" ] || continue
   name="$(basename "$dir")"
+  # a folder that holds only what is written by hand (a hypothesis shipped with the commit) is not a run of that machine
+  if [ -z "$(find "$dir" -mindepth 1 -maxdepth 1 ! -name hypothesis.md ! -name postmortem.md ! -name digest.md ! -name plots -print -quit)" ]; then
+    continue
+  fi
   if [ -f "$dest/$name/final.json" ]; then
     if [ -f "$dir/final.json" ] && cmp -s "$dir/final.json" "$dest/$name/final.json"; then
       cp -Rn "$dir". "$dest/$name/"   # the same finished run, fetched before: only add what is missing (a checkpoint)

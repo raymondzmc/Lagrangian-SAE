@@ -7,6 +7,7 @@
 set -uo pipefail
 # shellcheck source=scripts/remote/threads.sh
 source "$(dirname "$0")/threads.sh"
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"   # less memory lost to fragmentation
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 mkdir -p logs
 for config in "$@"; do

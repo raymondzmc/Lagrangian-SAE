@@ -253,6 +253,10 @@ class Probe:
         self.add(step, "probe_seconds", self.seconds)
         if deep:
             self.write()
+            if torch.cuda.is_available():
+                # a deep point's passes leave the allocator fragmented, and a training step at 8 contexts has under
+                # 2 GB to spare on a 24 GB card (a run of round 1 ran out of memory at its first step after one)
+                torch.cuda.empty_cache()
 
     def _kl(self, clean: torch.Tensor, logits: torch.Tensor) -> torch.Tensor:
         return (clean.exp() * (clean - logits.log_softmax(-1))).sum(-1)[:, self.first:]

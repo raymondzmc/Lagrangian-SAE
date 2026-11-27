@@ -3,6 +3,7 @@
     python scripts/digest.py runs/<id> ...            -> digest.md and plots/ in each run (checked against the raw file)
     python scripts/digest.py schema                   -> runs/SCHEMA.md
     python scripts/digest.py index runs/<id> --verdict keep|discard|inconclusive|baseline|reference   -> a line of runs/INDEX.md
+    python scripts/digest.py review runs/<id> ...     -> the cross-run table (one row per run), printed
 
 A digest holds validation numbers only. It is rebuilt from the run's files every time, so it can be made again
 after hypothesis.md changes; the check at the end recomputes three of its numbers from metrics.parquet and fails
@@ -32,6 +33,9 @@ def main() -> None:
             raise SystemExit("index needs --verdict")
         for run in args.what[1:]:
             print(digest.add_to_index(run, args.verdict, ROOT / "runs" / "INDEX.md"))
+        return
+    if args.what[0] == "review":
+        print(digest.review(args.what[1:]), end="")
         return
     for run in args.what:
         text = digest.build(run)

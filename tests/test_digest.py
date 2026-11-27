@@ -98,3 +98,10 @@ def test_the_glossary_has_a_line_per_quantity_and_the_index_one_line_per_run(run
     lines = index.read_text().splitlines()
     assert sum(ln.startswith("| joint |") for ln in lines) == 1 and lines[-1].endswith("| discard | - |")
     assert "is the baseline" in lines[-2] and "%" in line and "| base |" in line
+
+
+def test_the_cross_run_table_has_a_row_per_run_and_the_difference_from_each_runs_own_baseline(runs):
+    text = D.review([runs / "base", runs / "joint"])
+    lines = text.splitlines()
+    assert len(lines) == 4 and lines[2].startswith("| base |") and lines[3].startswith("| joint |")
+    assert "%" in lines[3].split(" | ")[2] and lines[2].split(" | ")[2] == "-"

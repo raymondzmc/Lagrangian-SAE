@@ -520,6 +520,33 @@ def add_to_index(run_dir: str | Path, verdict: str, index: str | Path) -> str:
     return line
 
 
+REVIEW = (("selection_movement_from_start", "selection moved"), ("kept_overlap_with_topk", "overlap with top-k"),
+          ("kept_share_inside_own_count_topk", "inside own-count top-k"), ("kept_overlap_with_reference_mask", "overlap with reference mask"),
+          ("output_share_from_bypass", "bypass share"), ("output_share_from_kept_neurons", "kept-neuron share"),
+          ("correction_recon_change_from_start", "re-mixing change"), ("selection_gradient_half_batch_sign_agreement", "half-batch sign agreement"),
+          ("gate_scale_for_exactly_k", "scale for exactly K"))
+
+
+def review(run_dirs: list[str | Path]) -> str:
+    """The cross-run table: one row per run, validation numbers and the final value of the key diagnostics."""
+    header = ["run", "validation KL at K", "against baseline", "falling at the end", "selection at 90% (step)",
+              "re-mixing at 90% (step)"] + [label for _, label in REVIEW]
+    rows = []
+    for run_dir in run_dirs:
+        run = Run(run_dir)
+        mine = run.validation_at_k()[0]
+        baseline = run.lineage.get("baseline")
+        theirs = None
+        if baseline and baseline != run.id and (run.path.parent / baseline / "final.json").exists():
+            theirs = Run(run.path.parent / baseline).validation_at_k()[0]
+        slope = slope_over_tail(run.series("validation_kl"), run.steps)
+        rows.append([run.id, sig(mine), percent(mine, theirs), "-" if slope is None else f"{100 * slope:+.1f}%",
+                     str(reaches(run.series("selection_movement_from_start")) or "-"),
+                     str(reaches(run.series("correction_recon_change_from_start")) or "-")]
+                    + [sig(run.last(metric)) for metric, _ in REVIEW])
+    return "\n".join(_table(header, rows)) + "\n"
+
+
 def plots(run_dir: str | Path) -> list[Path]:
     """The standard plots as PNG under ``plots/``; every number in them is in the digest's tables too."""
     import matplotlib

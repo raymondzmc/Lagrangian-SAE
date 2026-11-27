@@ -101,6 +101,15 @@ Cost: $0.17. The machine was destroyed after its three runs were verified on the
 
 Round 1 was launched at 21:56 UTC on eight machines from commit 2ae144e.
 
+### A sixth explanation, written at 23:40 UTC while two runs were still training
+
+Written after reading 14 digests and before `il06-maskfrozen-rcorr-K4312-s42` and `il06-random-rcorr-K4312-s42`
+had finished (the first failed at its first step for lack of GPU memory and was started again at 23:26 UTC).
+
+| | Family | Explanation | If true | If false |
+|---|---|---|---|---|
+| F | What the model class wants | Once the correction re-aims what the kept neurons write (its re-mixing matrix moves far from the identity), the best selection is close to magnitude ranking, as for a dictionary with a trained decoder. The thresholds start far from it (every neuron kept on the same share of tokens: at step 0 only 0.65 of kept neurons are inside the top c magnitudes of their token and layer) and creep towards it under gradients that are noise at the batch size (half-batch sign agreement 0.50 at every deep point). | The joint run's kept set moves towards top-k during training (observed: overlap with top-k 0.29 to 0.50, share inside own-count top-k 0.65 to 0.76) while the mask-alone run's does not (0.63 to 0.66). **Prediction for the run still training:** the finished mask's thresholds, fixed under a trained correction, are worse than the uniform top-k baseline, not better. | The fixed-mask run beats the baseline. |
+
 ### Result
 
 (to be filled in after the postmortems)

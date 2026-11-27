@@ -64,7 +64,8 @@ def read_hypothesis(path: Path) -> tuple[dict, str]:
     text = path.read_text()
     if text.startswith("---"):
         _, block, text = text.split("---", 2)
-        loaded = yaml.safe_load(block) or {}
+        # one "key: value" a line, read by hand: a change's sentence may hold colons of its own
+        loaded = {key.strip(): value.strip() for key, _, value in (line.partition(":") for line in block.splitlines() if line.strip())}
         unknown = set(loaded) - set(LINEAGE)
         if unknown:
             raise ValueError(f"{path}: unknown lineage keys {sorted(unknown)}")

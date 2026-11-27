@@ -41,7 +41,7 @@ def runs(tmp_path_factory):
     execute(probed(tmp_path, "joint", correction="recon_skip", train="both", correction_lr=1e-3), model=model)
     root = tmp_path / "runs"
     (root / "joint" / "hypothesis.md").write_text(
-        "---\nparent: base\nchange: thresholds trained with the correction instead of fixed top-k\nbaseline: base\n"
+        "---\nparent: base\nchange: thresholds trained with the correction: no fixed top-k\nbaseline: base\n"
         "mask_alone: none\nprevious_best: none\n---\n## Hypothesis\n\nThe thresholds move.\n\n## Predictions\n\n- selection_movement_from_start above 0\n")
     return root
 
@@ -51,7 +51,7 @@ def test_a_digest_has_its_eight_sections_in_order_fits_150_lines_and_shows_no_te
     heads = [line for line in text.splitlines() if line.startswith("## ")]
     assert [h[3] for h in heads] == list("abcdefgh")
     assert len(text.splitlines()) <= D.MAX_LINES
-    assert "- parent: base" in text and "thresholds trained with the correction" in text and "The thresholds move." in text
+    assert "- parent: base" in text and "thresholds trained with the correction: no fixed top-k" in text and "The thresholds move." in text
     assert "trainable.mask.kind: topk_layer -> threshold" in text
     final = json.loads((runs / "joint" / "final.json").read_text())
     assert D.sig(final["validation_at_k"]["kl"]) in text

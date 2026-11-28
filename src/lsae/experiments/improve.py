@@ -345,3 +345,32 @@ def fresh(c: dict, budget: int = 1) -> dict:
     if c["trainable"]["mask"].get("average_from_step") is not None:
         c["trainable"]["mask"]["average_from_step"] = n - round(neurons.AVERAGE_SHARE * n)
     return c
+
+
+BUDGETS = (1, 2, 4)     # times 40,000 contexts read; 8 only if a run at 4 is still improving (Amendment 1, B4)
+
+
+def curve_arm(arm: str, budget: int, rate: float) -> str:
+    return f"{arm}-fresh-b{budget}-{tag(rate)}"
+
+
+def curves_configs(level: int, mask_rate: float, test: str = "il06", budgets=BUDGETS, rates=GRID) -> list[dict]:
+    """Part B4 on Qwen3-0.6B at 64 a layer: top-k with the correction and the mask with the correction, each at
+    the three rates of the correction and at every budget, on the extended token file (every context read once).
+    ``level``: batches of 8 contexts an update, as B3 chose. ``mask_rate``: the thresholds' rate, as the mask alone
+    chose it at this count."""
+    k = k_for(test, MAIN)
+    out = []
+    for budget in budgets:
+        for rate in rates:
+            base = fresh(at_level(baseline(test, k, SEED, rate), level), budget)
+            out.append(named(base, curve_arm("topk-rcorr", budget, rate)))
+            both = joint(test, k, SEED, mask_rate, rate)
+            both["log"]["probe"]["reference"] = None
+            out.append(named(fresh(at_level(both, level), budget), curve_arm("joint", budget, rate)))
+    return out
+
+
+def level_check_config(test: str = "il06") -> dict:
+    """B3's one further run: the larger batch at the next rate up, because its best rate was the highest tried."""
+    return named(at_level(baseline(test, k_for(test, MAIN), SEED, 1e-3), 4), "topk-rcorr-acc4-lr0.001")

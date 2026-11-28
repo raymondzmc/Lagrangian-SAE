@@ -1040,7 +1040,7 @@ exactly K, averaged over the data orders run at that rate. Nothing in the baseli
 run with data order 0 is also its seed 0. The noise line for this model is set from the pair at the chosen rate.
 No method run on this model before the method passes at 128 on Qwen3-0.6B (round 6).
 
-## Round 7, first part (28 Nov, 19:40 UTC): the baseline's seeds 0 and 1 at 32 and 256 a layer
+## Round 7, first part (launched 28 Nov, 19:35 UTC): the baseline's seeds 0 and 1 at 32 and 256 a layer
 
 "Not worse on average at 32 and 256" needs three seeds of both arms there; the baseline has seed 42 only (0.5481
 and 0.2612 on validation). Its seeds 0 and 1 do not depend on which form of the method is kept, so they run now

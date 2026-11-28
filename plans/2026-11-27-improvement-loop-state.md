@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 28 Nov 2026, 19:45 UTC)
+# Improvement loop: state (updated 28 Nov 2026, 19:37 UTC)
 
 Re-read after any break: the brief with its amendments, this file, `runs/INDEX.md`, the log's last round, `runs/SCHEMA.md`. Update and push this file at every launch.
 

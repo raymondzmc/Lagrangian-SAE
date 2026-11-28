@@ -1206,3 +1206,12 @@ At its chosen rates (1e-4 at 32 and 64, 3e-5 at 128 and 256). Earlier: 64 a laye
 the ship was refused because I had uncommitted edits open (the tracking fix), the mistake of round 2 again. The
 replacement sat idle for 42 minutes ($0.32) until I launched its queue by hand; a spare I rented before seeing
 this was destroyed ($0.02). E's two delayed runs end about 23:45.
+
+## Qwen3-1.7B: the frozen form on the four rates, validation only (28 Nov, 23:50 UTC)
+
+Seed 42, K on average over tokens. 64 a layer: 0.5295, 0.4727, 0.4993, 0.6243 at 1e-5, 3e-5, 1e-4, 3e-4 (top-k
+at its best rate: 0.5480). 128 a layer: 0.3829, 0.3487, 0.4135, 0.5674 (top-k: 0.4049). Best rate 3e-5 at both
+counts; the count ends within 0.3% of K there. At the method's own rate of 1e-4 it is 8.9% below top-k at 64 and
+2.1% above at 128 (one seed; the data-order noise is 4.7%). Launched: the frozen form at 3e-5 on seeds 0 and 1
+at 64 and 128 and seed 42 at 32 and 256 (6 runs, label `ild17s`), planned **$4.50**. Postmortems of the eight
+grid runs follow.

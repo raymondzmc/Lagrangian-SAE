@@ -756,3 +756,14 @@ def tracked06_configs(test: str = "il06") -> list[dict]:
 
 def tracked17_configs(test: str = "il17") -> list[dict]:
     return [tracked_cutoff(test, count, SEED, rate) for count in (MAIN, 128) for rate in GRID17]
+
+
+FROZEN_RATE17 = 3e-5     # the frozen form's best rate of the correction on Qwen3-1.7B at 64 and at 128 (validation, seed 42)
+
+
+def frozen17_rest(test: str = "il17") -> list[dict]:
+    """The frozen form on Qwen3-1.7B at its best rate: seeds 0 and 1 at 64 and 128, seed 42 at 32 and 256."""
+    arm = f"joint-cut-bw{_width():g}-thr0.005-fresh-b1-corr{FROZEN_RATE17:g}"
+    out = [kept_form(test, count, seed, FROZEN_RATE17, bandwidth=_width(), arm=arm) for count in (MAIN, 128) for seed in neurons.SEEDS[1:]]
+    out += [kept_form(test, count, SEED, FROZEN_RATE17, bandwidth=_width(), arm=arm) for count in (32, 256)]
+    return out

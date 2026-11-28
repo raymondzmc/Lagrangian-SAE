@@ -1088,3 +1088,15 @@ a faster start. Cost $1.32; round 5 in all $6.14.
 Round 6, 20:16 UTC: machine 63064007 lost its network before training (both its runs failed to download the
 model); dropped ($0.52). Its two runs (width 0.5 at 64 a layer on seed 42; width 1.0 at 128) were launched again
 at 20:22 UTC on two machines (label `ilr6b`, planned $1). First failure of each.
+
+## Round 7, first part: result (28 Nov, 20:36 UTC)
+
+Top-k with the correction on seeds 0 and 1 at 32 and 256 a layer (seed 42: 0.5481 and 0.2612 on validation,
+0.5413 and 0.2565 on test). All within 3% of seed 42; all under-trained. Cost $1.88.
+
+| Neurons a layer | Seed | Validation KL | Test KL |
+|---|---|---|---|
+| 32 | 0 | 0.5489 | 0.5468 |
+| 32 | 1 | 0.5523 | 0.5483 |
+| 256 | 0 | 0.2544 | 0.2515 |
+| 256 | 1 | 0.2556 | 0.2537 |

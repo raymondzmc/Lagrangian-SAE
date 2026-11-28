@@ -18,13 +18,13 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 - **Round 6** (`configs/improve-r6/`, 11 runs, label `ilr6`, six machines, `logs/collect-ilr6.log`): launched 19:10 UTC, ends about 21:00. Width 0.5 on seeds 0 and 1 at 128, three seeds at 64, seed 42 at 32 and 256; at 128 width 1.0, width 0.5 with correction 3e-5, width 0.5 with thresholds 0.01; at 64 the thresholds untrained (which is Amendment 2's cut-off baseline at 1e-4, seed 42).
 - **Round 5's long run read (20:00 UTC):** round 4's form at 160,000 contexts, 64 a layer: validation 0.2944, -16.1% against top-k at the same tokens; the lead holds.
 - **Qwen3-1.7B baseline set-up** (`configs/improve-b17/`): first seven runs read (log): 1e-4 best at 64 (0.5480), 3e-5 at 128 (0.4049, grid edge); data order moves a run at 1e-4 by 4.7%. Extension (label `ilb17b`, four machines, launched 19:30 UTC, ends about 21:00): 1e-5 at both counts, data order 0 at 3e-5 at both.
-- **Round 7, first part** (`configs/improve-r7/`, label `ilr7`, four machines, launched 19:35 UTC before Amendment 2 arrived, ends about 20:35): top-k with the correction on seeds 0 and 1 at 32 and 256 a layer.
+- **Round 7, first part, read (20:36 UTC):** top-k's seeds 0 and 1 at 32 and 256 a layer, all within 3% of seed 42 (log).
 - **Cut-off baseline (Amendment 2, B)**, launched 19:42 UTC (Qwen3-0.6B, ends about 21:30) and 19:52 UTC (Qwen3-1.7B, ends about 21:30; seven of its machines rented at up to $0.68/h, the market under $0.60 was used up): Qwen3-0.6B `configs/improve-cutoff/` (11 runs, label `ilcb06`, six machines: three rates at 64 and 128 on seed 42, seeds 0 and 1 at 1e-4, 32 and 256); Qwen3-1.7B `configs/improve-cutoff17/` (8 runs, label `ilcb17`, eight machines: four rates at 64 and 128, seed 42).
 - **Round 6, two runs again** (label `ilr6b`, two machines, launched 20:22 UTC, ends about 21:15): width 0.5 at 64 seed 42 and width 1.0 at 128; their first machine lost its network before training and was dropped.
 
 ## Waiting for a postmortem
 
-- Nothing finished is unread. Running, postmortems due as they land: round 6's 11, the 1.7B extension's 4, round 7's 4, the cut-off baseline's 19.
+- Nothing finished is unread. Running, postmortems due as they land: round 6's 11, the 1.7B extension's 4, the cut-off baseline's 19.
 
 ## Next three actions
 
@@ -34,4 +34,4 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 
 ## Money
 
-- Before the cap: $11.32. Under the cap: $70.94 spent by 19:38 UTC (credit $204.78, floor $75.72). Running, planned: round 6 $5.50, the 1.7B extension $3, round 7's first part $2, the cut-off baseline $5 and $6.
+- Before the cap: $11.32. Under the cap: $70.94 spent by 19:38 UTC (credit $204.78, floor $75.72). Running, planned: round 6 $5.50, the 1.7B extension $3, the cut-off baseline $5 and $6.

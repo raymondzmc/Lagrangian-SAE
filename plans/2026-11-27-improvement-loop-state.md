@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 28 Nov 2026, 14:10 UTC)
+# Improvement loop: state (updated 28 Nov 2026, 15:10 UTC)
 
 Re-read in this order after any break: the brief with its amendments (`2026-11-27-improvement-loop.md`), this file,
 `runs/INDEX.md`, the last round in the round log (`2026-11-27-improvement-loop-log.md`), `runs/SCHEMA.md`.
@@ -30,24 +30,31 @@ Re-read in this order after any break: the brief with its amendments (`2026-11-2
   contexts, so verdicts name their token count and slopes and carry the under-trained flag.
 - **Where the old joint arm stands** (40,000 contexts): 64 a layer, three seeds: 12.4% below the baseline on test,
   lower in every seed (needs 15%). 128: 10.1%. 32: 14.7%. 256: 4.2%. Lead at 64 is 11% to 15% at every length.
-- **Round 3** (9 candidate runs at 64 a layer, seed 42, `configs/improve-r3/`, 5 machines, label `ilr3`, collector
-  `logs/collect-ilr3.log`): launched 13:57 UTC from commit 360197d; one machine replaced at 14:00. Ends about
-  15:50 UTC. Targets at this seed: baseline 0.4304, old joint arm 0.3807; pass needs under 0.366.
+- **Round 3** (9 candidate runs at 64 a layer, seed 42, label `ilr3`, collector `logs/collect-ilr3.log`): 4 runs
+  in; 5 training until about 15:50 UTC. **Kept so far:** thresholds in the layer's cut-off at rate 0.005: 0.3581,
+  16.8% below the baseline and 5.9% below the old joint arm at seed 42 (test 16.6% and 5.3%). Rate 0.002
+  discarded (count falls 6.6% under K). D1 from the finished baseline: 0.376 at both rates, waiting for the
+  continued baseline to compare with.
+- **Round 4** (11 runs, `configs/improve-r4/`, 6 machines, label `ilr4`, collector `logs/collect-ilr4.log`,
+  results only): launched 15:06 UTC from commit c9a150c; ends about 16:55. Cut-off thresholds at 64 on seeds 0
+  and 1, at rate 0.01, at 128 on three seeds (+ baseline seeds 0, 1), at 32 and 256; the half-batch check.
 
 ## Waiting for a postmortem
 
-- Round 3's 9 runs.
+- Round 3: `joint-layerthr`, `split-lr0.01`, `split-lr0.03`, `topk-rcorr-cont`, `split-cont-lr0.01` (training); the
+  two `scaled-split-cont` runs (in, digests built, postmortems wait for `topk-rcorr-cont`).
+- Round 4's 11 runs.
 
 ## Next three actions
 
-1. Round 3: digests, postmortems (1 to 6 before test KL), verdicts under C, index, cross-run review, log.
-2. Take the best candidate (if it is more than 4.3% below the old joint arm at seed 42) to seeds 0 and 1 at 64 and
-   to 128 a layer; if none is, switch family (the next: what the correction itself leaves on the table).
-3. A candidate that passes at 64 and 128 on three seeds: 32 and 256 (not worse), the remove-one ablation, then
-   Qwen3-1.7B (its half-batch penalty checked first).
+1. Round 3's last five: digests, postmortems, verdicts, index, cross-run review, result in the log (S, V, N, F).
+2. Round 4: apply the pass rule at 64 and 128 (three seeds: lower in every seed, 15% on average, on test KL at
+   exactly K); 32 and 256 at seed 42; the rate 0.01; the half-batch check.
+3. If it passes at 64 and 128 on Qwen3-0.6B: seeds 0 and 1 at 32 and 256, the remove-one ablation (units alone at
+   the old rate; the multiplier), then Qwen3-1.7B: its token file, baseline rate grid, both arms.
 
 ## Money
 
 - Before the cap was set: $11.32.
-- Under the $200 cap (from 28 Nov 00:51 UTC, credit then $275.72; floor $75.72): $48.18 spent by 13:51 UTC
-  (credit $227.54). Round 3 running, planned $5.
+- Under the $200 cap (from 28 Nov 00:51 UTC, credit then $275.72; floor $75.72): $50.75 spent by 15:05 UTC
+  (credit $224.97). Rounds 3 and 4 running, planned $5 and $5.50.

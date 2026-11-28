@@ -1175,3 +1175,17 @@ Launched next: Amendment 2, E (`configs/improve-e/`, 6 runs, label `ile`: the fr
 the earlier mask alone, top-k alone, at 64 and 128, seed 42), planned **$2.50**; and D's first step
 (`configs/improve-d17/`, 8 runs, label `ild17`: the frozen form on Qwen3-1.7B on the four rates of the correction
 at 64 and 128, seed 42), planned **$7**.
+
+## The tracked cut-off baseline: first launch failed, launched again (28 Nov, 22:05 UTC)
+
+Every run of the first launch (21:39 UTC) stopped at its first backward pass: the tracking wrote into the tensor
+of cut-offs in place while an earlier layer's gradient still referred to it. My unit test moved the cut-off but
+never differentiated, and I launched 14 machines without a check on one. Fixed (the pass reads a copy), the test
+now differentiates, and 30 training steps with a correction on the test model hold the count at K. The 14
+machines were destroyed after half an hour: **$3.25 lost.** Launched again from the fixed commit (same 20 runs,
+labels `ilct06` and `ilct17`, planned $5 and $7). This counts as each run's first failure.
+
+The cut-off baseline as first built: 19 postmortems and index lines written (verdict "reference"; its count ends
+at 1.2 to 2.0 times K on Qwen3-0.6B and 1.6 to 2.6 times K on Qwen3-1.7B). At K on average it is 6% to 8% below
+top-k with the correction on Qwen3-0.6B at 1e-4 (test, 64 and 128 a layer, three seeds) and above top-k at 64 a
+layer on Qwen3-1.7B.

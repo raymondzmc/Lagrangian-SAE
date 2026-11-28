@@ -238,6 +238,8 @@ class NeuronMask(nn.Module):
 
     def _scale(self, layer: int) -> torch.Tensor:
         """What a layer's magnitudes are measured in: each neuron's scale, or with per-layer thresholds their mean."""
+        if getattr(self.cfg.mask, "track_cut", None) is not None:
+            return self.scale[layer].clone()       # a later layer's tracking writes into ``scale`` during the same pass
         return self.scale[layer].mean(-1, keepdim=True) if self.per_layer else self.scale[layer]
 
     @torch.no_grad()

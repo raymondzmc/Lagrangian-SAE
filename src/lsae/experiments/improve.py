@@ -683,3 +683,42 @@ GRID17 = (1e-5,) + GRID      # Qwen3-1.7B: top-k's grid was extended down by one
 def cutoff17_configs(test: str = "il17") -> list[dict]:
     """Qwen3-1.7B: the cut-off baseline on the same four rates as top-k at 64 and 128 a layer, seed 42."""
     return [cutoff_baseline(test, count, SEED, rate) for count in (MAIN, 128) for rate in GRID17]
+
+
+FROZEN_WIDTH: float | None = None     # the kernel's width of the frozen form: set from round 6's validation numbers
+
+
+def _width() -> float:
+    if FROZEN_WIDTH is None:
+        raise RuntimeError("the frozen form's kernel width is not set yet (round 6 decides it on validation)")
+    return FROZEN_WIDTH
+
+
+def no_correction(test: str, count: int, seed: int = SEED) -> dict:
+    """Amendment 2, E: the frozen form with no trained correction (thresholds in the layer's cut-off, from 1, rate
+    0.005, the multiplier; dropped neurons at their mean and nothing else trained)."""
+    c = mask(test, k_for(test, count), seed, 0.005, arm="mask-cut")
+    c["trainable"]["mask"].update({"units": "layer_cut", "bandwidth": float(_width())})
+    return named(_placed(c), f"mask-cut-bw{_width():g}-thr0.005-fresh-b1")
+
+
+def reference_configs_e(test: str = "il06") -> list[dict]:
+    """E's three arms at 64 and 128 a layer, seed 42: the frozen form without the correction; the earlier mask alone
+    (thresholds in each neuron's own scale at 0.1, as part B chose) on the same fresh contexts; top-k alone (nothing
+    trained, scored only)."""
+    out = []
+    for count in (MAIN, 128):
+        k = k_for(test, count)
+        out.append(no_correction(test, count))
+        out.append(named(_placed(mask(test, k, SEED, 0.1)), "mask-thr0.1-fresh-b1"))
+        alone = probed(neurons.config("topk-uniform", SETTINGS[test], k, SEED), test, "topk-alone")
+        alone["data"].update({"token_file": FRESH_FILE, "token_sha256": FRESH_SHA256})     # the same rows 0 to 43,000
+        out.append(alone)
+    return out
+
+
+def frozen17_configs(test: str = "il17") -> list[dict]:
+    """Amendment 2, D, first step: the frozen form on Qwen3-1.7B at 64 and 128 a layer on the four rates of the
+    correction that both baselines were given there, seed 42."""
+    return [kept_form(test, count, SEED, rate, bandwidth=_width(), arm=None if rate == 1e-4 else f"joint-cut-bw{_width():g}-thr0.005-fresh-b1-corr{rate:g}")
+            for count in (MAIN, 128) for rate in GRID17]

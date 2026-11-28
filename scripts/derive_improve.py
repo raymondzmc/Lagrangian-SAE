@@ -13,6 +13,8 @@ thresholds at 0.1, as wave 1 chose), and B3's further run of the larger batch ->
 ``round5``: single changes to the kept form at 128 a layer; the two-sided count at 64; the kept form at 160,000 contexts -> configs/improve-r5/
 ``round6``: the kernel's width 0.5 on more seeds and counts, 1.0 at 128, two combinations, the frozen-threshold ablation -> configs/improve-r6/
 ``edges``: the baseline's seeds 0 and 1 at 32 and 256 a layer
+``reference-e``: Amendment 2's reference without the correction (the frozen form, the earlier mask alone, top-k alone)
+``frozen17``: the frozen form on Qwen3-1.7B on the four rates of the correction
 ``cutoff06``, ``cutoff17``: Amendment 2's variable-count baseline (untrained cut-off per layer with the trained correction)
 ``check17``, ``setup17``: Qwen3-1.7B, the full-size check and the baseline's set-up (rates at 64 and 128 a layer, the data-order pair)
 Configs already written are left as they are.
@@ -41,7 +43,9 @@ WHAT = {"check": ("configs/improve-check", lambda runs: improve.timing_configs()
         "setup17": ("configs/improve-b17", lambda runs: improve.setup17_configs()),
         "edges": ("configs/improve-r7", lambda runs: improve.edge_baselines()),
         "cutoff06": ("configs/improve-cutoff", lambda runs: improve.cutoff06_configs()),
-        "cutoff17": ("configs/improve-cutoff17", lambda runs: improve.cutoff17_configs())}
+        "cutoff17": ("configs/improve-cutoff17", lambda runs: improve.cutoff17_configs()),
+        "reference-e": ("configs/improve-e", lambda runs: improve.reference_configs_e()),
+        "frozen17": ("configs/improve-d17", lambda runs: improve.frozen17_configs())}
 
 
 def main() -> None:

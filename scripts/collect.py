@@ -94,9 +94,19 @@ def one_look(args, dry: bool, alerted: set, saved: set, replaced: set) -> bool:
         if args.read and state["finished"]:
             command = f"cd {cli.WORKDIR} && source scripts/remote/threads.sh && {args.read} > logs/read.log 2>&1; echo read exit $?; tail -2 logs/read.log"
             collect.act(FLEET + ["run", str(m["id"]), command, "--timeout", str(args.read_timeout)], dry, args.read_timeout + 60)
-        fetched = collect.act(FLEET + ["fetch", str(m["id"]), "--checkpoints"], dry, 1800) == 0
+        if args.checkpoints == "required":
+            fetched = collect.act(FLEET + ["fetch", str(m["id"]), "--checkpoints"], dry, 1800) == 0
+        else:
+            # results first, in seconds; then the checkpoints for a limited time, and their failure holds nothing
+            # (28 Nov: two hosts' uploads timed out after 30 minutes each with five finished machines waiting)
+            fetched = collect.act(FLEET + ["fetch", str(m["id"])], dry, 600) == 0
+            if args.checkpoints == "optional" and fetched:
+                try:
+                    collect.act(FLEET + ["fetch", str(m["id"]), "--checkpoints"], dry, args.checkpoint_seconds)
+                except Exception as error:  # noqa: BLE001 - a timeout here must not stop the collector
+                    print(f"  {m['id']}: checkpoints not fetched in {args.checkpoint_seconds} s ({type(error).__name__})", flush=True)
         lacking = collect.missing(cli.ROOT / "runs", m["configs"], state["failed"], args.read_output, args.allow_failed,
-                                  m.get("expect", []), cli.ROOT)
+                                  m.get("expect", []), cli.ROOT, checkpoints=args.checkpoints == "required")
         if not fetched:
             lacking.append("the fetch failed or was refused (a run here may differ from the machine's)")
         if collect.decide(True, state["failed"], state["stage"], lacking, fetched) == "keep" and not dry:
@@ -122,6 +132,9 @@ def main() -> None:
     parser.add_argument("--allow-failed", action="store_true")
     parser.add_argument("--pause", type=int, default=600)
     parser.add_argument("--read-timeout", type=int, default=3600)
+    parser.add_argument("--checkpoints", choices=("required", "optional", "none"), default="required",
+                        help="optional: results are fetched first and checkpoints for --checkpoint-seconds at most; none: results only")
+    parser.add_argument("--checkpoint-seconds", type=int, default=600)
     args = parser.parse_args()
     dry = os.environ.get("LSAE_DRY") == "1"
     if not dry:

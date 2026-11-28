@@ -128,3 +128,16 @@ def test_a_look_that_fails_on_the_laptop_is_reported_and_tried_again_instead_of_
     lines = []
     assert collect.keep_trying(look, pause=0, report=lines.append) == "done"
     assert len(calls) == 3 and len(lines) == 2 and all("No space left" in line for line in lines)
+
+
+def test_a_checkpoint_is_not_asked_for_when_the_collector_is_told_so(tmp_path):
+    from lsae.ops import collect
+
+    run = tmp_path / "runs" / "il06-joint-K1792-s42"
+    run.mkdir(parents=True)
+    (run / "final.json").write_text("{}")
+    (run / "metrics.parquet").write_text("raw")
+    assert collect.missing(tmp_path / "runs", [run.name], read_output="metrics.parquet") == [f"{run.name}: no checkpoint.pt"]
+    assert collect.missing(tmp_path / "runs", [run.name], read_output="metrics.parquet", checkpoints=False) == []
+    (run / "metrics.parquet").unlink()
+    assert collect.missing(tmp_path / "runs", [run.name], read_output="metrics.parquet", checkpoints=False) == [f"{run.name}: no metrics.parquet"]

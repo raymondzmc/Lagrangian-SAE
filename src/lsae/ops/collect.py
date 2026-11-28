@@ -5,9 +5,11 @@ from pathlib import Path
 
 
 def missing(runs_dir: str | Path, configs: list[str], failed: list[str] | tuple[str, ...] = (), read_output: str | None = None,
-            allow_failed: bool = False, expect: list[str] | tuple[str, ...] = (), root: str | Path = ".") -> list[str]:
+            allow_failed: bool = False, expect: list[str] | tuple[str, ...] = (), root: str | Path = ".",
+            checkpoints: bool = True) -> list[str]:
     """One line per thing a machine's runs still lack here: the result, the checkpoint, and the read's output
     when a read was asked for; and each ``expect`` path (relative to ``root``) of a machine that ran one command.
+    ``checkpoints=False``: a run's checkpoint is not asked for (a slow host must not hold a finished machine).
     A run that failed on the machine blocks, unless failures are allowed."""
     problems = [f"{path}: not here" for path in expect if not (Path(root) / path).exists()]
     if "script" in failed:
@@ -18,7 +20,7 @@ def missing(runs_dir: str | Path, configs: list[str], failed: list[str] | tuple[
             if not allow_failed:
                 problems.append(f"{name}: failed on the machine")
             continue
-        wanted = ["final.json", "checkpoint.pt"] + ([read_output] if read_output else [])
+        wanted = ["final.json"] + (["checkpoint.pt"] if checkpoints else []) + ([read_output] if read_output else [])
         for file in wanted:
             if not (run / file).exists():
                 problems.append(f"{name}: no {file}")

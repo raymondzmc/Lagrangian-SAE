@@ -1074,3 +1074,6 @@ layer, 1e-4, seed 42. Scored like every mask arm: K on average over tokens.
   given (1e-5 to 3e-4) at 64 and 128 a layer on seed 42. Planned cost **$6**.
 
 Neither depends on round 6. Credit before the launch: $204.78 (floor $75.72).
+
+Launched: Qwen3-0.6B at 19:42 UTC on six machines; Qwen3-1.7B at 19:52 UTC on eight (the market under $0.60 an
+hour gave one machine, so seven were rented at $0.45 to $0.68; the first waited ten minutes for the others).

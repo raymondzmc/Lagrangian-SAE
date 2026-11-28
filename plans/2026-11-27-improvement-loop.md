@@ -255,3 +255,63 @@ One table of every arm at every share on both models with trained numbers and
 seeds; the method in ten lines; one paragraph on the mechanism with the
 measurement that supports it; the ablation; the cross-run table and links to
 every postmortem; the full round log; total cost.
+
+## Amendment 1 (27 Nov 2026, from the lead author)
+
+Not applied to round 2, which was running when this arrived. Applied from round 3. Where it differs from the text
+above, this section holds. (The lead author's note names this file `2026-11-27-improvement-loop-brief.md`; it is
+this file.)
+
+### A. Settings
+
+Counts per layer per token replace shares: 32, 64, 128, 256 (K = count x number of layers). Main setting: 64. Keep
+30% as one reference cell on seed 42. Report the percentage beside each count.
+
+Done now means: beats the fairly tuned baseline at 64 and at 128 per layer on both models, three seeds, and is not
+worse on average at 32 and 256. "Beats" is unchanged: lower in every seed, at least 15% lower on average.
+
+### B. Fix the training set-up first (no new method until this is done)
+
+1. Paired noise. Two runs of the baseline identical except for the seed, and two identical except for data order.
+   Report the difference in validation and test KL. Until three-seed means exist, a single-seed difference under
+   three times this spread is "not distinguishable". Re-read round 1 against this: mark every effect below it as
+   unconfirmed in the log.
+2. Gradient agreement (diagnostic only, no training). At the step-5,000 checkpoints, compute gradients on 64
+   independent batches. For group sizes 1 to 32, report the cosine between the mean gradients of two disjoint
+   groups, for thresholds and correction separately, and the share of gradient entries that are exactly zero. Do
+   not use sign agreement: it read 50% in runs that trained well.
+3. Batch size. Train the baseline at 64 per layer at two accumulation levels with the same total tokens. Choose by
+   validation KL at matched tokens and cost. Tune the correction's rate on a three-value grid at each level.
+4. Learning curves. With the chosen level, train top-k + trained correction and mask + trained correction. Same
+   three-value grid for the correction's rate in both; the thresholds keep the rate chosen for the mask alone. Log
+   validation KL at log-spaced token counts. Stop when validation KL improves by less than 1% over the last 20% of
+   tokens, or at 8 times the current token budget.
+5. Report the curves on one axis: where they separate or meet, each arm's final slope, and whether the 5,000-step
+   ordering holds.
+6. Bypass check at the new counts. Compare the no-neuron result (KL 1.56) with the baseline at 32, 64, 128 and
+   256. The bypass lead stays closed only where the gap is large.
+
+Use round 2's 10,000-step runs as the first evidence.
+
+### C. Verdicts
+
+A verdict is given only at matched tokens with both arms' final slopes stated. A run still improving is flagged
+"under-trained". A plateau is not proof of convergence: check it against a second rate.
+
+### D. Method candidates, after B, one change per run
+
+1. Selection by rank within each layer, using a learned per-neuron scale times the activation, with scales started
+   at 1 from the trained baseline checkpoint. Keep the multiplier: it holds the total count while the split of K
+   across layers is learned. With equal splits and scales of 1 this is exactly the baseline.
+2. The learned split of K across layers alone. Round 1's evidence for it is unconfirmed.
+
+### E. Skill
+
+Add a section "Check the training set-up first" to the repo's experiment-improvement-loop SKILL.md, before "Each
+round": measure the paired noise, check convergence at a second rate, and never interpret a difference smaller
+than the noise.
+
+### F. Cost
+
+Quote the cost of B before launching and wait for approval.
+

@@ -263,3 +263,44 @@ Before them, a full-size check of the four new kinds of run for 100 steps (`conf
 
 14 runs: 12 of about 50 minutes and 2 of about 95 minutes, 13 GPU-hours. On 8 machines, with set-up: about 15
 machine-hours, **$8** at $0.50 an hour (the cheaper machines ran out in round 1). The check: **$0.20**.
+
+## Amendment 1 received (28 Nov, 00:35 UTC, while round 2 was training)
+
+The lead author amended the brief (appended to it as "Amendment 1"). Round 2 is not interrupted and is read under
+the brief as it stood when it was launched; its 10,000-step pair is the first evidence for B4. From round 3:
+
+**The settings change.** Counts per layer per token replace shares:
+
+| Count per layer | K (28 layers) | Share of a Qwen3-0.6B layer (3,072) | Share of a Qwen3-1.7B layer (6,144) |
+|---|---|---|---|
+| 32 | 896 | 1.04% | 0.52% |
+| 64 (main) | 1,792 | 2.08% | 1.04% |
+| 128 | 3,584 | 4.17% | 2.08% |
+| 256 | 7,168 | 8.33% | 4.17% |
+
+30% stays as one reference cell on seed 42. Done is now: beats the fairly tuned baseline at 64 and 128 per layer on
+both models over three seeds, and is not worse on average at 32 and 256.
+
+**Why, as I read the amendment:** round 1 compared arms that were all still improving, at one seed, with no
+measured noise, and read differences of a few percent as effects. The amendment puts the training set-up first
+(part B): the paired noise, a gradient-agreement measure that is not sign agreement, the batch size, learning
+curves to convergence, and the bypass check at the new counts. No new method is tried until B is done. Verdicts
+(part C) are given only at matched tokens with both arms' final slopes stated.
+
+**What it changes in the work already done:**
+
+- Round 1's effects are to be re-read against the paired noise once B1 has measured it, and those under three
+  times the spread marked unconfirmed. A provisional reading from the three seeds of 26 Nov (seed and data order
+  change together there): at 5% the baseline's test KL has a standard deviation of 1.4% of its mean (0.3070,
+  0.3096, 0.3157) and the joint arm's 2.4%. Three times the baseline's spread is 4.3%. On that reading the
+  following round 1 differences at 5% are **not distinguishable**: the joint arm's 4.0% lead, the joint split's
+  2.3%, the mask-alone split's 0.8%, the fixed mask's 1.4%, and the joint arm's 3.9% lead without the bypass. The
+  bypass's 8.0% and everything measured in hundreds of percent stand. This is replaced by B1's own numbers.
+- The half-batch sign agreement of round 1 ("gradients are noise") is withdrawn as a measure: it read 50% in runs
+  that trained well. B2 replaces it.
+- Round 2's `scaled` runs drop the multiplier. Candidate D1 keeps it, so those runs are not D1; they are read as
+  what they are.
+- The skill has the new section "Check the training set-up first".
+
+**Cost:** B is quoted to the lead author before anything of it is launched (part F).
+

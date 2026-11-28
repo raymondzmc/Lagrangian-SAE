@@ -21,6 +21,9 @@ from lsae.training.probe import snapshot_fractions
 SETTINGS = {"il06": neurons.QWEN3_06, "il17": neurons.QWEN3_17}
 OLD = {"il06": "nq06", "il17": "nq17"}                  # the test whose finished runs a start or a reference comes from
 PROBE_CONTEXTS = 8
+# Qwen3-1.7B trains on 2 contexts at a time (4 do not fit a 24 GB card with the correction): its probe batch is 4
+# contexts, so that the probe's two half-batch gradients are taken on 2 contexts each
+PROBE_BY_TEST = {"il17": 4}
 DEEP_POINTS = 14
 SEED = neurons.SEEDS[0]
 # what the report of 26 Nov kept on Qwen3-0.6B, by K: the mask's rate and the correction's
@@ -35,8 +38,9 @@ def probed(c: dict, test: str, arm: str, reference: str | None = None) -> dict:
     c["run"].update({"name": f"{test}-{arm}-K{k}-s{c['run']['seed']}", "test": test, "arm": arm})
     low, high = setting.val
     solve = c["eval"]["matched"]["contexts"]
-    c["log"]["probe"] = {"rows": [high - PROBE_CONTEXTS, high], "deep_points": DEEP_POINTS,
-                         "final_rows": [low + solve, high - PROBE_CONTEXTS],
+    held = PROBE_BY_TEST.get(test, PROBE_CONTEXTS)
+    c["log"]["probe"] = {"rows": [high - held, high], "deep_points": DEEP_POINTS,
+                         "final_rows": [low + solve, high - PROBE_CONTEXTS],   # the same 592 rows on both models
                          "reference": None if reference is None else f"starts/{reference}"}
     trained = c["optim"].get("train_contexts", 0) > 0
     c["log"]["snapshot_at"] = snapshot_fractions(1 if trained else 0)
@@ -563,3 +567,28 @@ def round5_configs(test: str = "il06") -> list[dict]:
         out.append(cut_variant(test, MAIN, SEED, thr, f"joint-cut-eq-thr{thr:g}-fresh-b1", two_sided=True))
     out.append(cut_variant(test, MAIN, SEED, 0.005, "joint-cut-thr0.005-fresh-b4", budget=4))
     return out
+
+
+# ----------------------------------------------------------------------------------- Qwen3-1.7B: its set-up first
+
+
+def setup17_configs(test: str = "il17") -> list[dict]:
+    """The set-up checks again on the second model (the skill: whenever the model changes), no new method: the
+    baseline's three rates at 64 and at 128 a layer, and at 64 the baseline again with only the data order changed.
+    20,000 fresh contexts: 5,000 updates of two half-batches of 2 contexts, as every Qwen3-1.7B run of this project."""
+    out = []
+    for count in (MAIN, 128):
+        for rate in GRID:
+            out.append(named(fresh(baseline(test, k_for(test, count), SEED, rate)), curve_arm("topk-rcorr", 1, rate)))
+    out.append(named(fresh(baseline(test, k_for(test, MAIN), SEED, 1e-4)), "topk-rcorr-fresh-b1-lr0.0001-order0", order=0))
+    return out
+
+
+def check17_configs(test: str = "il17") -> list[dict]:
+    """100 steps of the baseline and of the kept form on Qwen3-1.7B with the probe on: the full-size check."""
+    k = k_for(test, MAIN)
+    kept = joint(test, k, SEED, 0.005, 1e-4, arm="joint-cut")
+    kept["trainable"]["mask"]["units"] = "layer_cut"
+    kept["log"]["probe"]["reference"] = None
+    return [shortened(named(fresh(baseline(test, k, SEED, 1e-4)), "topk-rcorr-fresh")),
+            shortened(named(fresh(kept), "joint-cut-thr0.005-fresh"))]

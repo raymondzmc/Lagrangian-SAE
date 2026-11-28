@@ -942,3 +942,13 @@ two-sided count at both rates (no harm where it already passes); the kept form a
 
 10 runs of 50 minutes and one of 2.7 hours on 6 machines: **$6.50**.
 
+## Qwen3-1.7B: its set-up, started early (28 Nov, 17:20 UTC)
+
+The kept form passes at 64 a layer on Qwen3-0.6B and not yet at 128, so the method has not moved to the second
+model. Its set-up checks, which the skill asks for again whenever the model changes and which involve no new
+method, are run now so they are not waited for later: a 100-step full-size check of the baseline and the kept
+form with the probe (`configs/improve-check17/`; the probe batch is 4 contexts there, because 2 contexts are all
+that fit with gradients), then the baseline's three rates at 64 and at 128 a layer and its data-order pair at 64
+(`configs/improve-b17/`, 7 runs of about 75 minutes). Round 4 already showed that this model's half batches carry
+no handicap. Planned cost: **$0.30** for the check and **$5** for the seven runs.
+

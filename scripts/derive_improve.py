@@ -11,6 +11,7 @@ thresholds at 0.1, as wave 1 chose), and B3's further run of the larger batch ->
 ``round3``: the candidates at 64 a layer on part B's set-up -> configs/improve-r3/
 ``round4``: the cut-off thresholds on more seeds and counts; the half-batch check -> configs/improve-r4/
 ``round5``: single changes to the kept form at 128 a layer; the two-sided count at 64; the kept form at 160,000 contexts -> configs/improve-r5/
+``check17``, ``setup17``: Qwen3-1.7B, the full-size check and the baseline's set-up (rates at 64 and 128 a layer, the data-order pair)
 Configs already written are left as they are.
 """
 
@@ -31,7 +32,9 @@ WHAT = {"check": ("configs/improve-check", lambda runs: improve.timing_configs()
         "references": ("configs/improve-ref", lambda runs: improve.reference_configs(1, 0.1)),
         "round3": ("configs/improve-r3", lambda runs: improve.round3_configs()),
         "round4": ("configs/improve-r4", lambda runs: improve.round4_configs()),
-        "round5": ("configs/improve-r5", lambda runs: improve.round5_configs())}
+        "round5": ("configs/improve-r5", lambda runs: improve.round5_configs()),
+        "check17": ("configs/improve-check17", lambda runs: improve.check17_configs()),
+        "setup17": ("configs/improve-b17", lambda runs: improve.setup17_configs())}
 
 
 def main() -> None:

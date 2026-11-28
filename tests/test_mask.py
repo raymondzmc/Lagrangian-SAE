@@ -746,6 +746,30 @@ def test_layer_cut_units_start_the_thresholds_as_one_magnitude_cut_off_per_layer
     assert (cut.threshold.grad != 0).any()
 
 
+def test_a_tracked_cut_off_follows_the_batch_and_trains_nothing_about_the_selection():
+    model = unsettled(tiny_model())
+    m = make(model, kind="threshold", bandwidth=0.2, initial_active=16.0, units="layer_cut", track_cut=1.0)
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    with torch.no_grad():
+        m.scale.mul_(3.0)                                    # a cut-off far too high, as after a drift
+    assert m.kept(tokens(seed=0))[:, 1:].sum((-1, -2)).float().mean().item() < 8
+    m.training_step(tokens(seed=0))                          # one step at rate 1: the batch's own cut-off
+    kept = m.kept(tokens(seed=0))[:, 1:]
+    assert kept.sum((-1, -2)).float().mean().item() == pytest.approx(16.0, rel=0.15)
+    assert torch.equal(m.threshold, torch.ones_like(m.threshold))
+    assert all(m.scale[i].unique().numel() == 1 for i in range(2))
+    before = m.scale.clone()
+    m.kept(tokens(seed=1)); m.masked_logits(tokens(seed=1))  # scoring does not move it
+    assert torch.equal(m.scale, before)
+    slow = make(model, kind="threshold", bandwidth=0.2, initial_active=16.0, units="layer_cut", track_cut=0.5)
+    slow.prepare([tokens(seed=0), tokens(seed=1)])
+    start = slow.scale.clone()
+    with torch.no_grad():
+        slow.scale.mul_(3.0)
+    slow.training_step(tokens(seed=0))
+    assert (slow.scale < 3.0 * start).all() and (slow.scale > 1.2 * start).all()        # half of the way
+
+
 # ------------------------------------------------------------------ a learned split of K across layers (Amendment 1, D1 and D2)
 
 

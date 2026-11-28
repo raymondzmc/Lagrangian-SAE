@@ -406,6 +406,10 @@ class ThresholdMask(Strict):
     # neuron starts kept on the same share of tokens (every run before). "layer_cut": the layer's cut-off, so the
     # mask starts as a magnitude cut-off per layer and every threshold starts at 1.
     units: Literal["neuron", "layer_cut"] = "neuron"
+    # Amendment 2 of 28 Nov (the variable-count baseline): with ``units: layer_cut``, each training step moves the
+    # layer's cut-off this share of the way to the cut-off that keeps the layer's share of the batch's (token, neuron)
+    # pairs. An untrained cut-off otherwise drifts to twice K as the correction trains (measured on both models).
+    track_cut: float | None = Field(None, gt=0, le=1)
 
 
 class TopKLayerMask(Strict):

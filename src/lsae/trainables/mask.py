@@ -223,6 +223,19 @@ class NeuronMask(nn.Module):
         rest = [p for n, p in named.items() if n not in self.CORRECTION]
         return [{"params": rest, "lr": lr, "base_lr": lr}, {"params": correction, "lr": rate, "base_lr": rate}]
 
+    @torch.no_grad()
+    def _track_cut(self, layer: int, deviation: torch.Tensor) -> None:
+        """Move the layer's cut-off towards the one that keeps K / layers neurons a token on this batch (nothing
+        about the selection is trained: the cut-off only follows the activations as the correction changes them)."""
+        if self.cfg.mask.units != "layer_cut":
+            raise ValueError("track_cut needs units: layer_cut")
+        magnitude = deviation[:, self.first:].abs().flatten()
+        n_tokens = deviation[:, self.first:].shape[0] * deviation[:, self.first:].shape[1]
+        kept = max(1, round(self.cfg.mask.initial_active / self.n_layers * n_tokens))
+        cut = magnitude.float().kthvalue(magnitude.numel() - kept + 1).values       # the smallest magnitude kept
+        rate = self.cfg.mask.track_cut
+        self.scale[layer] = ((1 - rate) * self.scale[layer] + rate * cut.to(self.scale.dtype)).clamp_min(1e-8)
+
     def _scale(self, layer: int) -> torch.Tensor:
         """What a layer's magnitudes are measured in: each neuron's scale, or with per-layer thresholds their mean."""
         return self.scale[layer].mean(-1, keepdim=True) if self.per_layer else self.scale[layer]
@@ -355,6 +368,8 @@ class NeuronMask(nn.Module):
                 raise NotImplementedError("a hard-concrete mask is not trained with counterfactual off values")
             return torch.where(keep, acts, counterfactual), count, keep
         if kind == "threshold":
+            if training and self.cfg.mask.track_cut is not None:
+                self._track_cut(layer, deviation)
             magnitude = deviation.abs() / self._scale(layer)
             theta = self.threshold[layer]
             if self.use_averaged and not training:

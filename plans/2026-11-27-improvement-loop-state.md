@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 28 Nov 2026, 21:05 UTC)
+# Improvement loop: state (updated 28 Nov 2026, 21:30 UTC)
 
 Re-read after any break: the brief with its amendments, this file, `runs/INDEX.md`, the log's last round, `runs/SCHEMA.md`. Update and push this file at every launch.
 
@@ -19,7 +19,7 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 - **Round 5's long run read (20:00 UTC):** round 4's form at 160,000 contexts, 64 a layer: validation 0.2944, -16.1% against top-k at the same tokens; the lead holds.
 - **Qwen3-1.7B top-k set-up closed (21:00 UTC, log):** rate 1e-4 at 64 a layer, 3e-5 at 128 (32 and 256 take their neighbour's); data-order noise up to 4.7%, so only three-seed results are read on this model. Its seed 1 at 64 and 128 and seed 42 at 32 and 256 (`configs/improve-d17/`, label `ild17t`, four machines) launched 21:05 UTC, end about 22:35.
 - **Round 7, first part, read (20:36 UTC):** top-k's seeds 0 and 1 at 32 and 256 a layer, all within 3% of seed 42 (log).
-- **Cut-off baseline (Amendment 2, B)**, launched 19:42 UTC (Qwen3-0.6B, ends about 21:30) and 19:52 UTC (Qwen3-1.7B, ends about 21:30; seven of its machines rented at up to $0.68/h, the market under $0.60 was used up): Qwen3-0.6B `configs/improve-cutoff/` (11 runs, label `ilcb06`, six machines: three rates at 64 and 128 on seed 42, seeds 0 and 1 at 1e-4, 32 and 256); Qwen3-1.7B `configs/improve-cutoff17/` (8 runs, label `ilcb17`, eight machines: four rates at 64 and 128, seed 42).
+- **Cut-off baseline (Amendment 2, B):** as first built (19 runs, in, postmortems owed) its count drifts to 1.1 to 1.8 times K while the correction trains, so it is scored far from where it trained (log). Run again with the cut-off kept calibrated (`mask.track_cut: 0.05`): Qwen3-0.6B 12 runs (label `ilct06`, six machines), Qwen3-1.7B 8 runs (label `ilct17`, eight machines), launched 21:30 UTC, end about 23:15.
 - **Round 6, two runs again** (label `ilr6b`, two machines, launched 20:22 UTC, ends about 21:15): width 0.5 at 64 seed 42 and width 1.0 at 128; their first machine lost its network before training and was dropped.
 
 ## Waiting for a postmortem
@@ -34,4 +34,4 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 
 ## Money
 
-- Before the cap: $11.32. Under the cap: $70.94 spent by 19:38 UTC (credit $204.78, floor $75.72). Running, planned: round 6 $5.50, top-k's last four on 1.7B $3, the cut-off baseline $5 and $6.
+- Before the cap: $11.32. Under the cap: $92.97 spent by 21:30 UTC (credit $182.75, floor $75.72). Running, planned: round 6's last run $0.50, top-k's last four on 1.7B $3, the tracked cut-off baseline $5 and $7.

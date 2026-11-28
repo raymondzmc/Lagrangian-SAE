@@ -733,3 +733,26 @@ def topk17_rest(test: str = "il17") -> list[dict]:
     out = [named(fresh(baseline(test, k_for(test, count), 1, RATE17[count])), curve_arm("topk-rcorr", 1, RATE17[count])) for count in (MAIN, 128)]
     out += [named(fresh(baseline(test, k_for(test, count), SEED, RATE17[count])), curve_arm("topk-rcorr", 1, RATE17[count])) for count in (32, 256)]
     return out
+
+
+TRACK = 0.05     # share of the way the tracked cut-off moves to the batch's own cut-off at each step
+
+
+def tracked_cutoff(test: str, count: int, seed: int, rate: float = 1e-4) -> dict:
+    """The cut-off baseline with its cut-off kept calibrated: as built first, the untrained cut-off drifted to 1.1 to
+    1.8 times the count it was calibrated for while the correction trained, so it was scored far from where it
+    trained. Here each layer's cut-off follows the batch (``track_cut``); nothing about the selection is trained."""
+    c = cutoff_baseline(test, count, seed, rate)
+    c["trainable"]["mask"]["track_cut"] = TRACK
+    return named(c, curve_arm("cutoff-track-rcorr", 1, rate))
+
+
+def tracked06_configs(test: str = "il06") -> list[dict]:
+    out = [tracked_cutoff(test, count, SEED, rate) for count in (MAIN, 128) for rate in GRID]
+    out += [tracked_cutoff(test, count, seed) for count in (MAIN, 128) for seed in neurons.SEEDS[1:]]
+    out += [tracked_cutoff(test, count, SEED) for count in (32, 256)]
+    return out
+
+
+def tracked17_configs(test: str = "il17") -> list[dict]:
+    return [tracked_cutoff(test, count, SEED, rate) for count in (MAIN, 128) for rate in GRID17]

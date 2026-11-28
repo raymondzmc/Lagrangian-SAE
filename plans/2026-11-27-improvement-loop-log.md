@@ -1119,3 +1119,21 @@ Validation KL at exactly K (test beside it), seed 42, 20,000 fresh contexts. Cos
   Qwen3-1.7B only three-seed results are read.
 - Top-k's seeds: order 0 is its seed 0 at both counts. Seed 1 at both counts, and seed 42 at 32 (at 1e-4) and at
   256 (at 3e-5; each count takes its neighbour's rate, for every arm), are launched now: 4 runs, planned **$3**.
+
+## The cut-off baseline as first built drifts from K (28 Nov, 21:30 UTC)
+
+Read from the first 17 runs' scoring (validation only so far; their postmortems follow with the tracked version's).
+An untrained cut-off does not stay at K while the correction trains: the activations of later layers change, and
+at the end the mask keeps far more than K. The scale that scoring needs to bring it back to K on average is 1.14
+to 1.54 on Qwen3-0.6B and 1.33 to 1.81 on Qwen3-1.7B (on the probe batch the 1.7B run at 64 a layer, 3e-5, keeps
+3,510 neurons a token against K = 1,792). The kept form's multiplier holds it within 0.5% (scale 0.996 to 1.004).
+So these runs are scored far from the count their correction trained at, and their numbers at K (64 a layer on
+Qwen3-0.6B: 0.4045 on validation; on Qwen3-1.7B 0.5792 at best, above top-k's 0.5480) understate a cut-off rule.
+
+A baseline that is handicapped this way would flatter the method, so the cut-off baseline is run again **kept
+calibrated**: at every training step each layer's cut-off moves 5% of the way to the cut-off that keeps K / layers
+neurons a token on that batch (`mask.track_cut: 0.05`, new, unit-tested). Nothing about the selection is trained
+and the count is free to vary by token. Both versions are reported; the tracked one is the baseline the method is
+judged against. Same runs as before: Qwen3-0.6B 12 (`configs/improve-cutoff/*track*`, label `ilct06`), planned
+**$5**; Qwen3-1.7B 8 (`configs/improve-cutoff17/*track*`, label `ilct17`), planned **$7**. Launched 21:30 UTC;
+credit $182.75.

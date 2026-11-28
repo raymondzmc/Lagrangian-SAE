@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 28 Nov 2026, 06:50 UTC)
+# Improvement loop: state (updated 28 Nov 2026, 14:10 UTC)
 
 Re-read in this order after any break: the brief with its amendments (`2026-11-27-improvement-loop.md`), this file,
 `runs/INDEX.md`, the last round in the round log (`2026-11-27-improvement-loop-log.md`), `runs/SCHEMA.md`.
@@ -24,33 +24,30 @@ Re-read in this order after any break: the brief with its amendments (`2026-11-2
 
 ## Now
 
-- **Done: rounds 1 and 2; B1, B2, B3, B6; B4 at 1, 2 and 4 times the tokens with B5's report** (all in the log).
-  Noise line 4.3% for one seed, 2.9% for three-seed means. Set-up: 8 contexts an update, the correction at 1e-4,
-  thresholds at 0.1, fresh text from the extended token file.
-- **B4/B5 so far:** at 64 a layer the old joint arm is 11.6%, 14.7% and 11.0% below the baseline at 40,000, 80,000
-  and 160,000 contexts (each at its best rate, 1e-4). No run has flattened; all are under-trained.
-- **Wave 3** (launched 06:44 UTC from commit de645c3):
-  - `ilb4l`, 4 machines, `configs/improve-b4-long/`: both arms at 1e-4 and 3e-5 on the whole pool (297,000
-    contexts, 37,125 updates). Ends about 12:15 UTC; machines' deadline 13:35.
-  - `ilref`, 7 machines, `configs/improve-ref/`: both arms at 128 a layer (three rates), seeds 0 and 1 at 64, 32
-    and 256 a layer at 1e-4. Ends about 08:40 UTC.
-- **Do not edit tracked files while a launch is shipping**, and commit edits to tracked files in the same command.
+- **Part B is closed** (log: B1 to B6, B5 final). Set-up on Qwen3-0.6B: 8 contexts an update; the correction at
+  1e-4; thresholds 0.1 for the old arm; the extended token file, every context once; validation KL at exactly K
+  (592 contexts); noise lines 4.3% (one seed) and 2.9% (three-seed means). No run converges even at 297,000
+  contexts, so verdicts name their token count and slopes and carry the under-trained flag.
+- **Where the old joint arm stands** (40,000 contexts): 64 a layer, three seeds: 12.4% below the baseline on test,
+  lower in every seed (needs 15%). 128: 10.1%. 32: 14.7%. 256: 4.2%. Lead at 64 is 11% to 15% at every length.
+- **Round 3** (9 candidate runs at 64 a layer, seed 42, `configs/improve-r3/`, 5 machines, label `ilr3`, collector
+  `logs/collect-ilr3.log`): launched 13:57 UTC from commit 360197d; one machine replaced at 14:00. Ends about
+  15:50 UTC. Targets at this seed: baseline 0.4304, old joint arm 0.3807; pass needs under 0.366.
 
 ## Waiting for a postmortem
 
-- Wave 3's 18 runs.
+- Round 3's 9 runs.
 
 ## Next three actions
 
-1. When `ilref` lands: digests, postmortems, index; three-seed means at 64; the two arms' grid at 128; 32 and 256.
-2. When `ilb4l` lands: close B4 and B5 (is either arm flat at the longest run; does the lead hold). B is then
-   done and method candidates may run.
-3. Candidates at 64 a layer, one change per run, 40,000 fresh contexts first: thresholds in the layer's cut-off
-   (rate 0.005); one threshold a layer; D1 and D2 (`topk_scaled` with `learn_split`, from the trained baseline on
-   a constant rate at the first run's floor, the baseline given the same continuation). Hypotheses first.
+1. Round 3: digests, postmortems (1 to 6 before test KL), verdicts under C, index, cross-run review, log.
+2. Take the best candidate (if it is more than 4.3% below the old joint arm at seed 42) to seeds 0 and 1 at 64 and
+   to 128 a layer; if none is, switch family (the next: what the correction itself leaves on the table).
+3. A candidate that passes at 64 and 128 on three seeds: 32 and 256 (not worse), the remove-one ablation, then
+   Qwen3-1.7B (its half-batch penalty checked first).
 
 ## Money
 
 - Before the cap was set: $11.32.
-- Under the $200 cap (from 28 Nov 00:51 UTC, credit then $275.72; floor $75.72): $29.94 spent by 06:35 UTC
-  (credit $245.78): round 2's remainder, B2 $0.20, wave 1 $6.88, wave 2 $18.16. Wave 3 running, planned $19.
+- Under the $200 cap (from 28 Nov 00:51 UTC, credit then $275.72; floor $75.72): $48.18 spent by 13:51 UTC
+  (credit $227.54). Round 3 running, planned $5.

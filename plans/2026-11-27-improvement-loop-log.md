@@ -670,7 +670,48 @@ the best rate for both arms, as at 64, and at their best rates the joint arm is 
 What this sets for the candidates: at 64 a layer a change must add about 3 points to the old joint arm's 12.4% to
 pass, and at 128 about 5 points to its 10%; at 32 and 256 the old arm already meets "not worse on average".
 
-## Round 3 (planned 28 Nov, 09:30 UTC; launched only when B4's longest runs are in and part B is closed)
+### Wave 3, B4's last leg (28 Nov, 06:44 to 13:50 UTC): the whole fresh pool, and part B closed
+
+Both arms at 64 a layer, seed 42, every context of the fresh pool read once: 297,000 contexts, 75.7M tokens, 7.4
+times the old budget (the stop rule's "8 times" is not reachable on fresh text). Validation KL at exactly K; in
+brackets the change of the probe KL over the last 20% of tokens.
+
+| Arm | Rate | 40,000 contexts | 80,000 | 160,000 | 297,000 |
+|---|---|---|---|---|---|
+| Top-k + correction | 3e-5 | 0.4680 | 0.4159 | 0.3608 | 0.3271 (-3.1%) |
+| Top-k + correction | 1e-4 | **0.4304** | **0.3978** | **0.3510** | **0.3214** (-5.7%) |
+| Mask + correction | 3e-5 | 0.4163 | 0.3583 | 0.3146 | **0.2856** (-5.7%) |
+| Mask + correction | 1e-4 | **0.3807** | **0.3394** | **0.3125** | 0.2888 (-6.3%) |
+| Lead, each arm at its best rate | | 11.6% | 14.7% | 11.0% | **11.2%** |
+
+Test KL at 297,000 contexts: 0.3185 and 0.3248 (baseline at 1e-4 and 3e-5), 0.2867 and 0.2842 (mask + correction):
+10.8% lower, best against best.
+
+**B5, final.**
+
+- **The 5,000-step ordering holds to the longest run.** The lead is 11.6%, 14.7%, 11.0% and 11.2% at 1, 2, 4 and
+  7.4 times the tokens, every one well above the 4.3% line and none at 15%. Inside the longest runs the arms cross
+  before 6,400 contexts and the mask + correction arm is ahead from there on, by 11% to 15% over the last third.
+- **Neither arm converges within the fresh text.** At 297,000 contexts both still improve by 3% to 6% over the
+  last 20% of tokens; from 160,000 to 297,000 contexts the baseline fell by 8.4% and the mask + correction arm by
+  8.6%. By the amendment's rule every run of this loop is under-trained, and will be at any length this budget
+  can pay for. What can be said instead is that the lead does not depend on the length: it is the same at four
+  lengths over a factor of 7.4 in tokens.
+- **The best rate has started to move down** for the mask + correction arm (3e-5 is 1.1% ahead of 1e-4 at the
+  longest run, inside the noise) and not yet for the baseline (1e-4 ahead by 1.7%).
+- **Nothing is memorised** on fresh text: validation is within 2.4% of training in all four runs.
+
+**Part B is closed.** The set-up for everything that follows on Qwen3-0.6B: 8 contexts an update; the correction
+at 1e-4 for both arms (the best of three at 64 and at 128 a layer); thresholds at 0.1 for the old arm; the
+extended token file with every context read once; comparisons at exactly K on the 592 validation contexts, test
+KL read after; one-seed differences under 4.3% and three-seed mean differences under 2.9% not interpreted.
+Because no run converges, a verdict from here on is stated at a named number of tokens with both arms' slopes,
+and flagged under-trained; the evidence that this is fair to both arms is the constant lead above.
+
+Cost of wave 3: $9.40 for the four long runs and $9.34 for the reference runs (two slow hosts and a slow
+machine), $18.74 against $19 planned.
+
+## Round 3 (planned 28 Nov, 09:30 UTC; launched 13:57 UTC, when B4's longest runs were in)
 
 The first round under Amendment 1's settings: 64 neurons a layer, seed 42, part B's set-up (8 contexts an update,
 40,000 fresh contexts, the correction at 1e-4, thresholds' rate 0.1 for the old arm). The target at this seed:

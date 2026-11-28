@@ -625,3 +625,47 @@ launched at 06:44 UTC with 14 reference runs of the two existing arms (128 a lay
 at 64, and 32 and 256 a layer); planned cost $19.
 
 Cost of wave 2: $18.16 against $19 planned, of which about $3 was idle time before the runs started (see above).
+
+### Wave 3, the reference runs (28 Nov, 06:44 to 09:20 UTC): the two existing arms at the other counts and seeds
+
+No new method. 8 contexts an update, 40,000 fresh contexts (10.2M tokens), the correction at 1e-4 unless said,
+thresholds at 0.1. Validation KL at exactly K, with test KL beside it; the change over the last 20% of tokens is
+-3% to -6% in every run, so **all are under-trained** and nothing here is a verdict. 13 of the 14 runs are in; the
+baseline at 128 a layer and 3e-5 is running again (its machine ran at 1.2 s a step and would have passed its
+deadline; it was dropped).
+
+**64 a layer, three seeds** (seed and data order change together):
+
+| | Seed 42 | Seed 0 | Seed 1 | Mean |
+|---|---|---|---|---|
+| Top-k + correction, validation | 0.4304 | 0.4337 | 0.4357 | 0.4333 |
+| Mask + correction, validation | 0.3807 | 0.3809 | 0.3788 | 0.3801 |
+| Difference, validation | -11.6% | -12.2% | -13.1% | **-12.3%** |
+| Top-k + correction, test | 0.4282 | 0.4326 | 0.4323 | 0.4310 |
+| Mask + correction, test | 0.3769 | 0.3793 | 0.3766 | 0.3776 |
+| Difference, test | -12.0% | -12.3% | -12.9% | **-12.4%** |
+
+The standard deviation over seeds is 0.6% of the mean for the baseline and 0.3% for the joint arm, under B1's
+1.4%. By the pass rule the old joint arm is lower in every seed and 12.4% lower on average: above the noise line
+for three-seed means (2.9%) by a wide margin, **under the 15% the rule asks for**. So at the main setting the arm
+of 26 Nov, untouched, is a real improvement over the baseline that does not yet pass.
+
+**The other counts, seed 42** (the baseline's rate is tuned only at 64 and, below, at 128):
+
+| Neurons a layer | Top-k + correction | Mask + correction | Difference (validation) | Difference (test) |
+|---|---|---|---|---|
+| 32 | 0.5481 | 0.4677 | -14.7% | -13.6% |
+| 64 (three-seed mean) | 0.4333 | 0.3801 | -12.3% | -12.4% |
+| 128 | 0.3339 | 0.3001 | -10.1% | -9.6% |
+| 256 | 0.2612 | 0.2502 | -4.2% | -4.3% |
+
+The lead shrinks steadily as more neurons are kept: 14.7%, 12.3%, 10.1%, 4.2%. At 256 a layer it is at the noise
+line for one seed. (The 30% reference cell of round 1, 922 a layer, has the lead back at 27.8%: between 256 and
+922 a layer something else takes over, which round 2 traced mostly to the split of K across layers.)
+
+**128 a layer, the three rates:** 1e-4 gives 0.3339 (baseline) and 0.3001 (joint); 3e-4 gives 0.4018 and 0.3710;
+3e-5 gives 0.3148 for the joint arm, the baseline's run pending. 1e-4 is the best for both where both are in.
+
+What this sets for the candidates: at 64 a layer a change must add about 3 points to the old joint arm's 12.4% to
+pass, and at 128 about 5 points to its 10%; at 32 and 256 the old arm already meets "not worse on average".
+

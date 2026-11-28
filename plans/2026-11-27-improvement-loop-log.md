@@ -506,7 +506,7 @@ for both; nothing was chosen on it.
 | 2 | The warm-started baseline above the run it started from | 1.8% |
 | 2 | Scale inside top-k above the warm-started baseline | 4.0% |
 | 2 | Between the cut-off thresholds' two rates | 3.0% |
-| 2 | Between the joint arm's three threshold rates (0.1, 0.03, 0.01) | 1.2% to 4.4% |
+| 2 | Between the joint arm's three threshold rates (0.1, 0.03, 0.01) | 1.1% to 4.4% (0.1 against 0.03 is at the line) |
 
 So round 1's statements "C is half right" (the split gives 2.3% of 4.0%) and "the mask's lead is the same with
 and without the bypass" are **unconfirmed**: both rest on differences inside the noise. What round 1 can still

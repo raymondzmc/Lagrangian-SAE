@@ -429,6 +429,14 @@ class TopKScaledMask(Strict):
     kind: Literal["topk_scaled"]
     k: list[int]  # neurons kept per token, one entry per layer
     bandwidth: float = Field(0.2, gt=0)  # kernel width, as a share of the token's cut-off
+    # Amendment 1 of the improvement loop, candidates D1 and D2. ``learn_split``: one trained shift a layer moves
+    # that layer's count (how many of its ranking it keeps, the same number at every token of a batch), and an
+    # objective term on "active" holds the total; at inference the counts are whole numbers that sum to sum(k), so
+    # the count is exact at every token. With every shift and scale at their start it is ``topk_layer`` with k.
+    # ``learn_scale: false`` leaves the per-neuron scales at 1: the learned split alone (D2).
+    learn_split: bool = False
+    learn_scale: bool = True
+    split_decay: float = Field(0.99, ge=0, lt=1)  # the running mean of each layer's count that inference rounds
 
 
 class TopKPooledMask(Strict):

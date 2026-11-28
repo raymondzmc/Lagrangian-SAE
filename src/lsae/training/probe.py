@@ -20,7 +20,7 @@ from lsae.data.fused import forward
 from lsae.evaluation.mask import mask_budget, solve_mask_scale
 
 WHOLE = -1
-SELECTION = ("threshold", "neuron_log_scale", "log_alpha")  # the one trained number per neuron that decides what is kept
+SELECTION = ("threshold", "neuron_log_scale", "log_alpha", "layer_log_shift")  # the one trained number per neuron that decides what is kept
 CORRECTION = {"recon": "correction_recon", "skip": "correction_weight", "offset": "correction_bias", "scale": "correction_scale"}
 POSITIONS = ((1, 16), (16, 64), (64, 128), (128, 256))
 

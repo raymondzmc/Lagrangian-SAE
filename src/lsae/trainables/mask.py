@@ -65,6 +65,11 @@ class NeuronMask(nn.Module):
             self.log_alpha = nn.Parameter(torch.zeros(self.n_layers, self.n_neurons))
         if kind == "topk_scaled":
             self.neuron_log_scale = nn.Parameter(torch.zeros(self.n_layers, self.n_neurons))  # scale 1: plain top-k
+            if not cfg.mask.learn_scale:
+                self.neuron_log_scale.requires_grad_(False)
+            if cfg.mask.learn_split:
+                self.layer_log_shift = nn.Parameter(torch.zeros(self.n_layers))   # 0: the layer keeps its k
+                self.register_buffer("split_mean", torch.tensor(cfg.mask.k, dtype=torch.float64))
         if kind == "topk_greedy":
             if cfg.mask.k % self.n_layers:
                 raise ValueError(f"topk_greedy needs a budget that divides by {self.n_layers}: {cfg.mask.k}")
@@ -81,7 +86,7 @@ class NeuronMask(nn.Module):
             if cfg.correction in ("recon_skip", "recon"):
                 self.correction_recon = nn.Parameter(torch.eye(d).repeat(self.n_layers, 1, 1))
         if cfg.train == "correction":
-            for name in ("threshold", "log_alpha", "neuron_log_scale"):
+            for name in ("threshold", "log_alpha", "neuron_log_scale", "layer_log_shift"):
                 if hasattr(self, name):
                     getattr(self, name).requires_grad_(False)
         averaging = kind == "threshold" and cfg.mask.average_from_step is not None
@@ -278,7 +283,7 @@ class NeuronMask(nn.Module):
             own |= set(self.CORRECTION)
         mine = self.state_dict()
         # a start with no scales of its own (a top-k baseline) leaves this run's at 1, which is that top-k
-        missing = sorted(set(mine) - set(state) - own - {"neuron_log_scale"})
+        missing = sorted(set(mine) - set(state) - own - {"neuron_log_scale", "layer_log_shift", "split_mean"})
         if missing:
             raise ValueError(f"the checkpoint has no {missing}")
         for key, value in state.items():
@@ -379,20 +384,33 @@ class NeuronMask(nn.Module):
             expected = self.expected_open()[layer].sum().expand(acts.shape[:-1])
             return off + deviation * z, expected, z.detach() > 0
         if kind == "topk_scaled":
-            k = self.cfg.mask.k[layer]
+            hc = self.cfg.mask
+            k = hc.k[layer]
             magnitude = deviation.detach().abs()
             log_scale = self.neuron_log_scale[layer]
-            top = (magnitude * log_scale.detach().exp()).topk(min(k + 1, self.n_neurons), dim=-1)
+            score = magnitude * log_scale.detach().exp()
+            shift = self.layer_log_shift[layer] if hc.learn_split else None
+            if shift is not None:
+                k = self._split_count(layer, score, shift, training)
+            top = score.topk(min(k + 1, self.n_neurons), dim=-1)
             keep = torch.zeros_like(acts, dtype=torch.bool).scatter_(-1, top.indices[..., :k], True)
             out = off + deviation * keep
             count = keep.sum(-1).to(acts.dtype)
-            if not training or k == 0 or k >= self.n_neurons or not log_scale.requires_grad:
+            trained = log_scale.requires_grad or (shift is not None and shift.requires_grad)
+            if not training or k == 0 or k >= self.n_neurons or not trained:
                 return out, count, keep
             # the token's cut-off, halfway between the last score kept and the first dropped; a neuron is kept when
-            # its magnitude over the cut-off is above 1 / scale, which is a threshold the kernel estimate applies to
+            # its magnitude over the cut-off is above 1 / scale, which is a threshold the kernel estimate applies to.
+            # A layer's shift multiplies every score of the layer: it has the value 1 here (the cut-off already is
+            # this batch's), and the same kernel gives it the gradient of letting more of the ranking in.
             cut = ((top.values[..., k - 1] + top.values[..., k]) / 2).clamp_min(1e-30).unsqueeze(-1)
-            gate = step(magnitude / cut, torch.exp(-log_scale), self.cfg.mask.bandwidth)
+            theta = torch.exp(-log_scale)
+            if shift is not None:
+                theta = theta * torch.exp(-(shift - shift.detach()))
+            gate = step(magnitude / cut, theta, hc.bandwidth)
             estimate = deviation * gate
+            if shift is not None:   # the count answers to the shift through the same kernel, so the multiplier can hold it
+                count = count + gate.sum(-1) - gate.sum(-1).detach()
             return out.detach() + estimate - estimate.detach(), count, keep
         if kind == "topk_greedy":
             chosen = deviation.detach().abs().topk(int(self.greedy_k[layer]), dim=-1).indices
@@ -415,6 +433,35 @@ class NeuronMask(nn.Module):
         else:
             keep = pooled[:, :, layer]
         return off + deviation * keep, keep.sum(-1).to(acts.dtype), keep
+
+    def split_counts(self) -> list[int]:
+        """The whole number of neurons each layer keeps at inference: the running means of the layers' counts in
+        training, in proportion, summing to sum(k) exactly (the largest remainders are rounded up)."""
+        total = sum(self.cfg.mask.k)
+        mean = self.split_mean.clamp_min(0)
+        scaled = mean * total / mean.sum().clamp_min(1e-30)
+        whole = scaled.floor().long()
+        short = total - int(whole.sum())
+        order = (scaled - whole).argsort(descending=True)
+        whole[order[:short]] += 1
+        return [min(self.n_neurons, int(v)) for v in whole]
+
+    @torch.no_grad()
+    def _split_count(self, layer: int, score: torch.Tensor, shift: torch.Tensor, training: bool) -> int:
+        """How many of its ranking a layer keeps. In training: the mean, over the batch's scored tokens, of how
+        many scores times the layer's shift clear the token's cut-off at the starting count; that mean also
+        updates the running mean inference uses. At inference: the layer's entry of ``split_counts``."""
+        if not training:
+            return self.split_counts()[layer]
+        k0 = self.cfg.mask.k[layer]
+        if k0 == 0 or k0 >= self.n_neurons:
+            return k0
+        top = score.topk(k0 + 1, dim=-1).values
+        cut0 = ((top[..., k0 - 1] + top[..., k0]) / 2).unsqueeze(-1)
+        cleared = (score * shift.exp() > cut0).sum(-1).double()[:, self.first:].mean()
+        decay = self.cfg.mask.split_decay
+        self.split_mean[layer] = decay * self.split_mean[layer] + (1 - decay) * cleared
+        return max(0, min(self.n_neurons, int(round(float(cleared)))))
 
     def _run(self, tokens: torch.Tensor, training: bool, counterfactual: torch.Tensor | None = None):
         """Masked forward pass: logits, per-layer counts ([contexts, positions] each) and keep masks. With

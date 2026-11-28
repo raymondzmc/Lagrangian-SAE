@@ -1,5 +1,7 @@
 """The improvement loop's probe: its schedule, what it writes, and that it only reads."""
 
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -127,3 +129,19 @@ def test_single_layer_reads_replace_one_layer_only_and_the_reference_overlap_is_
     d["log"]["probe"]["reference"] = str(tmp_path / "runs" / "first")
     execute(RunConfig.model_validate(d), model=model)
     assert value(table(tmp_path, "second"), "kept_overlap_with_reference_mask", 0) == 1.0
+
+
+def test_a_learned_split_trains_through_the_loop_with_the_multiplier_and_is_scored_at_exactly_k(tmp_path):
+    model = unsettled(tiny_model())
+    cfg = probed(tmp_path, "split", mask={"kind": "topk_scaled", "k": [4, 4], "learn_split": True}, correction="recon_skip",
+                 train="both", correction_lr=1e-3)
+    final = execute(cfg, model=model)
+    t = table(tmp_path, "split")
+    assert final["eval"]["active"] == 8.0 and final["validation_at_k"]["active"] == 8.0 and final["eval_matched"]["gate_scale"] == 1.0
+    assert final["eval"]["active_sd_over_tokens"] == 0.0                         # the same count at every token
+    assert value(t, "active_count", 200) == 8.0 and value(t, "active_count_spread_over_tokens", 200) == 0.0
+    assert value(t, "kept_share_inside_own_count_topk", 0) == 1.0 and value(t, "selection_movement_from_start", 200) > 0
+    assert sum(final["eval"]["active_per_layer"]) == 8.0
+    rows = [json.loads(line) for line in (tmp_path / "runs" / "split" / "metrics.jsonl").read_text().splitlines()]
+    assert abs(sum(r["active"] for r in rows[-40:]) / 40 - 8.0) <= 1.0           # the multiplier holds the training count near K
+    assert final["trained_parameters"] == 64 + 2 + 2 * (2 * 16 * 16) + 2 * 16

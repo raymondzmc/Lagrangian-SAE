@@ -744,3 +744,67 @@ def test_layer_cut_units_start_the_thresholds_as_one_magnitude_cut_off_per_layer
     out = cut.training_step(tokens(seed=0))
     out.task_loss.backward()
     assert (cut.threshold.grad != 0).any()
+
+
+# ------------------------------------------------------------------ a learned split of K across layers (Amendment 1, D1 and D2)
+
+
+def split_mask(model, **mask):
+    section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "calibration_batches": 2,
+                                                "mask": {"kind": "topk_scaled", "k": [4, 4], "learn_split": True, **mask}})
+    m = NeuronMask(section, model, first_position=1)
+    m.prepare([tokens()])
+    return m
+
+
+def test_a_learned_split_starts_as_top_k_and_keeps_exactly_k_in_total_at_inference_whatever_it_learns():
+    model = unsettled(tiny_model())
+    plain = make(model, kind="topk_layer", k=[4, 4])
+    plain.prepare([tokens()])
+    m = split_mask(model)
+    assert m.split_counts() == [4, 4] and torch.equal(m.kept(tokens()), plain.kept(tokens()))
+    out = m.training_step(tokens())
+    assert out.metrics["active"] == 8.0 and out.metrics["active_l0"] == 4.0          # in training too, at the start
+    with torch.no_grad():
+        m.layer_log_shift.copy_(torch.tensor([0.6, -0.6]))
+    for _ in range(300):                                                             # the running mean follows the shifts
+        m.training_step(tokens())
+    counts = m.split_counts()
+    assert sum(counts) == 8 and counts[0] > 4 > counts[1]
+    kept = m.kept(tokens())
+    assert (kept[:, :, 0].sum(-1) == counts[0]).all() and (kept[:, :, 1].sum(-1) == counts[1]).all()   # exact at every token
+    acts = fused_forward(model, tokens(), capture={(0, "mlp_post")}).captured[0, "mlp_post"]
+    magnitude = (acts - m.baseline[0]).abs()
+    assert kept[:, :, 0].gather(-1, magnitude.topk(counts[0], dim=-1).indices).all()                    # still the layer's ranking
+
+
+def test_a_layers_shift_gets_a_gradient_from_the_loss_and_raises_the_count_the_multiplier_sees():
+    model = unsettled(tiny_model())
+    m = split_mask(model, bandwidth=0.6)
+    out = m.training_step(tokens())
+    count = out.counts["active"].ste
+    grads = torch.autograd.grad(count.sum(), m.layer_log_shift, retain_graph=True)[0]
+    assert (grads > 0).all()                                   # a larger shift lets more of the ranking in
+    out.task_loss.backward()
+    assert m.layer_log_shift.grad is not None and (m.layer_log_shift.grad != 0).any()
+    assert m.neuron_log_scale.grad is not None and (m.neuron_log_scale.grad != 0).any()
+    alone = split_mask(model, learn_scale=False, bandwidth=0.6)                      # D2: the split alone
+    alone.training_step(tokens()).task_loss.backward()
+    assert alone.neuron_log_scale.grad is None and (alone.layer_log_shift.grad != 0).any()
+    assert [n for n, p in alone.named_parameters() if p.requires_grad] == ["layer_log_shift"]
+
+
+def test_a_learned_split_starts_from_a_finished_top_k_baseline_as_that_baseline():
+    model = unsettled(tiny_model())
+    section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "calibration_batches": 2, "off_value": "mean", "correction": "recon_skip",
+                                                "train": "correction", "mask": {"kind": "topk_layer", "k": [4, 4]}})
+    base = NeuronMask(section, model, first_position=1)
+    base.prepare([tokens()])
+    with torch.no_grad():
+        base.correction_weight.normal_(std=0.05)
+    section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "calibration_batches": 2, "off_value": "mean", "correction": "recon_skip",
+                                                "train": "both", "init_correction": True,
+                                                "mask": {"kind": "topk_scaled", "k": [4, 4], "learn_split": True}})
+    warm = NeuronMask(section, model, first_position=1)
+    warm.load_mask(base.state_dict())
+    assert torch.equal(warm.masked_logits(tokens())[0], base.masked_logits(tokens())[0])

@@ -335,3 +335,39 @@ planned cost; B's first wave is launched without waiting.
   with Amendment 1 and the replaced section F, with the cap written into it.
 - Pushed to `origin` for the first time, on the lead author's instruction.
 
+## Part B (Amendment 1): the training set-up
+
+Planned cost $19, up to $33 if runs at 8 times the tokens are needed. Wave 1 (16 runs, $7.50) and B2 ($0.30) were
+launched at 00:59 UTC on 28 Nov. Results are entered here as they arrive.
+
+### B2. Gradient agreement (28 Nov, 01:15 UTC; no training; cost $0.20)
+
+`scripts/gradient_agreement.py` on round 1's step-5,000 checkpoints at 5% (154 a layer): the KL gradient on 64
+batches of 8 training contexts, read in an order other than the training one. Cosine between the mean gradients of
+two disjoint groups of g batches (mean over 32/g pairs of groups):
+
+| Checkpoint | Trained numbers | g = 1 | 2 | 4 | 8 | 16 | 32 | Entries exactly zero, one batch |
+|---|---|---|---|---|---|---|---|---|
+| Baseline, the correction | 58,748,928 | 0.045 | 0.091 | 0.182 | 0.299 | 0.457 | 0.628 | 0 |
+| Joint arm, the correction | 58,748,928 | 0.041 | 0.079 | 0.150 | 0.247 | 0.386 | 0.542 | 0 |
+| Mask alone, the thresholds | 86,016 | 0.012 | 0.026 | 0.051 | 0.090 | 0.157 | 0.264 | 0.250 |
+| Joint arm, the thresholds | 86,016 | 0.016 | 0.028 | 0.058 | 0.112 | 0.202 | 0.336 | 0.185 |
+
+What it says, at the end of training:
+
+- There is a direction under the noise for both kinds of trained number, and the cosine grows with the group as
+  one signal under independent noise would (g x / (1 + g x), with x about 0.045 for the correction and 0.012 to
+  0.016 for the thresholds). Round 1's "gradients are noise" is corrected to: **one batch of 8 contexts carries a
+  signal about a twentieth of its noise in power for the correction and about a seventieth for the thresholds**.
+- The thresholds' gradient is three to four times noisier than the correction's at the same batch. A quarter to a
+  fifth of thresholds get no gradient at all from one batch; with 32 batches, under 1%.
+- A batch four times larger would raise the correction's agreement from 0.045 to about 0.18. Whether that buys a
+  better run at the same tokens is what B3 measures; this table is a diagnostic, not the criterion.
+
+**Something this read was not looking for.** The KL on these training contexts, which each run had seen exactly
+once, is 0.253 for the baseline and 0.247 for the joint arm, against 0.294 and 0.289 on the probe batch and 0.31
+and 0.30 on the validation rows. The mask alone shows no such gap (0.597 against 0.600). So **the correction has
+partly memorised its 40,000 training contexts after a single pass** (about 14% lower KL on them). Runs of more than
+one pass will widen that. B4's longer runs should read fresh text, not the same contexts again; round 2's
+10,000-step pair (two passes) is the direct check.
+

@@ -374,3 +374,52 @@ def curves_configs(level: int, mask_rate: float, test: str = "il06", budgets=BUD
 def level_check_config(test: str = "il06") -> dict:
     """B3's one further run: the larger batch at the next rate up, because its best rate was the highest tried."""
     return named(at_level(baseline(test, k_for(test, MAIN), SEED, 1e-3), 4), "topk-rcorr-acc4-lr0.001")
+
+
+POOL = 40000 + (FRESH_MORE[1] - FRESH_MORE[0])     # 297,000 training contexts on the extended file
+
+
+def whole_pool(c: dict, arm: str) -> dict:
+    """``c`` (already on the extended file) reading every context of the pool once: 7.4 times the old budget, the
+    most that can be read without reading a context twice. Stands in for B4's "8 times"."""
+    c = copy.deepcopy(c)
+    c["optim"]["train_contexts"] = POOL
+    c["optim"]["repeat"] = False
+    n = POOL // (c["data"]["batch_contexts"] * c["optim"].get("accumulate", 1))
+    if c["trainable"]["mask"].get("average_from_step") is not None:
+        c["trainable"]["mask"]["average_from_step"] = n - round(neurons.AVERAGE_SHARE * n)
+    return named(c, arm)
+
+
+def long_curves_configs(level: int, mask_rate: float, rates=(3e-5, 1e-4), test: str = "il06") -> list[dict]:
+    """B4's last leg at 64 a layer: both arms at their best rate and a second one, every context of the pool once."""
+    k = k_for(test, MAIN)
+    out = []
+    for rate in rates:
+        out.append(whole_pool(fresh(at_level(baseline(test, k, SEED, rate), level)), f"topk-rcorr-fresh-b7-{tag(rate)}"))
+        both = joint(test, k, SEED, mask_rate, rate)
+        both["log"]["probe"]["reference"] = None
+        out.append(whole_pool(fresh(at_level(both, level)), f"joint-fresh-b7-{tag(rate)}"))
+    return out
+
+
+def reference_configs(level: int, mask_rate: float, test: str = "il06") -> list[dict]:
+    """The two existing arms where the final comparison will need them, at 40,000 fresh contexts (no new method):
+    the three rates at 128 a layer, seeds 0 and 1 at 64 a layer (seed and data order change together, as in every
+    three-seed comparison before), and 32 and 256 a layer at 1e-4."""
+    out = []
+
+    def pair(count: int, rate: float, seed: int) -> list[dict]:
+        k = k_for(test, count)
+        both = joint(test, k, seed, mask_rate, rate)
+        both["log"]["probe"]["reference"] = None
+        return [named(fresh(at_level(baseline(test, k, seed, rate), level)), curve_arm("topk-rcorr", 1, rate)),
+                named(fresh(at_level(both, level)), curve_arm("joint", 1, rate))]
+
+    for rate in GRID:
+        out += pair(128, rate, SEED)
+    for seed in neurons.SEEDS[1:]:
+        out += pair(MAIN, 1e-4, seed)
+    for count in (32, 256):
+        out += pair(count, 1e-4, SEED)
+    return out

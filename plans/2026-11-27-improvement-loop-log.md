@@ -1189,3 +1189,20 @@ The cut-off baseline as first built: 19 postmortems and index lines written (ver
 at 1.2 to 2.0 times K on Qwen3-0.6B and 1.6 to 2.6 times K on Qwen3-1.7B). At K on average it is 6% to 8% below
 top-k with the correction on Qwen3-0.6B at 1e-4 (test, 64 and 128 a layer, three seeds) and above top-k at 64 a
 layer on Qwen3-1.7B.
+
+## Qwen3-1.7B: top-k with the correction, complete (28 Nov, 22:40 UTC)
+
+At its chosen rates (1e-4 at 32 and 64, 3e-5 at 128 and 256). Earlier: 64 a layer seeds 42 and 0 test
+0.5475 and 0.5748; 128 a layer 0.4063 and 0.4168. Cost $2.50.
+
+| Neurons a layer | Seed | Validation KL | Test KL |
+|---|---|---|---|
+| 64 | 1 | 0.5688 | 0.5672 |
+| 128 | 1 | 0.4026 | 0.4047 |
+| 32 | 42 | 0.7120 | 0.7084 |
+| 256 | 42 | 0.2952 | 0.2958 |
+
+22:40 UTC: one machine of E's set failed its set-up at 21:57; the collector rented a replacement at once, but
+the ship was refused because I had uncommitted edits open (the tracking fix), the mistake of round 2 again. The
+replacement sat idle for 42 minutes ($0.32) until I launched its queue by hand; a spare I rented before seeing
+this was destroyed ($0.02). E's two delayed runs end about 23:45.

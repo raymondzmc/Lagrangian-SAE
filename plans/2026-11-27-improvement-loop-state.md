@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 28 Nov 2026, 03:30 UTC)
+# Improvement loop: state (updated 28 Nov 2026, 06:50 UTC)
 
 Re-read in this order after any break: the brief with its amendments (`2026-11-27-improvement-loop.md`), this file,
 `runs/INDEX.md`, the last round in the round log (`2026-11-27-improvement-loop-log.md`), `runs/SCHEMA.md`.
@@ -24,31 +24,33 @@ Re-read in this order after any break: the brief with its amendments (`2026-11-2
 
 ## Now
 
-- **Rounds 1 and 2 closed; B1, B2, B3, B6 done** (all in the log). Noise: seed alone 0%; data order 1.4% (baseline),
-  0.3% (joint). Line for one seed: 4.3%; for three-seed means: 2.9%. Batch: 8 contexts an update, the correction at
-  1e-4 at 64 a layer. Thresholds' rate 0.1. Bypass lead closed at 32 to 256 a layer.
-- **Wave 2 = B4** (19 runs, `configs/improve-b4/`, 12 machines, label `ilb4`, collector `logs/collect-ilb4.log`):
-  launched 03:22 UTC (4 machines from commit b12478d, 8 from e9d7dbb; same code). Both arms x 3 rates x budgets
-  1, 2, 4 on the extended token file, plus the larger batch at 1e-3. Machines' deadline 07:49 UTC; the 4x runs end
-  about 06:25.
-- **Do not edit tracked files while a launch is shipping** (it cost 8 idle machines for 10 minutes).
+- **Done: rounds 1 and 2; B1, B2, B3, B6; B4 at 1, 2 and 4 times the tokens with B5's report** (all in the log).
+  Noise line 4.3% for one seed, 2.9% for three-seed means. Set-up: 8 contexts an update, the correction at 1e-4,
+  thresholds at 0.1, fresh text from the extended token file.
+- **B4/B5 so far:** at 64 a layer the old joint arm is 11.6%, 14.7% and 11.0% below the baseline at 40,000, 80,000
+  and 160,000 contexts (each at its best rate, 1e-4). No run has flattened; all are under-trained.
+- **Wave 3** (launched 06:44 UTC from commit de645c3):
+  - `ilb4l`, 4 machines, `configs/improve-b4-long/`: both arms at 1e-4 and 3e-5 on the whole pool (297,000
+    contexts, 37,125 updates). Ends about 12:15 UTC; machines' deadline 13:35.
+  - `ilref`, 7 machines, `configs/improve-ref/`: both arms at 128 a layer (three rates), seeds 0 and 1 at 64, 32
+    and 256 a layer at 1e-4. Ends about 08:40 UTC.
+- **Do not edit tracked files while a launch is shipping**, and commit edits to tracked files in the same command.
 
 ## Waiting for a postmortem
 
-- Wave 2's 19 runs (1x about 04:30, 2x about 05:45, 4x about 06:25 UTC).
+- Wave 3's 18 runs.
 
 ## Next three actions
 
-1. As wave 2 lands: digests; B5's table of the two curves on one axis (KL against tokens at each budget's end and
-   inside runs; where they separate or meet; final slopes over the last 20% of tokens; whether the 5,000-step
-   ordering holds); postmortems; decide whether any 4x run needs 8x.
-2. After B: candidates at 64 a layer, one change per run, on the set-up B fixed: thresholds in the layer's cut-off
-   (rate 0.005); one threshold a layer (D2 with a free count); D1 (scale inside each layer's ranking, multiplier
-   kept, split learned, from the trained baseline on a schedule that does not restart the rate).
-3. Then 128 a layer, three seeds, and Qwen3-1.7B (check its half-batch penalty first).
+1. When `ilref` lands: digests, postmortems, index; three-seed means at 64; the two arms' grid at 128; 32 and 256.
+2. When `ilb4l` lands: close B4 and B5 (is either arm flat at the longest run; does the lead hold). B is then
+   done and method candidates may run.
+3. Candidates at 64 a layer, one change per run, 40,000 fresh contexts first: thresholds in the layer's cut-off
+   (rate 0.005); one threshold a layer; D1 and D2 (`topk_scaled` with `learn_split`, from the trained baseline on
+   a constant rate at the first run's floor, the baseline given the same continuation). Hypotheses first.
 
 ## Money
 
 - Before the cap was set: $11.32.
-- Under the $200 cap (from 28 Nov 00:51 UTC, credit then $275.72; floor $75.72): round 2's remainder about $4.50,
-  B2 $0.20, wave 1 $6.88, wave 2 running (planned $19). Credit $264.49 at 02:47 UTC.
+- Under the $200 cap (from 28 Nov 00:51 UTC, credit then $275.72; floor $75.72): $29.94 spent by 06:35 UTC
+  (credit $245.78): round 2's remainder, B2 $0.20, wave 1 $6.88, wave 2 $18.16. Wave 3 running, planned $19.

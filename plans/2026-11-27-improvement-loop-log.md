@@ -567,3 +567,61 @@ $19. About $3 of it was lost before a run started: the wait for four slow machin
 minutes, and I then edited tracked files (wave 1's postmortems) while the launch was shipping, so eight machines
 refused the commit and stood idle until I committed. Tracked files are not touched during a launch from here on.
 
+### Wave 2 (28 Nov, 03:22 to 06:35 UTC): B4's learning curves, and B5's report
+
+18 runs at 64 a layer, seed 42, 8 contexts an update, on the extended token file (every context read once), and
+B3's further run. All 19 have a digest, a postmortem and an index line. Validation KL at exactly K (592 contexts);
+in brackets the change of the probe KL over the run's last 20% of tokens (the amendment's stop rule asks for
+under 1%).
+
+| Arm | Rate | 40,000 contexts (10.2M tokens) | 80,000 (20.4M) | 160,000 (40.8M) |
+|---|---|---|---|---|
+| Top-k + correction | 3e-5 | 0.4680 (-0.9%) | 0.4159 (-2.2%) | 0.3608 (-1.2%) |
+| Top-k + correction | 1e-4 | **0.4304** (-3.7%) | **0.3978** (-3.7%) | **0.3510** (-5.7%) |
+| Top-k + correction | 3e-4 | 0.4811 (-8.3%) | 0.4409 (-8.8%) | 0.4139 (-6.7%) |
+| Mask + correction | 3e-5 | 0.4163 (-3.3%) | 0.3583 (-4.2%) | 0.3146 (-3.0%) |
+| Mask + correction | 1e-4 | **0.3807** (-4.9%) | **0.3394** (-6.3%) | **0.3125** (-5.0%) |
+| Mask + correction | 3e-4 | 0.4275 (-8.5%) | 0.4090 (-8.0%) | 0.3867 (-10.5%) |
+
+The mask + correction arm against the baseline:
+
+| | 40,000 contexts | 80,000 | 160,000 |
+|---|---|---|---|
+| Each arm at its best rate (1e-4 for both, at every budget) | 11.6% lower | 14.7% lower | 11.0% lower |
+| Both at 3e-5 | 11.0% lower | 13.8% lower | 12.8% lower |
+| Both at 3e-4 | 11.1% lower | 7.2% lower | 6.6% lower |
+
+#### B5. The curves on one axis
+
+- **Where they separate.** Inside the 160,000-context runs the baseline is ahead for the first 1,600 contexts
+  (0.720 against 0.748 at rate 1e-4, on the probe batch), the arms cross before 6,400 contexts, and the mask +
+  correction arm is ahead from there to the end: by 3.6% at 6,400 contexts, 5% to 7% between 25,600 and 80,000,
+  8.5% at 120,000 and 10.5% at 160,000 (rate 1e-4); at 3e-5 by 7% to 13% from 12,800 contexts on (11.5% at
+  the end). They do not meet again.
+- **Whether the 5,000-step ordering holds.** Yes. At each arm's best rate the lead is 11.6%, 14.7% and 11.0% at
+  1, 2 and 4 times the tokens: every one above the 4.3% line for one seed, none at the 15% the pass rule asks for.
+  The lead neither opens nor closes with length.
+- **Final slopes.** No run at 1e-4 or 3e-4 has flattened. At 160,000 contexts the probe KL still falls over the
+  last 20% of tokens by 5.7% (baseline) and 5.0% (mask + correction) at 1e-4, and by 1.2% and 3.0% at 3e-5. By the
+  amendment's rule every one of them is **under-trained**, the baseline at 3e-5 least. Doubling the tokens lowers
+  the baseline by 7.6% and then 11.8%, and the mask + correction arm by 10.8% and then 7.9%.
+- **A plateau checked at a second rate.** There is no plateau to check: the lowest rate is the flattest at the
+  end and is not the best. At 160,000 contexts 3e-5 is within 2.8% (baseline) and 0.7% (mask + correction) of
+  1e-4, so the best rate is about to move down; at the longest run both rates are run again.
+- **Fresh text.** At 40,000 contexts the fresh-text runs match the old-text ones (0.4304 against 0.4345 for the
+  baseline, 0.3807 against 0.3793 for the joint arm: under 1%). Validation KL is below training KL in all 18 runs
+  (by 0.2% to 3.6%): nothing is memorised when every context is read once. Round 2's second pass over the old
+  text had validation 8% to 11% above training.
+- **A run's intermediate value is not its value at that length.** When they had read 40,000 contexts the 1e-4
+  baselines stood at 0.422 (the 40,000-context run, finished), 0.471 (the 80,000 one) and 0.500 (the 160,000 one):
+  the schedule, not the tokens, sets the value inside a run. Curves over budgets are read from the ends of runs.
+
+**B3 closed.** The larger batch at 1e-3 gives 0.5247, worse than at 3e-4 (0.4489) and than 8 contexts an update
+(0.4345). 8 contexts an update stands.
+
+**What B4 does not yet give:** a converged pair. The stop rule sends both arms to the longest run the fresh text
+allows (297,000 contexts, 7.4 times the old budget, in place of 8 times), at 1e-4 and 3e-5. Those four runs were
+launched at 06:44 UTC with 14 reference runs of the two existing arms (128 a layer at three rates, seeds 0 and 1
+at 64, and 32 and 256 a layer); planned cost $19.
+
+Cost of wave 2: $18.16 against $19 planned, of which about $3 was idle time before the runs started (see above).

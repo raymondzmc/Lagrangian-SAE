@@ -722,3 +722,14 @@ def frozen17_configs(test: str = "il17") -> list[dict]:
     correction that both baselines were given there, seed 42."""
     return [kept_form(test, count, SEED, rate, bandwidth=_width(), arm=None if rate == 1e-4 else f"joint-cut-bw{_width():g}-thr0.005-fresh-b1-corr{rate:g}")
             for count in (MAIN, 128) for rate in GRID17]
+
+
+RATE17 = {32: 1e-4, 64: 1e-4, 128: 3e-5, 256: 3e-5}    # top-k's rate on Qwen3-1.7B by count (64 and 128 chosen on validation; 32 and 256 take their neighbour's)
+
+
+def topk17_rest(test: str = "il17") -> list[dict]:
+    """Top-k with the correction on Qwen3-1.7B at its chosen rates: seed 1 at 64 and 128 (seed 0 is the data-order-0
+    run), seed 42 at 32 and 256."""
+    out = [named(fresh(baseline(test, k_for(test, count), 1, RATE17[count])), curve_arm("topk-rcorr", 1, RATE17[count])) for count in (MAIN, 128)]
+    out += [named(fresh(baseline(test, k_for(test, count), SEED, RATE17[count])), curve_arm("topk-rcorr", 1, RATE17[count])) for count in (32, 256)]
+    return out

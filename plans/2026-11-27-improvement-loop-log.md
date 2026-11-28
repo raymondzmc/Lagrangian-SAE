@@ -1100,3 +1100,22 @@ Top-k with the correction on seeds 0 and 1 at 32 and 256 a layer (seed 42: 0.548
 | 32 | 1 | 0.5523 | 0.5483 |
 | 256 | 0 | 0.2544 | 0.2515 |
 | 256 | 1 | 0.2556 | 0.2537 |
+
+## Qwen3-1.7B: top-k's set-up, the extension (28 Nov, 19:30 to 21:00 UTC)
+
+Validation KL at exactly K (test beside it), seed 42, 20,000 fresh contexts. Cost $2.83.
+
+| Run | 64 a layer | 128 a layer |
+|---|---|---|
+| 1e-5 | 0.6523 (0.6469) | 0.4507 (0.4516) |
+| 3e-5, data order 0 | 0.5630 (0.5665) | 0.4209 (0.4168) |
+
+- **Top-k's rate on this model, by the rule fixed before these runs** (lowest validation KL averaged over the
+  data orders run): **1e-4 at 64 a layer** (mean of two orders 0.5610; 3e-5: 0.5660; 1e-5: 0.6523) and **3e-5 at
+  128 a layer** (mean of two orders 0.4129; 1e-4: 0.4363; 1e-5: 0.4507). The grid is bracketed at both counts. At
+  64 the two best rates are 0.9% apart, which is not distinguishable.
+- **Noise from the data order:** 4.7% at 64 (1e-4), 1.0% at 64 (3e-5), 4.0% at 128 (3e-5). The single-run line
+  on this model is taken as 4.7%: a one-seed difference under 14% between arms is "not distinguishable", so on
+  Qwen3-1.7B only three-seed results are read.
+- Top-k's seeds: order 0 is its seed 0 at both counts. Seed 1 at both counts, and seed 42 at 32 (at 1e-4) and at
+  256 (at 3e-5; each count takes its neighbour's rate, for every arm), are launched now: 4 runs, planned **$3**.

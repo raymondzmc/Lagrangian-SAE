@@ -450,7 +450,8 @@ def check(run_dir: str | Path, text: str) -> None:
         "reached the count": f"active_count {whole(count[-1][1])} against",
     }
     for label, piece in wanted.items():
-        line = next((ln for ln in text.splitlines() if label in ln), None)
+        lines = [ln for ln in text.splitlines() if label in ln]     # (a hypothesis copied into section b may use the same words)
+        line = next((ln for ln in lines if piece in ln), lines[0] if lines else None)
         if line is None or piece not in line:
             raise AssertionError(f"digest check failed for {Path(run_dir).name}: expected {piece!r} on the line with "
                                  f"{label!r}, found {line!r}")

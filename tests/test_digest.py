@@ -105,3 +105,16 @@ def test_the_cross_run_table_has_a_row_per_run_and_the_difference_from_each_runs
     lines = text.splitlines()
     assert len(lines) == 4 and lines[2].startswith("| base |") and lines[3].startswith("| joint |")
     assert "%" in lines[3].split(" | ")[2] and lines[2].split(" | ")[2] == "-"
+
+
+def test_the_check_is_not_fooled_by_a_hypothesis_that_uses_a_flags_words(runs):
+    path = runs / "joint" / "hypothesis.md"
+    before = path.read_text()
+    path.write_text(before + "- reached the count: within 1% of K, as the joint arm\n")
+    try:
+        text = D.build(runs / "joint")          # builds: the flag's own line carries the number
+        flag = next(ln for ln in text.splitlines() if ln.startswith("- reached the count:") and "active_count" in ln)
+        with pytest.raises(AssertionError, match="digest check failed"):
+            D.check(runs / "joint", text.replace(flag, "- reached the count: yes (active_count 999.0 against K 8.0, +0.0%)"))
+    finally:
+        path.write_text(before)

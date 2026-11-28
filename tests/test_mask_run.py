@@ -364,3 +364,23 @@ def test_a_consistency_scaled_step_is_never_larger_than_adams_and_is_smaller_whe
         return torch.load(tmp_path / name / "runs" / name / "snapshots" / "step-000010.pt", weights_only=True)["trainable"]["path_length"]
     adam, scaled = run("adam", False), run("scaled", True)
     assert float(scaled.sum()) < float(adam.sum()) and float(scaled.sum()) > 0
+
+
+def test_a_second_span_of_training_rows_is_read_with_the_first_and_may_not_touch_the_held_out_rows(tmp_path):
+    from lsae.data.tokens import TokenStore
+
+    cfg = mask_cfg(tmp_path, contexts=2100)
+    d = cfg.to_dict()
+    d["data"]["train_more"] = [2024, 2100]
+    more = RunConfig.model_validate(d)
+    store = TokenStore(tmp_path / "tokens.npy")
+    rows = store.train_rows(more.data)
+    assert rows.shape[0] == 2076 and (rows[:2000] == store.rows((0, 2000))).all() and (rows[2000:] == store.rows((2024, 2100))).all()
+    assert store.train_rows(cfg.data).shape[0] == 2000
+    d["data"]["train_more"] = [2016, 2100]                       # into the test rows
+    with pytest.raises(ValueError, match="overlap"):
+        RunConfig.model_validate(d)
+    d["data"]["train_more"] = [2024, 2100]
+    d["optim"]["train_contexts"] = 2072                          # more than the first span holds: the pool is both spans
+    final = execute(RunConfig.model_validate(d), model=unsettled(tiny_model()))
+    assert final["steps"] == 259 and final["tokens"] == 259 * 8 * 11

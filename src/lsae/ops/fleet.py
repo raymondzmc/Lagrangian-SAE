@@ -113,6 +113,9 @@ def pinned_token_files() -> dict[str, str]:
 
     if finetune.TOKEN_SHA256 is not None:
         pinned[Path(finetune.TOKEN_FILE).name] = finetune.TOKEN_SHA256
+    from lsae.experiments import improve
+
+    pinned[Path(improve.FRESH_FILE).name] = improve.FRESH_SHA256
     return pinned
 
 

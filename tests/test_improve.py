@@ -136,3 +136,20 @@ def test_part_b_first_wave_changes_only_what_each_run_names():
     assert joint["objective"]["terms"][0]["target"] == 1792.0
     assert by["il06-mask-thr0.01-K1792-s42"]["optim"]["lr"] == 0.01 and by["il06-mask-thr0.1-K1792-s42"]["trainable"].get("correction") is None
     assert [by[f"il06-topk-rcorr-lr0.0001-K{k}-s42"]["trainable"]["mask"]["k"][0] for k in (896, 3584, 7168)] == [32, 128, 256]
+
+
+def test_a_run_on_the_fresh_text_keeps_its_held_out_rows_and_reads_each_training_context_once():
+    from lsae.ops import fleet
+
+    base = improve.at_level(improve.baseline("il06", 1792, 42, 1e-4), 1)
+    for budget, steps in ((1, 5000), (2, 10000), (4, 20000)):
+        c = improve.fresh(base, budget)
+        cfg = RunConfig.model_validate(c)
+        assert cfg.n_steps == steps and c["optim"]["repeat"] is False        # 160,000 of 297,000 contexts: one pass
+        assert c["data"]["val"] == base["data"]["val"] and c["data"]["test"] == base["data"]["test"]
+        assert c["data"]["train"] == [0, 40000] and c["data"]["train_more"] == [43000, 300000]
+        assert c["log"]["probe"] == base["log"]["probe"] and c["eval"] == base["eval"]
+    assert improve.fresh(base, 8)["optim"]["repeat"] is True                 # 320,000 is more than the pool holds
+    assert fleet.pinned_token_files()["openwebtext-qwen2.5-c256-s42-300k.npy"] == improve.FRESH_SHA256
+    joint = improve.fresh(improve.at_level(improve.joint("il06", 1792, 42, 0.1, 1e-4), 1), 4)
+    assert joint["trainable"]["mask"]["average_from_step"] == 19000

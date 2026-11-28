@@ -317,3 +317,31 @@ def setup_wave1(test: str = "il06") -> list[dict]:
     out += [at_level(mask(test, k, SEED, rate, arm=f"mask-thr{rate:g}"), 1) for rate in (neurons.LR, SLOW_RATE)]
     out += [named(at_level(baseline(test, k_for(test, count), SEED, 1e-4), 1), "topk-rcorr-lr0.0001") for count in COUNTS if count != MAIN]
     return out
+
+
+# ----------------------------------------------------------------------------------- fresh text for the longer runs (B4)
+
+# The same OpenWebText stream tokenised further: 300,000 contexts of 256 tokens, of which rows 0 to 43,000 are the
+# file every earlier Qwen run read (so validation and test rows are the same text). Rows 43,000 on are contexts no
+# run before 28 Nov has seen. Built by scripts/build_tokens.py --from-file ... --contexts 300000 (the GPT-2 file's
+# 303,000 rows give 302,999 contexts of 256 Qwen tokens; 300,000 leaves a margin).
+FRESH_FILE = "data/tokens/openwebtext-qwen2.5-c256-s42-300k.npy"
+# built on 28 Nov; its first 43,000 rows are the old file's row for row, and no later row is a validation or test row
+FRESH_SHA256 = "f21781738535a4d22329ace6549e365e762fba0327e0ca7fbb9e641c57d5cbea"
+FRESH_MORE = (43000, 300000)
+
+
+def fresh(c: dict, budget: int = 1) -> dict:
+    """``c`` on the extended token file: the training pool is the old 40,000 contexts and the 257,000 new ones, and
+    the run reads ``budget`` times 40,000 of them, each once (the pool holds 7.4 times the old budget)."""
+    if FRESH_SHA256 is None:
+        raise RuntimeError("the extended token file's hash is not pinned yet")
+    c = copy.deepcopy(c)
+    c["data"].update({"token_file": FRESH_FILE, "token_sha256": FRESH_SHA256, "train_more": list(FRESH_MORE)})
+    c["optim"]["train_contexts"] = SETTINGS[c["run"]["test"]].train_contexts * budget
+    pool = (c["data"]["train"][1] - c["data"]["train"][0]) + (FRESH_MORE[1] - FRESH_MORE[0])
+    c["optim"]["repeat"] = c["optim"]["train_contexts"] > pool
+    n = c["optim"]["train_contexts"] // (c["data"]["batch_contexts"] * c["optim"].get("accumulate", 1))
+    if c["trainable"]["mask"].get("average_from_step") is not None:
+        c["trainable"]["mask"]["average_from_step"] = n - round(neurons.AVERAGE_SHARE * n)
+    return c

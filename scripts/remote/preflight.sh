@@ -74,6 +74,18 @@ if grep -qs "$(basename "$qwen").npy" "${configs[@]}" && [ ! -f "$qwen.npy" ]; t
   fi
   echo "$(stamp) qwen-tokens sha256 $(grep -o '"sha256": "[0-9a-f]*"' "$qwen.json" | cut -d'"' -f4)"
 fi
+# The same text further down the file, for runs that train on contexts no earlier run has read (improvement loop,
+# Amendment 1): 300,000 contexts, of which the first 43,000 are the file above row for row.
+qwen300=data/tokens/openwebtext-qwen2.5-c256-s42-300k
+if grep -qs "$(basename "$qwen300").npy" "${configs[@]}" && [ ! -f "$qwen300.npy" ]; then
+  echo "$(stamp) stage qwen-300k-tokens"
+  if ! $python scripts/build_tokens.py --from-file "$tokens.npy" --tokenizer qwen2.5 --context-length 256 \
+      --contexts 300000 --out "$qwen300.npy" > logs/tokens-qwen-300k.log 2>&1; then
+    echo "$(stamp) FAILED qwen-300k-tokens: $(tail -1 logs/tokens-qwen-300k.log)"
+    exit 1
+  fi
+  echo "$(stamp) qwen-300k-tokens sha256 $(grep -o '"sha256": "[0-9a-f]*"' "$qwen300.json" | head -1 | cut -d'"' -f4)"
+fi
 echo "$(stamp) stage runs (${#configs[@]})"
 nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader,nounits -l 30 > logs/gpu.csv 2> /dev/null &
 sampler=$!

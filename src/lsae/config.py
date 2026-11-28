@@ -50,13 +50,16 @@ class DataSection(Strict):
     batch_contexts: int
     drop_first_position: bool
     order_seed: int | None  # permutes the training contexts; None keeps file order
+    # improvement loop, Amendment 1 (28 Nov): further training rows after the validation and test rows of a file that
+    # was extended at its end, read together with ``train`` as one pool. Absent in every run before.
+    train_more: tuple[int, int] | None = None
     # A file of the input site's activations for the train split (scripts/cache_activations.py), read
     # in place of running the model. Added for the small-scale screens; absent in every run before.
     activation_cache: str | None = None
 
     @model_validator(mode="after")
     def _splits_are_disjoint(self):
-        spans = sorted([self.train, self.val, self.test])
+        spans = sorted([self.train, self.val, self.test] + ([self.train_more] if self.train_more is not None else []))
         for (_, stop), (start, _) in zip(spans, spans[1:]):
             if start < stop:
                 raise ValueError("data splits overlap")
@@ -654,6 +657,8 @@ class RunConfig(Strict):
         if self.is_toy:
             return self
         train_rows = self.data.train[1] - self.data.train[0]
+        if self.data.train_more is not None:
+            train_rows += self.data.train_more[1] - self.data.train_more[0]
         if self.optim.train_contexts > train_rows and not self.optim.repeat:
             raise ValueError(f"optim.train_contexts exceeds the train split ({train_rows} contexts)")
         eval_span = getattr(self.data, self.eval.split)

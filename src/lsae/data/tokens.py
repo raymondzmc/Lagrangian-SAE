@@ -104,5 +104,11 @@ class TokenStore:
             raise IndexError(f"rows {span} are outside the token file ({self.tokens.shape[0]} contexts)")
         return self.tokens[start:stop]
 
+    def train_rows(self, data) -> np.ndarray:
+        """A run's training rows: ``data.train``, followed by ``data.train_more`` when the config names one."""
+        rows = self.rows(data.train)
+        more = getattr(data, "train_more", None)
+        return rows if more is None else np.concatenate([rows, self.rows(more)])
+
     def sha256(self) -> str:
         return _sha256(self.path)

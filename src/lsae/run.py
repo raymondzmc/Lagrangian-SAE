@@ -123,7 +123,7 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
         n = cfg.eval.matched.contexts if cfg.eval.matched is not None else cfg.eval.contexts
         val_tokens = store.rows(cfg.data.val)[:n]
     probe = None if cfg.is_toy else cfg.log.probe
-    trainable, objective, summary = train(cfg, model, None if cfg.is_toy else store.rows(cfg.data.train), run, val_tokens,
+    trainable, objective, summary = train(cfg, model, None if cfg.is_toy else store.train_rows(cfg.data), run, val_tokens,
                                           probe_tokens=None if probe is None else store.rows(probe.rows))
     run.save_checkpoint(checkpoint(cfg, trainable, objective))
     final = {

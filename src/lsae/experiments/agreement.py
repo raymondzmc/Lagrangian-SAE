@@ -72,7 +72,7 @@ def groups(mask) -> dict[str, list[str]]:
 def measure(cfg, store, mask, n_batches: int = 64, sizes=SIZES, order_seed: int | None = None) -> dict:
     """The agreement of a loaded run's KL gradient on ``n_batches`` batches of training contexts, in an order other
     than the one it trained in. Even batches go to side A, odd ones to side B."""
-    rows = store.rows(cfg.data.train)
+    rows = store.train_rows(cfg.data)
     contexts = cfg.data.batch_contexts
     seed = (cfg.data.order_seed or 0) + 1000 if order_seed is None else order_seed
     order = context_order(rows.shape[0], seed)[:n_batches * contexts]

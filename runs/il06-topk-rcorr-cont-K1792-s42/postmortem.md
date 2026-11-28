@@ -32,4 +32,4 @@ Sections 1 to 6 were written from `digest.md` and `scripts/logq.py` before this 
 
 ## 7. Verdict
 
-- **baseline.** Test KL 0.3984 after 80,000 contexts in all (the one-schedule run at 80,000 contexts: 0.3956). The baseline of the warm-start runs.
+- **baseline.** Test KL 0.3984 after 80,000 contexts in all (the one-schedule run at 80,000 contexts: 0.3945). The baseline of the warm-start runs.

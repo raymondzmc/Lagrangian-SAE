@@ -1046,3 +1046,16 @@ No method run on this model before the method passes at 128 on Qwen3-0.6B (round
 and 0.2612 on validation). Its seeds 0 and 1 do not depend on which form of the method is kept, so they run now
 (`configs/improve-r7/`, 4 runs, 40,000 fresh contexts, label `ilr7`). The method's seeds follow when round 6 has
 fixed its form. Planned cost: **$2**.
+
+## Amendment 2 received (28 Nov, 19:36 UTC)
+
+Appended to the brief. What changes from here: the kept form is the method and is frozen after round 6 (the
+kernel's width chosen on validation there); "K per token" is K on average over tokens for mask arms, accepted,
+and every table says so; a second baseline is required, the untrained per-layer cut-off calibrated to K on
+average with the trained correction on the three-rate grid (round 6's untrained-threshold run at 64 a layer is
+its seed 42 at 1e-4); every result is reported against both baselines, with the best exact-count form beside
+them; Qwen3-1.7B starts now with the frozen form; one reference without the correction; then the remove-one
+ablation and a 160,000-context run at 128 on both models. No further single-change rounds on Qwen3-0.6B unless
+worth more than 3% on validation. Round 7's first part (top-k's seeds 0 and 1 at 32 and 256) was launched at
+19:35 UTC, a minute before the amendment arrived; Amendment 2 asks for seed 42 only at those counts, so those
+four runs ($2) are more than it needs, and they are kept for Amendment 1's "not worse on average".

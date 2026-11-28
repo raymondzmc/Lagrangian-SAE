@@ -333,3 +333,44 @@ and keep working under the current rule.
 
 Where the skill says to quote a cost and wait, this section takes priority.
 
+## Amendment 2 (28 Nov 2026, from the lead author)
+
+Received at 19:36 UTC, while round 6 was training; round 6 is not interrupted. Where it differs from the text
+above, this section holds.
+
+### The method to keep and develop
+
+Per-neuron thresholds measured in the layer's cut-off, all started at 1, rate 0.005, one-sided multiplier, trained
+correction at 1e-4, with the kernel width that round 6 shows is best on validation. This is the method. Develop
+it; do not replace it.
+
+### A. Scoring
+
+"K per token" means K on average over tokens for mask arms. Accepted. State it in every table.
+
+### B. Variable-count baseline, required
+
+An untrained per-layer magnitude cut-off calibrated to K on average, with the trained correction on the same
+three-rate grid. Three seeds at 64 and 128, seed 42 at 32 and 256. Report every result against both baselines:
+top-k (same count at every token) and the layer cut-off (count free to vary). Also report the best form with the
+same count at every token.
+
+### C. Stop tuning for the line
+
+After round 6, freeze the form. No further single-change rounds on Qwen3-0.6B unless a change is worth more than
+3% on validation. The pass rule is unchanged, but a result within one point of 15% is reported as it is and does
+not trigger more tuning.
+
+### D. Qwen3-1.7B now, with the frozen form
+
+Three seeds at 64 and 128, seed 42 at 32 and 256, both baselines.
+
+### E. One reference
+
+The frozen form with no trained correction, at 64 and 128, seed 42, against top-k alone and the earlier mask
+alone.
+
+### F. Then, on both models
+
+The remove-one ablation of every kept component, and one run of the frozen form at 160,000 contexts at 128 per
+layer.

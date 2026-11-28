@@ -691,14 +691,15 @@ Test KL at 297,000 contexts: 0.3185 and 0.3248 (baseline at 1e-4 and 3e-5), 0.28
 
 - **The 5,000-step ordering holds to the longest run.** The lead is 11.6%, 14.7%, 11.0% and 11.2% at 1, 2, 4 and
   7.4 times the tokens, every one well above the 4.3% line and none at 15%. Inside the longest runs the arms cross
-  before 6,400 contexts and the mask + correction arm is ahead from there on, by 11% to 15% over the last third.
+  before 6,400 contexts; after that the mask + correction arm is ahead at every point looked at but one (level at
+  80,000 contexts at rate 1e-4, on the 8-context probe batch), and by 8% to 15% over the second half.
 - **Neither arm converges within the fresh text.** At 297,000 contexts both still improve by 3% to 6% over the
   last 20% of tokens; from 160,000 to 297,000 contexts the baseline fell by 8.4% and the mask + correction arm by
   8.6%. By the amendment's rule every run of this loop is under-trained, and will be at any length this budget
   can pay for. What can be said instead is that the lead does not depend on the length: it is the same at four
   lengths over a factor of 7.4 in tokens.
 - **The best rate has started to move down** for the mask + correction arm (3e-5 is 1.1% ahead of 1e-4 at the
-  longest run, inside the noise) and not yet for the baseline (1e-4 ahead by 1.7%).
+  longest run, inside the noise) and not yet for the baseline (1e-4 ahead by 1.8%).
 - **Nothing is memorised** on fresh text: validation is within 2.4% of training in all four runs.
 
 **Part B is closed.** The set-up for everything that follows on Qwen3-0.6B: 8 contexts an update; the correction

@@ -1,0 +1,16 @@
+---
+parent: il06-joint-cut-frozen-fresh-b1-K1792-s42
+change: 256 neurons a layer on average (K = 7,168) in place of 64; the correction at 1e-4
+baseline: il06-topk-rcorr-fresh-b1-lr0.0001-K7168-s42
+mask_alone: none
+previous_best: il06-joint-cut-thr0.005-fresh-b1-K7168-s42
+---
+## Hypothesis
+
+Amendment 2's variable-count baseline: an untrained magnitude cut-off per layer, calibrated so each layer keeps 256 neurons a token on average, with the trained correction. It is the kept form with its thresholds left at 1 and no multiplier, so the count varies from token to token and nothing about the selection is trained. Round 3 found that most of the lead over top-k comes from the count being free to vary (one trained threshold a layer: 0.3906 at 64 a layer against top-k's 0.4304 and the kept form's 0.3581).
+
+## Predictions
+
+- between top-k with the correction (0.2612) and the kept form (0.2260 at kernel width 0.2)
+- the scale for exactly K stays within 2% of 1 (the count is where calibration put it)
+- still improving at the end (under-trained), as every run on this model

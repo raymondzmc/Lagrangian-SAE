@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 28 Nov 2026, 19:37 UTC)
+# Improvement loop: state (updated 28 Nov 2026, 19:38 UTC)
 
 Re-read after any break: the brief with its amendments, this file, `runs/INDEX.md`, the log's last round, `runs/SCHEMA.md`. Update and push this file at every launch.
 
@@ -19,17 +19,18 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 - **Round 5's last run** (round 4's form at 160,000 contexts, 64 a layer; label `ilr5`, machine 63050108): ends about 20:15 UTC.
 - **Qwen3-1.7B baseline set-up** (`configs/improve-b17/`): first seven runs read (log): 1e-4 best at 64 (0.5480), 3e-5 at 128 (0.4049, grid edge); data order moves a run at 1e-4 by 4.7%. Extension (label `ilb17b`, four machines, launched 19:30 UTC, ends about 21:00): 1e-5 at both counts, data order 0 at 3e-5 at both.
 - **Round 7, first part** (`configs/improve-r7/`, label `ilr7`, four machines, launched 19:35 UTC before Amendment 2 arrived, ends about 20:35): top-k with the correction on seeds 0 and 1 at 32 and 256 a layer.
+- **Cut-off baseline (Amendment 2, B)**, launched 19:38 UTC, ends about 21:45: Qwen3-0.6B `configs/improve-cutoff/` (11 runs, label `ilcb06`, six machines: three rates at 64 and 128 on seed 42, seeds 0 and 1 at 1e-4, 32 and 256); Qwen3-1.7B `configs/improve-cutoff17/` (8 runs, label `ilcb17`, eight machines: four rates at 64 and 128, seed 42).
 
 ## Waiting for a postmortem
 
-- Nothing finished is unread. Running, postmortems due as they land: round 5's long run, round 6's 11, the 1.7B extension's 4, round 7's 4.
+- Nothing finished is unread. Running, postmortems due as they land: round 5's long run, round 6's 11, the 1.7B extension's 4, round 7's 4, the cut-off baseline's 19.
 
 ## Next three actions
 
-1. Plan and launch Amendment 2's cut-off baseline on Qwen3-0.6B (three rates at 64 and 128 on seed 42, the chosen rate on seeds 0 and 1, seed 42 at 32 and 256) and E's reference (the kept form's selection with no correction at 64 and 128); these do not depend on round 6.
+1. Read what lands first (round 5's long run about 20:15, round 7's four top-k seeds about 20:35): digests, postmortems, index, log.
 2. Round 6 when it lands: digests, postmortems (validation first), index, log; fix the kernel's width on validation and freeze the form; report against both baselines at 64 and 128 (three seeds, test).
-3. Qwen3-1.7B: read the extension, fix top-k's rate per count; then launch the frozen form and both baselines there (D), each arm on the same three-rate grid at seed 42.
+3. After round 6: E's reference (the frozen form without the correction, 64 and 128) and the frozen form on Qwen3-1.7B (D) on the four rates at seed 42; read the 1.7B extension and fix top-k's rate per count; then seeds for every arm there.
 
 ## Money
 
-- Before the cap: $11.32. Under the cap: $70.08 spent by 19:35 UTC (credit $205.64, floor $75.72). Running, planned: round 6 $5.50, round 5's long run $2, the 1.7B extension $3, round 7's first part $2.
+- Before the cap: $11.32. Under the cap: $70.94 spent by 19:38 UTC (credit $204.78, floor $75.72). Running, planned: round 6 $5.50, round 5's long run $2, the 1.7B extension $3, round 7's first part $2, the cut-off baseline $5 and $6.

@@ -1059,3 +1059,18 @@ ablation and a 160,000-context run at 128 on both models. No further single-chan
 worth more than 3% on validation. Round 7's first part (top-k's seeds 0 and 1 at 32 and 256) was launched at
 19:35 UTC, a minute before the amendment arrived; Amendment 2 asks for seed 42 only at those counts, so those
 four runs ($2) are more than it needs, and they are kept for Amendment 1's "not worse on average".
+
+## Amendment 2, B: the cut-off baseline (launched 28 Nov, 19:38 UTC)
+
+The variable-count baseline: an untrained magnitude cut-off per layer, calibrated so the layer keeps K / layers
+neurons a token on average, with the trained correction. In the code it is the kept form with its thresholds
+left at 1 and no multiplier (`improve.cutoff_baseline`); round 6's untrained-threshold run is this arm at 64 a
+layer, 1e-4, seed 42. Scored like every mask arm: K on average over tokens.
+
+- **Qwen3-0.6B** (`configs/improve-cutoff/`, 11 runs, label `ilcb06`, six machines): the three rates at 64 and
+  128 a layer on seed 42; seeds 0 and 1 at 64 and 128 at 1e-4 (run now to save a round; if the grid picks
+  another rate for this arm they are run again at it); 32 and 256 on seed 42. Planned cost **$5**.
+- **Qwen3-1.7B** (`configs/improve-cutoff17/`, 8 runs, label `ilcb17`, eight machines): the four rates top-k was
+  given (1e-5 to 3e-4) at 64 and 128 a layer on seed 42. Planned cost **$6**.
+
+Neither depends on round 6. Credit before the launch: $204.78 (floor $75.72).

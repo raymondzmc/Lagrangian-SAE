@@ -633,3 +633,53 @@ def edge_baselines(test: str = "il06") -> list[dict]:
     arms). They do not depend on which form of the method is kept, so they run while round 6 trains."""
     return [named(fresh(at_level(baseline(test, k_for(test, count), seed, 1e-4), 1)), curve_arm("topk-rcorr", 1, 1e-4))
             for count in (32, 256) for seed in neurons.SEEDS[1:]]
+
+
+# ----------------------------------------------------------------------------------- Amendment 2: the frozen form and its two baselines
+
+
+def _placed(c: dict, budget: int = 1) -> dict:
+    """``c`` on the model's set-up: 8 contexts an update on Qwen3-0.6B (part B), two half-batches of 2 on Qwen3-1.7B
+    (as its top-k set-up runs), fresh contexts read once."""
+    return fresh(at_level(c, 1), budget) if c["run"]["test"] == "il06" else fresh(c, budget)
+
+
+def kept_form(test: str, count: int, seed: int, rate: float = 1e-4, bandwidth: float = 0.5, budget: int = 1,
+              arm: str | None = None) -> dict:
+    """The method (Amendment 2): per-neuron thresholds in the layer's cut-off, all from 1, rate 0.005, the one-sided
+    multiplier, the correction at ``rate``, the kernel's width ``bandwidth``."""
+    c = joint(test, k_for(test, count), seed, 0.005, rate, arm="joint-cut")
+    c["trainable"]["mask"].update({"units": "layer_cut", "bandwidth": float(bandwidth)})
+    c["log"]["probe"]["reference"] = None
+    name = arm or f"joint-cut-bw{bandwidth:g}-thr0.005-fresh-b{budget}" + ("" if rate == 1e-4 else f"-corr{rate:g}")
+    return named(_placed(c, budget), name)
+
+
+def cutoff_baseline(test: str, count: int, seed: int, rate: float = 1e-4, budget: int = 1) -> dict:
+    """The variable-count baseline (Amendment 2, B): an untrained magnitude cut-off per layer, calibrated so the
+    layer keeps K / layers on average, with the trained correction at ``rate``. It is the kept form with the
+    thresholds left at 1 and no multiplier; round 6's ``joint-cut-frozen`` run is this arm at 64 a layer, 1e-4,
+    seed 42."""
+    c = kept_form(test, count, seed, rate, bandwidth=0.2, budget=budget, arm="x")
+    c["trainable"].update({"train": "correction", "correction_lr": None})
+    c["trainable"]["mask"]["average_from_step"] = None
+    c["optim"]["lr"] = rate
+    c["objective"]["terms"] = []
+    return named(c, curve_arm("cutoff-rcorr", budget, rate))
+
+
+def cutoff06_configs(test: str = "il06") -> list[dict]:
+    """Qwen3-0.6B: the cut-off baseline on the three-rate grid at 64 and 128 a layer (seed 42; 64 at 1e-4 is round
+    6's run), on seeds 0 and 1 at 1e-4, and at 32 and 256 on seed 42."""
+    out = [cutoff_baseline(test, count, SEED, rate) for count in (MAIN, 128) for rate in GRID if (count, rate) != (MAIN, 1e-4)]
+    out += [cutoff_baseline(test, count, seed) for count in (MAIN, 128) for seed in neurons.SEEDS[1:]]
+    out += [cutoff_baseline(test, count, SEED) for count in (32, 256)]
+    return out
+
+
+GRID17 = (1e-5,) + GRID      # Qwen3-1.7B: top-k's grid was extended down by one value, so every arm gets the four
+
+
+def cutoff17_configs(test: str = "il17") -> list[dict]:
+    """Qwen3-1.7B: the cut-off baseline on the same four rates as top-k at 64 and 128 a layer, seed 42."""
+    return [cutoff_baseline(test, count, SEED, rate) for count in (MAIN, 128) for rate in GRID17]

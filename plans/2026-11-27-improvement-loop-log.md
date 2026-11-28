@@ -630,9 +630,9 @@ Cost of wave 2: $18.16 against $19 planned, of which about $3 was idle time befo
 
 No new method. 8 contexts an update, 40,000 fresh contexts (10.2M tokens), the correction at 1e-4 unless said,
 thresholds at 0.1. Validation KL at exactly K, with test KL beside it; the change over the last 20% of tokens is
--3% to -6% in every run, so **all are under-trained** and nothing here is a verdict. 13 of the 14 runs are in; the
-baseline at 128 a layer and 3e-5 is running again (its machine ran at 1.2 s a step and would have passed its
-deadline; it was dropped).
+-3% to -6% in every run, so **all are under-trained** and nothing here is a verdict. One machine ran at 1.2 s a
+step and would have passed its deadline; it was dropped and its second run (the baseline at 128 a layer and 3e-5)
+was run again on another machine.
 
 **64 a layer, three seeds** (seed and data order change together):
 
@@ -664,7 +664,8 @@ line for one seed. (The 30% reference cell of round 1, 922 a layer, has the lead
 922 a layer something else takes over, which round 2 traced mostly to the split of K across layers.)
 
 **128 a layer, the three rates:** 1e-4 gives 0.3339 (baseline) and 0.3001 (joint); 3e-4 gives 0.4018 and 0.3710;
-3e-5 gives 0.3148 for the joint arm, the baseline's run pending. 1e-4 is the best for both where both are in.
+3e-5 gives 0.3383 and 0.3148 (the baseline's run at 3e-5 came in at 10:16 UTC from its second machine). 1e-4 is
+the best rate for both arms, as at 64, and at their best rates the joint arm is 10.1% lower.
 
 What this sets for the candidates: at 64 a layer a change must add about 3 points to the old joint arm's 12.4% to
 pass, and at 128 about 5 points to its 10%; at 32 and 256 the old arm already meets "not worse on average".

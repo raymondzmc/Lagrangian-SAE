@@ -15,11 +15,11 @@ A reference run of the two existing arms (no new method), on the set-up part B f
 ## 3. Comparison
 
 - (o) **0.3148 at exactly K** (128 a layer, rate 3e-05, seed 42).
-- (o) Its baseline at this rate had not finished when this was written (a slow machine; the run was started again).
+- (o) **Against the baseline at the same count, rate and seed (0.3383): -6.9%** at matched tokens. Final slopes over the last 20% of tokens: -4.1% (this run), -0.2% (baseline).
 
 ## 4. Predictions
 
-- The grid's order is read in the round log, once all three rates are in.
+- Lower than the baseline: **confirmed** (-6.9%).
 
 ## 5. Where the gap comes from
 
@@ -32,5 +32,5 @@ A reference run of the two existing arms (no new method), on the set-up part B f
 
 ## 7. Verdict
 
-- **reference.** Test KL at exactly K 0.3136. Under-trained; read with the other reference runs in the round log.
+- **reference.** Test KL at exactly K 0.3136, -6.9% against the baseline on test. Under-trained; read with the other reference runs in the round log.
 

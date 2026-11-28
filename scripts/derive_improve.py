@@ -8,6 +8,7 @@
 thresholds at 0.1, as wave 1 chose), and B3's further run of the larger batch -> configs/improve-b4/
 ``long``: B4's last leg, both arms at two rates reading the whole pool of 297,000 contexts once -> configs/improve-b4-long/
 ``references``: the two existing arms at 128 a layer (three rates), seeds 0 and 1 at 64, and 32 and 256 -> configs/improve-ref/
+``round3``: the candidates at 64 a layer on part B's set-up -> configs/improve-r3/
 Configs already written are left as they are.
 """
 
@@ -25,7 +26,8 @@ WHAT = {"check": ("configs/improve-check", lambda runs: improve.timing_configs()
         "setup1": ("configs/improve-b1", lambda runs: improve.setup_wave1()),
         "curves": ("configs/improve-b4", lambda runs: improve.curves_configs(1, 0.1) + [improve.level_check_config()]),
         "long": ("configs/improve-b4-long", lambda runs: improve.long_curves_configs(1, 0.1)),
-        "references": ("configs/improve-ref", lambda runs: improve.reference_configs(1, 0.1))}
+        "references": ("configs/improve-ref", lambda runs: improve.reference_configs(1, 0.1)),
+        "round3": ("configs/improve-r3", lambda runs: improve.round3_configs())}
 
 
 def main() -> None:

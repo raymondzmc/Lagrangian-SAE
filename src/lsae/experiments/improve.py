@@ -423,3 +423,64 @@ def reference_configs(level: int, mask_rate: float, test: str = "il06") -> list[
     for count in (32, 256):
         out += pair(count, 1e-4, SEED)
     return out
+
+
+# ----------------------------------------------------------------------------------- round 3: candidates at 64 a layer
+
+FLOOR = 0.1     # the cosine schedule's floor as a share of the rate: where a finished run's correction rate stands
+
+
+def split_arm(test: str, k: int, seed: int, rate: float, correction_rate: float, arm: str, learn_scale: bool) -> dict:
+    """Candidates D1 and D2 of Amendment 1: each layer keeps the top of its own ranking (magnitude times a per-neuron
+    scale; the scales stay 1 when ``learn_scale`` is off), the number it keeps moved by one trained shift a layer,
+    the total held at K by the joint arm's multiplier, whole counts that sum to K at inference."""
+    c = neurons.config(f"topk-uniform+rcorr-{neurons.rate_tag(correction_rate)}", SETTINGS[test], k, seed, lr=correction_rate)
+    layers = SETTINGS[test].n_layers
+    c["trainable"]["mask"] = {"kind": "topk_scaled", "k": [k // layers] * layers, "learn_split": True, "learn_scale": learn_scale}
+    c["trainable"].update({"train": "both", "correction_lr": float(correction_rate)})
+    c["optim"]["lr"] = float(rate)
+    c["objective"] = copy.deepcopy(neurons.config(JOINT, SETTINGS[test], k, seed, lr=correction_rate)["objective"])
+    return probed(c, test, arm)
+
+
+def continued(c: dict, start: str, correction_rate: float, order: int) -> dict:
+    """``c`` (on the extended file) started from a finished baseline's correction and trained at a constant rate, the
+    correction at the floor the first run ended on, over contexts in another order: no second warm-up (round 2's
+    warm start gained nothing because it warmed the rate up again)."""
+    c = warm(copy.deepcopy(c), start)
+    c["optim"]["schedule"] = "constant"
+    floor = float(correction_rate) * FLOOR
+    if c["trainable"].get("correction_lr") is not None:
+        c["trainable"]["correction_lr"] = floor
+    else:
+        c["optim"]["lr"] = floor
+    c["data"]["order_seed"] = order
+    return c
+
+
+def round3_configs(test: str = "il06") -> list[dict]:
+    """Seed 42, 64 a layer, 40,000 fresh contexts, 8 contexts an update, the correction at 1e-4 (part B's set-up).
+    From the start: thresholds in the layer's cut-off at two rates; one threshold a layer; the learned split alone
+    (D2) at two rates. From the finished baseline, 40,000 more contexts at a constant rate: the baseline itself,
+    the learned split alone, and the split with a scale per neuron (D1) at two rates."""
+    k = k_for(test, MAIN)
+    rate = 1e-4
+    out = []
+    for thr in (0.005, 0.002):
+        c = joint(test, k, SEED, thr, rate, arm=f"joint-cut-thr{thr:g}")
+        c["trainable"]["mask"]["units"] = "layer_cut"
+        c["log"]["probe"]["reference"] = None
+        out.append(named(fresh(at_level(c, 1)), f"joint-cut-thr{thr:g}-fresh-b1"))
+    one = joint(test, k, SEED, neurons.LR, rate, arm="joint-layerthr")
+    one["trainable"]["mask"]["per"] = "layer"
+    one["log"]["probe"]["reference"] = None
+    out.append(named(fresh(at_level(one, 1)), "joint-layerthr-fresh-b1"))
+    for lr in (0.01, 0.03):
+        out.append(named(fresh(at_level(split_arm(test, k, SEED, lr, rate, "split", learn_scale=False), 1)), f"split-{tag(lr)}-fresh-b1"))
+    start = f"{test}-topk-rcorr-fresh-b1-{tag(rate)}-K{k}-s{SEED}"
+    order = SEED + 1
+    out.append(named(continued(fresh(at_level(baseline(test, k, SEED, rate), 1)), start, rate, order), "topk-rcorr-cont"))
+    out.append(named(continued(fresh(at_level(split_arm(test, k, SEED, 0.01, rate, "split", learn_scale=False), 1)), start, rate, order), "split-cont-lr0.01"))
+    for lr in (0.001, 0.003):
+        out.append(named(continued(fresh(at_level(split_arm(test, k, SEED, lr, rate, "split", learn_scale=True), 1)), start, rate, order), f"scaled-split-cont-{tag(lr)}"))
+    return out

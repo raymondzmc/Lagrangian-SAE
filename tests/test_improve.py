@@ -153,3 +153,26 @@ def test_a_run_on_the_fresh_text_keeps_its_held_out_rows_and_reads_each_training
     assert fleet.pinned_token_files()["openwebtext-qwen2.5-c256-s42-300k.npy"] == improve.FRESH_SHA256
     joint = improve.fresh(improve.at_level(improve.joint("il06", 1792, 42, 0.1, 1e-4), 1), 4)
     assert joint["trainable"]["mask"]["average_from_step"] == 19000
+
+
+def test_round_3_runs_each_candidate_on_part_bs_set_up_and_gives_the_baseline_the_same_continuation():
+    by = {c["run"]["name"]: c for c in improve.round3_configs()}
+    assert len(by) == 9 and all(RunConfig.model_validate(c).n_steps == 5000 for c in by.values())
+    ref = improve.named(improve.fresh(improve.at_level(improve.baseline("il06", 1792, 42, 1e-4), 1)), "x")
+    for c in by.values():
+        assert c["data"]["token_file"] == improve.FRESH_FILE and c["data"]["train_more"] == [43000, 300000]
+        assert c["eval"] == ref["eval"] and c["log"]["probe"]["rows"] == [40992, 41000] and c["optim"]["accumulate"] == 1
+        assert c["trainable"]["correction"] == "recon_skip"
+    cut = by["il06-joint-cut-thr0.005-fresh-b1-K1792-s42"]
+    assert cut["trainable"]["mask"]["units"] == "layer_cut" and cut["optim"]["lr"] == 0.005 and cut["objective"]["terms"][0]["target"] == 1792.0
+    split = by["il06-split-lr0.01-fresh-b1-K1792-s42"]
+    assert split["trainable"]["mask"] == {"kind": "topk_scaled", "k": [64] * 28, "learn_split": True, "learn_scale": False}
+    assert split["objective"] == cut["objective"] and split["optim"]["schedule"] == "cosine"     # the joint arm's multiplier
+    start = "starts/il06-topk-rcorr-fresh-b1-lr0.0001-K1792-s42"
+    for name in ("il06-topk-rcorr-cont-K1792-s42", "il06-split-cont-lr0.01-K1792-s42", "il06-scaled-split-cont-lr0.001-K1792-s42"):
+        c = by[name]                                                                             # the same start, schedule and text
+        assert c["run"]["init_from"] == start and c["trainable"]["init_correction"] and c["optim"]["schedule"] == "constant"
+        assert c["data"]["order_seed"] == 43 and c["optim"]["train_contexts"] == 40000
+        assert (c["trainable"].get("correction_lr") or c["optim"]["lr"]) == pytest.approx(1e-5)
+    assert by["il06-scaled-split-cont-lr0.003-K1792-s42"]["trainable"]["mask"]["learn_scale"] is True
+    assert by["il06-topk-rcorr-cont-K1792-s42"]["trainable"]["mask"] == ref["trainable"]["mask"]

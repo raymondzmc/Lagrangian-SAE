@@ -669,3 +669,46 @@ line for one seed. (The 30% reference cell of round 1, 922 a layer, has the lead
 What this sets for the candidates: at 64 a layer a change must add about 3 points to the old joint arm's 12.4% to
 pass, and at 128 about 5 points to its 10%; at 32 and 256 the old arm already meets "not worse on average".
 
+## Round 3 (planned 28 Nov, 09:30 UTC; launched only when B4's longest runs are in and part B is closed)
+
+The first round under Amendment 1's settings: 64 neurons a layer, seed 42, part B's set-up (8 contexts an update,
+40,000 fresh contexts, the correction at 1e-4, thresholds' rate 0.1 for the old arm). The target at this seed:
+baseline 0.4304, old joint arm 0.3807 (11.6% lower; 12.3% over three seeds). A candidate has to add about 3 points
+to pass at 64. One seed, so a difference under 4.3% is not distinguishable; nothing from this round is a verdict
+until it is repeated on three seeds at matched tokens with both arms' slopes stated.
+
+### Competing explanations for what the old arm's lead at 64 a layer is made of
+
+| | Family | Explanation | If true | If false |
+|---|---|---|---|---|
+| S | What the model class can express | The lead is the learned split of K across layers. Top-k's ranking inside each layer is already right; only "how many where" is learned. | The split alone, with the same count at every token (D2, 28 trained numbers), is within 4.3% of the old joint arm. | D2 is nearer the baseline than the joint arm. |
+| V | The scoring's freedom | The lead needs the count to vary by token: easy tokens give neurons to hard ones, which a fixed count per token cannot do. | One threshold a layer (a split and a free count, magnitude ranking forced) matches the old joint arm, and D2 (the same split, fixed count) falls short of both. | D2 matches one threshold a layer. |
+| N | Choice of neurons | The lead is which neurons are kept inside a layer, away from magnitude ranking. | Per-neuron forms (the old arm, the cut-off thresholds, D1) are more than 4.3% below one threshold a layer. | They are within 4.3% of it. |
+| F | The start | The per-neuron thresholds start far from magnitude ranking and pay for it; started at the layer's cut-off they gain. | The cut-off thresholds are at least 4.3% below the old joint arm, as they were at 154 a layer (9 points). | Within 4.3% of the old arm: at 64 the start does not matter. |
+
+### Experiment (`configs/improve-r3/`, 9 runs)
+
+| Run | What changes, against what | Tests |
+|---|---|---|
+| `il06-joint-cut-thr0.005-fresh-b1`, `-thr0.002-` | The old joint arm with thresholds measured in the layer's cut-off, at two rates | F, N |
+| `il06-joint-layerthr-fresh-b1` | The old joint arm with one threshold a layer | V, N |
+| `il06-split-lr0.01-fresh-b1`, `-lr0.03-` | D2: the baseline with a learned split (one shift a layer, the multiplier, the same count at every token) | S, V |
+| `il06-topk-rcorr-cont` | The finished baseline, 40,000 more contexts at a constant 1e-5 | the warm-start pair's baseline |
+| `il06-split-cont-lr0.01` | D2 from the finished baseline, same continuation | S from a warm start |
+| `il06-scaled-split-cont-lr0.001`, `-lr0.003` | D1 as the amendment words it: D2 plus a trained scale per neuron, from the finished baseline | N |
+
+D1 and D2 are built as `topk_scaled` with `learn_split` (commit eb164f5): a layer keeps the top of its ranking
+(magnitude times a scale per neuron); one trained shift a layer sets how many, the same number at every token of
+a batch; the joint arm's multiplier holds the total; at inference the counts are whole numbers in proportion that
+sum to K, so the count is exactly K at every token and no scale is solved. With every shift at 0 and scale at 1
+it is the baseline.
+
+The warm-started runs do not warm the rate up again (round 2 showed that throws the start away): the correction
+continues at the first run's floor, constant, on contexts in another order, and the baseline is continued the
+same way. They have read 80,000 contexts in all; they are compared with the continued baseline, and set beside
+the 80,000-context runs of B4 (baseline 0.3978, joint 0.3394).
+
+### Cost planned
+
+9 runs of about 50 minutes on 5 machines: **$5**.
+

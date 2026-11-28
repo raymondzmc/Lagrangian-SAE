@@ -461,3 +461,109 @@ For B4: longer runs must read fresh text, and a warm start must not warm the rat
 Round 2: $6.69 of machine time on nine machines (from the ledger: price times hours), and $0.19 for its check:
 $6.88 against $8.20 quoted. One machine failed its set-up and was replaced ($0.06); the replacement waited 22
 minutes for a commit before it could be shipped to ($0.16).
+
+### Wave 1 (28 Nov, 00:59 to 02:47 UTC): B1, B3, the mask's rate, B6
+
+16 runs at 64 neurons a layer (K = 1,792, 2.08% of a layer) unless said, seed 42, 5,000 updates of 8 contexts unless
+said, the correction at 1e-4 unless said. All 16 have a digest, a postmortem and an index line. Cost
+$6.88 against $7.50 planned. Test KL was read with validation KL in this wave because B1 asks
+for both; nothing was chosen on it.
+
+#### B1. Paired noise
+
+| Arm | Reference | Only the seed changed | Only the data order changed |
+|---|---|---|---|
+| Baseline, validation KL at K | 0.4345 | 0.4345 (0.0%) | 0.4406 (+1.4%) |
+| Baseline, test KL at K | 0.4325 | 0.4325 (0.0%) | 0.4385 (+1.4%) |
+| Joint arm, validation KL at K | 0.3793 | 0.3793 (0.0%) | 0.3782 (-0.3%) |
+| Joint arm, test KL at K | 0.3786 | 0.3786 (0.0%) | 0.3796 (+0.3%) |
+
+- **The seed alone changes nothing,** to four figures, in either arm: nothing in these runs draws random numbers
+  (the correction starts at the identity and zero, thresholds start from calibration, top-k is a rule).
+- **The data order moves the baseline by 1.4% and the joint arm by 0.3%.** The spread used from here on is the
+  larger, **1.4%**. Until three-seed means exist, a single-seed difference under three times it, **4.3%**, is "not
+  distinguishable"; for three-seed means the line is twice it, 2.9%. It is one pair for each arm, so the spread
+  itself is known roughly; the three seeds of 26 Nov at 5% gave the same 1.4% for the baseline.
+- The probe batch (8 contexts) is much noisier than the validation rows (592 contexts): the two joint runs that
+  differ by 0.3% on validation differ by 8% on the probe batch at the last step. End-of-run comparisons use
+  validation; the probe is for the shape of a curve.
+- A layer read alone (`single_layer_kl`) is not stable between the two baseline runs (layer 1: 0.555 against
+  0.07). It is not used to compare runs from here on.
+
+#### Rounds 1 and 2 re-read against 4.3%
+
+**Not distinguishable, marked unconfirmed** (all single-seed, at 5%):
+
+| Round | Difference | Size |
+|---|---|---|
+| 1 | The old joint arm below the baseline | 4.0% |
+| 1 | The joint arm below top-k, both without the bypass | 3.9% |
+| 1 | Top-k under the joint run's split below uniform top-k | 2.3% |
+| 1 | Top-k under the mask-alone run's split against uniform | 0.8% |
+| 1 | The fixed mask against the baseline | 1.4% |
+| 2 | The joint arm below the baseline at 10,000 steps | 3.8% |
+| 2 | Scale inside top-k at rate 0.003 above the baseline | 3.1% |
+| 2 | The warm-started baseline above the run it started from | 1.8% |
+| 2 | Scale inside top-k above the warm-started baseline | 4.0% |
+| 2 | Between the cut-off thresholds' two rates | 3.0% |
+| 2 | Between the joint arm's three threshold rates (0.1, 0.03, 0.01) | 1.2% to 4.4% |
+
+So round 1's statements "C is half right" (the split gives 2.3% of 4.0%) and "the mask's lead is the same with
+and without the bypass" are **unconfirmed**: both rest on differences inside the noise. What round 1 can still
+say is that none of those five differences is large.
+
+**Above the line, still single-seed and under-trained:**
+
+- Round 1: the bypass is worth 8.0% at 5%; the joint arm leads by 15.2% at 1% and 27.8% at 30%; the mask alone is
+  9.5% below the baseline at 30%; no neurons and random neurons are 4 to 5 times the baseline.
+- Round 2: thresholds in the layer's cut-off, 13.0% and 10.4% below the baseline; one threshold a layer, 9.0%;
+  the joint arm at threshold rates 0.03 and 0.01, 8.3% and 7.1%; scales inside top-k at rates 0.01 and 0.03, 9.6%
+  and 16.4% above; under the joint run's split, 7.3% above its parent; 10,000 steps against 5,000, 7.8% lower;
+  top-k under the joint run's split at 30%, 17.9% below.
+
+#### B3. Batch size (baseline, the same 40,000 contexts read)
+
+| Contexts an update | Updates | 3e-5 | 1e-4 | 3e-4 | Seconds |
+|---|---|---|---|---|---|
+| 8 | 5,000 | 0.4695 | **0.4345** | 0.4679 | 2,134 |
+| 32 | 1,250 | 0.5408 | 0.4565 | 0.4489 | 2,036 to 2,191 |
+
+**8 contexts an update is kept.** Its best is 3.3% below the larger batch's best at the same cost; that is inside
+the noise, so the two levels are not told apart by KL, and nothing argues for changing. The larger batch's best
+rate is the highest tried, so one further run at 1e-3 is in wave 2; if it came in more than 4.3% under 0.4345 the
+level would be reconsidered. B2 had said a batch four times larger has four times the gradient agreement; it does
+not buy a better run at the same tokens.
+
+#### The thresholds' rate at 64 a layer (the mask alone)
+
+0.989 at rate 0.1, 1.215 at rate 0.01: **0.1**, as at 1% and 5%.
+
+#### B6. The bypass check at the new counts
+
+| Neurons a layer | Baseline, validation KL at K | The correction with no neuron kept (1.56) is |
+|---|---|---|
+| 32 | 0.549 | 2.8 times higher |
+| 64 | 0.4345 | 3.6 times higher |
+| 128 | 0.336 | 4.6 times higher |
+| 256 | 0.2555 | 6.1 times higher |
+
+The gap is large at every count, so the bypass lead (the correction makes the kept neurons matter little) stays
+closed at all four. The baseline's rate is tuned only at 64; the other three are references for the gap.
+
+#### One thing wave 1 shows that it was not built to test
+
+At 64 a layer the old joint arm is **12.7% below the baseline** (0.3793 against 0.4345, validation; 12.5% on test),
+nine times the baseline's data-order noise, and ahead at matched tokens from the first fifth of training
+(0.555 against 0.597 at 6,400 contexts; 0.451 against 0.518 at 21,600). Final slopes: -1.5% for the joint arm,
+-2.9% for the baseline, so the baseline is closing. It is not a verdict (Amendment 1, C): B4's curves on fresh
+text decide whether the lead holds as both arms approach convergence.
+
+### Wave 2 (launched 28 Nov, 03:22 UTC): B4's learning curves, and B3's further run
+
+19 runs on 12 machines (`configs/improve-b4/`): both arms at 64 a layer, the correction at 3e-5, 1e-4 and 3e-4, at
+1, 2 and 4 times 40,000 contexts, every context read once from the extended token file (300,000 contexts; rows 0
+to 43,000 are the old file, so validation and test text are unchanged); and the larger batch at 1e-3. Planned cost
+$19. About $3 of it was lost before a run started: the wait for four slow machines blocked the launch for 20
+minutes, and I then edited tracked files (wave 1's postmortems) while the launch was shipping, so eight machines
+refused the commit and stood idle until I committed. Tracked files are not touched during a launch from here on.
+

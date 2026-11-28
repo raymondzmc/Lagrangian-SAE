@@ -311,7 +311,25 @@ Add a section "Check the training set-up first" to the repo's experiment-improve
 round": measure the paired noise, check convergence at a second rate, and never interpret a difference smaller
 than the noise.
 
-### F. Cost
+### F. Cost and autonomy (28 Nov; replaces the first section F, "Quote the cost of B before launching and wait for approval", and the "Budget and stopping" section of the brief)
 
-Quote the cost of B before launching and wait for approval.
+Do not wait for approval at any point. Plan each round, launch it, write the postmortems and move to the next
+round without asking.
+
+- Hard cap: $200 total for this loop from now (set by the lead author on 28 Nov; the text arrived with `$[CAP]`). Check the account balance before each launch. If a round would
+  take spending past the cap, shrink the round to fit; if nothing useful fits, stop and report.
+- Before each round, post one line with its planned cost, then launch. This is a notice, not a request.
+- Shut machines down as soon as their runs finish. Never leave one idle.
+- If a run fails twice for the same reason, stop retrying it, write the postmortem, and carry on with the rest of
+  the round.
+- "Three families tested without progress" no longer ends the loop. Post the cross-run review, then continue with
+  the next family.
+- The loop ends only when the method is done as defined in A, or the cap is reached. Either way, write the final
+  report.
+
+Everything else stands: the fixed rules, the pass rule, the definition of done, set-up checks before method
+changes, and a postmortem before every decision. You may not change those; if one looks wrong, say so in the log
+and keep working under the current rule.
+
+Where the skill says to quote a cost and wait, this section takes priority.
 

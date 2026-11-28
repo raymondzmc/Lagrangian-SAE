@@ -247,3 +247,73 @@ def check2_configs(runs: Path) -> list[dict]:
     cut-off, one threshold a layer, and a warm start from the finished baseline."""
     wanted = ("scaled-lr0.01", "joint-cut-lr0.02", "joint-layerthr", "scaled-warm-lr0.01")
     return [shortened(c) for c in round2_configs(runs) if c["run"]["arm"] in wanted]
+
+
+# ----------------------------------------------------------------------------------- Amendment 1: counts per layer; part B
+
+COUNTS = (32, 64, 128, 256)     # neurons kept per layer per token; K is the count times the number of layers
+MAIN = 64
+GRID = (3e-5, 1e-4, 3e-4)       # the correction's rate, the same three values for every arm and batch level
+LEVELS = (1, 4)                 # batches of 8 contexts whose gradients make one update
+WARMUP_CONTEXTS = 800           # the warm-up in contexts read (100 updates of 8 contexts, as every run before)
+
+
+def k_for(test: str, count: int) -> int:
+    return count * SETTINGS[test].n_layers
+
+
+def share_of_layer(test: str, count: int) -> float:
+    return count / SETTINGS[test].n_neurons
+
+
+def at_level(c: dict, level: int, budget: int = 1) -> dict:
+    """``c`` with ``level`` batches of 8 contexts an update and ``budget`` times the contexts read; the warm-up
+    stays 800 contexts, so every level and budget warms up over the same text."""
+    c = copy.deepcopy(c)
+    contexts = c["data"]["batch_contexts"]
+    c["optim"]["accumulate"] = level
+    c["optim"]["warmup_steps"] = max(1, WARMUP_CONTEXTS // (contexts * level))
+    c["optim"]["train_contexts"] = SETTINGS[c["run"]["test"]].train_contexts * budget
+    if budget > 1:
+        c["optim"]["repeat"] = True
+    n = c["optim"]["train_contexts"] // (contexts * level)
+    if c["trainable"]["mask"].get("average_from_step") is not None:
+        c["trainable"]["mask"]["average_from_step"] = n - round(neurons.AVERAGE_SHARE * n)
+    return c
+
+
+def named(c: dict, arm: str, seed: int | None = None, order: int | None = None) -> dict:
+    """``c`` renamed, with its seed and its data order set apart when given (they are one number in every earlier run)."""
+    c = copy.deepcopy(c)
+    if seed is not None:
+        c["run"]["seed"] = seed
+    if order is not None:
+        c["data"]["order_seed"] = order
+    k = round(c["eval"]["matched"]["target_l0"])
+    c["run"].update({"name": f"{c['run']['test']}-{arm}-K{k}-s{c['run']['seed']}", "arm": arm})
+    return c
+
+
+def setup_wave1(test: str = "il06") -> list[dict]:
+    """Part B, first wave, on Qwen3-0.6B:
+
+    - B3: the baseline at 64 a layer at both batch levels and the three rates, the same contexts read;
+    - B1: the baseline and the joint arm at 64 a layer (rate 1e-4, 8 contexts an update), each again with only the
+      seed changed and with only the data order changed;
+    - the mask alone at 64 a layer at its two rates, to choose the thresholds' rate for B4;
+    - B6: the baseline at 32, 128 and 256 a layer (rate 1e-4).
+    """
+    k = k_for(test, MAIN)
+    out = []
+    for level in LEVELS:
+        for rate in GRID:
+            arm = f"topk-rcorr-{tag(rate)}" if level == 1 else f"topk-rcorr-acc{level}-{tag(rate)}"
+            out.append(named(at_level(baseline(test, k, SEED, rate), level), arm))
+    base = at_level(baseline(test, k, SEED, 1e-4), 1)
+    out += [named(base, "topk-rcorr-lr0.0001-seedonly", seed=0, order=SEED), named(base, "topk-rcorr-lr0.0001-order0", order=0)]
+    both = at_level(joint(test, k, SEED, neurons.LR, 1e-4), 1)
+    both["log"]["probe"]["reference"] = None   # no mask-alone run exists at this count to compare the kept set with
+    out += [named(both, "joint-lr0.0001"), named(both, "joint-lr0.0001-seedonly", seed=0, order=SEED), named(both, "joint-lr0.0001-order0", order=0)]
+    out += [at_level(mask(test, k, SEED, rate, arm=f"mask-thr{rate:g}"), 1) for rate in (neurons.LR, SLOW_RATE)]
+    out += [named(at_level(baseline(test, k_for(test, count), SEED, 1e-4), 1), "topk-rcorr-lr0.0001") for count in COUNTS if count != MAIN]
+    return out

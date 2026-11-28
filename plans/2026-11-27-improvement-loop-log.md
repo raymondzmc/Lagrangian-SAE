@@ -304,3 +304,34 @@ curves to convergence, and the bypass check at the new counts. No new method is 
 
 **Cost:** B is quoted to the lead author before anything of it is launched (part F).
 
+## Section F replaced (28 Nov, 00:50 UTC): no waiting for approval
+
+The lead author replaced the amendment's section F and the brief's budget section: no approval is waited for; each
+round gets one line with its planned cost and is launched; machines are shut down as soon as their runs finish; a
+run that fails twice for the same reason is not tried a third time; three families without progress no longer
+ends the loop; the loop ends when the method is done as section A defines it, or at the cap.
+
+**The cap is blank in the text as it arrived (`$[CAP]`).** I read it as the account's remaining credit, which is
+what the lead author's first instruction named ("use the remaining budget in vast.ai"): **$177.22 at 00:28 UTC**,
+round 2's machines included. A round is shrunk or not launched if it would take the credit under **$5**, so that
+no machine is running when the account empties. This is my reading and the first thing to correct if it is wrong.
+The $30 line of "How the budget is read" above no longer applies.
+
+The quote for part B that was sent for approval at 00:45 UTC ($19, up to $33 with the 8x runs) stands as its
+planned cost; B's first wave is launched without waiting.
+
+## New skill text, the cap, and the state file (28 Nov, 00:55 UTC)
+
+- The lead author replaced the repo's `experiment-improvement-loop` skill. New in it: the state file
+  (`plans/2026-11-27-improvement-loop-state.md`, kept under 40 lines and re-read after any break), the set-up checks
+  as part of the procedure, verdicts only at matched tokens and above the noise, and the no-approval rules. The
+  section "In this repository" that I had added to the old copy is gone with the replacement.
+- **The hard cap is $200 from now**, set by the lead author. The account held $275.72 at 00:51 UTC (it was topped
+  up), so launching stops when a round would take the credit under $75.72. This replaces my reading of the blank
+  cap in the entry above.
+- **The lead author also asked for the brief to be replaced by an attached file, which I could not find.** The
+  folder held the skill only; the one file named `...-brief.md` on this laptop dates from 12:38 on 27 Nov, before
+  the amendment, and has neither section A nor section F. The brief in force is therefore the one in this repo
+  with Amendment 1 and the replaced section F, with the cap written into it.
+- Pushed to `origin` for the first time, on the lead author's instruction.
+

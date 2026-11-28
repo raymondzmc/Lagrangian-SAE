@@ -3,6 +3,7 @@
 ``check``: the full-size check (100 steps of three arms with the probe) -> configs/improve-check/
 ``round1``: the diagnosis -> configs/improve-r1/
 ``round2``: selections that start at magnitude ranking, the joint arm retuned, twice the steps -> configs/improve-r2/
+``setup1``: Amendment 1, part B, first wave (noise, batch level, the mask's rate, the bypass check) -> configs/improve-b1/
 Configs already written are left as they are.
 """
 
@@ -16,7 +17,8 @@ from lsae.experiments import improve
 WHAT = {"check": ("configs/improve-check", lambda runs: improve.timing_configs()),
         "round1": ("configs/improve-r1", lambda runs: improve.round1_configs(runs)),
         "round2": ("configs/improve-r2", lambda runs: improve.round2_configs(runs)),
-        "check2": ("configs/improve-check2", lambda runs: improve.check2_configs(runs))}
+        "check2": ("configs/improve-check2", lambda runs: improve.check2_configs(runs)),
+        "setup1": ("configs/improve-b1", lambda runs: improve.setup_wave1())}
 
 
 def main() -> None:

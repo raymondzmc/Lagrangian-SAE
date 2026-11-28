@@ -113,3 +113,26 @@ def test_round_2_changes_one_thing_in_each_run_and_keeps_the_scoring(tmp_path):
     assert sum(split) == 25816 and split[0] < 922 < split[-1]
     checks = improve.check2_configs(root)
     assert len(checks) == 4 and all(RunConfig.model_validate(c).n_steps == 100 and c["eval"]["split"] == "val" for c in checks)
+
+
+def test_part_b_first_wave_changes_only_what_each_run_names():
+    by = {c["run"]["name"]: c for c in improve.setup_wave1()}
+    assert len(by) == 16 and all(RunConfig.model_validate(c) for c in by.values())
+    assert improve.k_for("il06", 64) == 1792 and improve.share_of_layer("il06", 64) == pytest.approx(0.0208, abs=1e-4)
+    ref = by["il06-topk-rcorr-lr0.0001-K1792-s42"]
+    assert ref["trainable"]["mask"]["k"] == [64] * 28 and ref["optim"]["train_contexts"] == 40000
+    big = by["il06-topk-rcorr-acc4-lr0.0001-K1792-s42"]
+    assert big["optim"]["accumulate"] == 4 and RunConfig.model_validate(big).n_steps == 1250 and big["optim"]["warmup_steps"] == 25
+    assert big["optim"]["train_contexts"] == ref["optim"]["train_contexts"]                  # the same contexts read
+    assert {k: v for k, v in big["optim"].items() if k not in ("accumulate", "warmup_steps")} == {k: v for k, v in ref["optim"].items() if k not in ("accumulate", "warmup_steps")}
+    seed, order = by["il06-topk-rcorr-lr0.0001-seedonly-K1792-s0"], by["il06-topk-rcorr-lr0.0001-order0-K1792-s42"]
+    assert (seed["run"]["seed"], seed["data"]["order_seed"]) == (0, 42) and (order["run"]["seed"], order["data"]["order_seed"]) == (42, 0)
+    for other in (seed, order):                                                                 # nothing else differs
+        for section in ("trainable", "objective", "optim", "eval", "log"):
+            assert other[section] == ref[section]
+        assert {k: v for k, v in other["data"].items() if k != "order_seed"} == {k: v for k, v in ref["data"].items() if k != "order_seed"}
+    joint = by["il06-joint-lr0.0001-K1792-s42"]
+    assert joint["trainable"]["correction_lr"] == 1e-4 and joint["optim"]["lr"] == 0.1 and joint["log"]["probe"]["reference"] is None
+    assert joint["objective"]["terms"][0]["target"] == 1792.0
+    assert by["il06-mask-thr0.01-K1792-s42"]["optim"]["lr"] == 0.01 and by["il06-mask-thr0.1-K1792-s42"]["trainable"].get("correction") is None
+    assert [by[f"il06-topk-rcorr-lr0.0001-K{k}-s42"]["trainable"]["mask"]["k"][0] for k in (896, 3584, 7168)] == [32, 128, 256]

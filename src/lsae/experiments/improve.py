@@ -581,6 +581,11 @@ def setup17_configs(test: str = "il17") -> list[dict]:
         for rate in GRID:
             out.append(named(fresh(baseline(test, k_for(test, count), SEED, rate)), curve_arm("topk-rcorr", 1, rate)))
     out.append(named(fresh(baseline(test, k_for(test, MAIN), SEED, 1e-4)), "topk-rcorr-fresh-b1-lr0.0001-order0", order=0))
+    # the extension after the first seven (3e-5 was the best rate at 128 a layer, at the grid's edge, and the data
+    # order moved the run at 1e-4 by 4.7%): one rate lower at both counts, and the second data order at 3e-5
+    for count in (MAIN, 128):
+        out.append(named(fresh(baseline(test, k_for(test, count), SEED, 1e-5)), curve_arm("topk-rcorr", 1, 1e-5)))
+        out.append(named(fresh(baseline(test, k_for(test, count), SEED, 3e-5)), "topk-rcorr-fresh-b1-lr3e-05-order0", order=0))
     return out
 
 

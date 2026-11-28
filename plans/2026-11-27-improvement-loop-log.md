@@ -999,7 +999,7 @@ What each explanation's test showed:
 
 Cost so far: the ten short runs' machines, about $4.60; one machine still running.
 
-## Round 6 (launched 28 Nov, 19:25 UTC): the wider kernel on more seeds and counts
+## Round 6 (launched 28 Nov, 19:10 UTC): the wider kernel on more seeds and counts
 
 `configs/improve-r6/`, 11 runs, 40,000 fresh contexts:
 
@@ -1012,3 +1012,30 @@ Cost so far: the ten short runs' machines, about $4.60; one machine still runnin
 
 Planned cost: **$5.50**.
 
+## Qwen3-1.7B: the baseline's set-up, first seven runs (28 Nov, 17:47 to 19:22 UTC)
+
+`configs/improve-b17/`, top-k with the trained correction, 20,000 fresh contexts (5.1M tokens), 5,000 updates of
+two half-batches of 2 contexts, seed 42. Validation KL at exactly K (test beside it); postmortems and index lines
+written. Cost **$4.58** (planned $5).
+
+| Correction's rate | 64 a layer: validation (test) | 128 a layer: validation (test) | Spike windows (64, 128) |
+|---|---|---|---|
+| 3e-5 | 0.5689 (0.5698) | **0.4049** (0.4063) | 0, 0 |
+| 1e-4 | **0.5480** (0.5475) | 0.4363 (0.4371) | 13, 23 |
+| 3e-4 | 0.6673 (0.6590) | 0.5933 (0.5891) | 23, 15 |
+| 1e-4, data order 0 | 0.5739 (0.5748) | not run | 25 |
+
+- **The data order alone moves the run at 1e-4 by 4.7%** (0.5480 and 0.5739), against 1.4% on Qwen3-0.6B. The
+  prediction (within 3%) is refuted. The runs at 1e-4 and 3e-4 have spikes in 13 to 25 of 139 windows; the runs at
+  3e-5 have none on the same batches, so the spikes come from the rate with 4 contexts an update (inferred).
+- **At 128 a layer 3e-5 is the best rate, at the edge of the grid** (7.2% below 1e-4): the prediction "1e-4 is
+  best" is refuted there and, as that prediction said, the grid goes down by one value.
+- **At 64 a layer 1e-4 is 3.7% below 3e-5, inside the data-order noise:** not distinguishable from one run each.
+- Every run is under-trained (validation still falling by 2.9% to 11.8% over the last 20% of tokens) and none
+  memorises (validation 3.4% to 7.9% below training).
+
+**Extension (4 runs, planned $3, launched now):** 1e-5 at 64 and at 128; the second data order at 3e-5 at 64 and
+at 128. Rule fixed before they run: the baseline's rate at each count is the one with the lowest validation KL at
+exactly K, averaged over the data orders run at that rate. Nothing in the baseline draws random numbers, so a
+run with data order 0 is also its seed 0. The noise line for this model is set from the pair at the chosen rate.
+No method run on this model before the method passes at 128 on Qwen3-0.6B (round 6).

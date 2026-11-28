@@ -1,59 +1,35 @@
-# Improvement loop: state (updated 28 Nov 2026, 17:20 UTC)
+# Improvement loop: state (updated 28 Nov 2026, 19:45 UTC)
 
-Re-read in this order after any break: the brief with its amendments (`2026-11-27-improvement-loop.md`), this file,
-`runs/INDEX.md`, the last round in the round log (`2026-11-27-improvement-loop-log.md`), `runs/SCHEMA.md`.
+Re-read after any break: the brief with its amendments, this file, `runs/INDEX.md`, the log's last round, `runs/SCHEMA.md`.
 
 ## Rules in force that differ from the skill's defaults
 
 - **No approvals.** Plan a round, post one line with its planned cost, launch, write the postmortems, go on.
-- **Hard cap $200 from 28 Nov 00:51 UTC**, when the account held $275.72: stop launching when credit would fall
-  under **$75.72**. Check the balance before every launch; shrink a round that would pass the cap.
-- Machines are destroyed as soon as their runs are verified on the laptop. A run that fails twice for the same
-  reason is not tried a third time. Three families without progress does not end the loop.
-- **Settings (Amendment 1, A):** 32, 64, 128, 256 neurons a layer a token (K = 896, 1,792, 3,584, 7,168); main 64;
-  30% kept as one reference cell on seed 42. Done: beats the fairly tuned baseline at 64 and 128 on both models
-  over three seeds (lower in every seed, 15% lower on average) and not worse on average at 32 and 256.
-- **Set-up before methods (B):** no new method until B1 to B6 are done. A single-seed difference under three times
-  the paired noise is "not distinguishable" (twice the spread for three-seed means).
-- **Verdicts (C):** only at matched tokens, both arms' final slopes stated; "under-trained" if still improving;
-  a plateau is checked at a second rate.
-- **Candidates after B (D):** (1) rank by a learned per-neuron scale inside each layer, from the trained baseline,
-  the multiplier kept so the split across layers is learned; (2) the learned split alone.
-- Everything is chosen on validation KL at exactly K (`validation_at_k`), never on test.
-- Commit and push the records after every run; no Claude or Anthropic author line.
+- **Hard cap $200 from 28 Nov 00:51 UTC** (credit then $275.72): no launch that takes credit under **$75.72**; check the balance before every launch. Machines destroyed as soon as their runs are verified here. A run failing twice for one reason is not retried. Three families without progress does not end the loop.
+- **Settings (A):** 32, 64, 128, 256 neurons a layer a token (K = 896, 1,792, 3,584, 7,168); main 64. Done: beats the fairly tuned baseline at 64 and 128 on both models over three seeds (lower in every seed, 15% lower on average) and not worse on average at 32 and 256.
+- **Set-up before methods (B)**, on each model. A single-seed difference under three times the paired noise is "not distinguishable".
+- **Verdicts (C):** at matched tokens, both arms' final slopes stated, "under-trained" if still improving.
+- Everything is chosen on validation KL at exactly K (`validation_at_k`), never on test. Commit and push the records after every run; no Claude or Anthropic author line. No tracked edits while a launch ships.
 
 ## Now
 
-- **Part B closed. Rounds 1 to 4 closed** (log). Set-up on Qwen3-0.6B: 8 contexts an update; the correction at
-  1e-4; the extended token file, every context once; validation KL at exactly K (592 contexts); noise lines 4.3%
-  (one seed), 2.9% (three-seed means); every run is under-trained, so verdicts name tokens and slopes.
-- **The kept form:** the joint arm with thresholds measured in the layer's cut-off (`mask.units: layer_cut`), all
-  starting at 1, rate 0.005, the multiplier, the correction at 1e-4. No trained numbers beyond the old arm's.
-  **Test KL at 40,000 contexts, three seeds:** 64 a layer: 16.1% below the baseline, lower in every seed: beats.
-  128 a layer: 13.0% below, lower in every seed: neither. Seed 42: 32 a layer 15.3% below; 256 a layer 12.2%.
-- **Open question for the lead author (in the log, round 3):** mask arms keep K a token on average, the baseline
-  exactly K at every token; most of the lead comes from that freedom. Working under "K on average".
-- **Round 5** (11 runs, `configs/improve-r5/`, label `ilr5`, collector `logs/collect-ilr5.log`, results only):
-  launched 17:09 UTC; one queue moved twice to a new machine (set-up failures), running since 17:14. Short runs end
-  about 19:05 UTC, the 160,000-context run about 20:15. Single changes to the kept form at 128 a layer.
-- **Qwen3-1.7B set-up:** 100-step check running (label `ilc17`, since 17:11 UTC); then `configs/improve-b17/`
-  (7 baseline runs: three rates at 64 and 128 a layer, the data-order pair), planned $5.
+- **Qwen3-0.6B set-up (part B, closed):** 8 contexts an update, correction 1e-4, 40,000 fresh contexts, noise lines 4.3% (one seed) and 2.9% (three-seed means); every run under-trained.
+- **Kept form:** joint arm, thresholds in the layer's cut-off (`mask.units: layer_cut`), all from 1, rate 0.005, one-sided multiplier, correction 1e-4, and since round 5 kernel width 0.5 (`mask.bandwidth`). With width 0.2 (round 4, test, three seeds): 64 a layer 16.1% below the baseline, every seed: beats. 128 a layer 13.0%: neither. Seed 42: 32 a layer 15.3%, 256 a layer 12.2%.
+- **Open for the lead author (log, round 3):** mask arms keep K a token on average, the baseline exactly K at every token; most of the lead comes from that. Working under "K on average".
+- **Round 6** (`configs/improve-r6/`, 11 runs, label `ilr6`, `logs/collect-ilr6.log`): launched 19:10 UTC, ends about 21:00. Width 0.5 on seeds 0 and 1 at 128, three seeds at 64, seed 42 at 32 and 256; at 128 width 1.0, width 0.5 with correction 3e-5, width 0.5 with thresholds 0.01; thresholds untrained at 64 (ablation).
+- **Round 5's last run** (round 4's kept form at 160,000 contexts; label `ilr5`, machine 63050108): ends about 20:15 UTC.
+- **Qwen3-1.7B baseline set-up** (`configs/improve-b17/`): first seven runs read (log). Best rate 1e-4 at 64 (0.5480), 3e-5 at 128 (0.4049, grid edge); data order moves a run at 1e-4 by 4.7%. Extension of four runs (label `ilb17b`, launched about 19:50 UTC, ends about 21:25): 1e-5 at both counts, data order 0 at 3e-5 at both.
 
 ## Waiting for a postmortem
 
-- Round 5's 11 runs; the two check runs on Qwen3-1.7B (read, no postmortem); then the seven set-up runs.
+- Round 5's long run; round 6's 11 runs; the four extension runs on Qwen3-1.7B.
 
 ## Next three actions
 
-1. When the 1.7B check is in: read it (files, digest, probe overhead under 10%, memory), launch `improve-b17`.
-2. Round 5: digests, postmortems, verdicts, index, log. Choose on validation what goes into the kept form at 128;
-   run the chosen form on seeds 0 and 1 at 128 (and at 64 if it changed) and apply the pass rule on test.
-3. If 128 passes on Qwen3-0.6B: seeds 0 and 1 at 32 and 256, the remove-one ablation, then the kept form on
-   Qwen3-1.7B at 64 and 128 (three seeds) against its tuned baseline. If it does not: the cross-run review and the
-   next family.
+1. Round 6: digests, postmortems (validation first), verdicts, index, log. Pass rule on test at 128 over three seeds for width 0.5 (baseline 0.3303/0.3359/0.3287); re-check 64 (baseline 0.4282/0.4326/0.4323).
+2. If 128 passes: seeds 0 and 1 at 32 and 256 (both arms) on Qwen3-0.6B; the kept form on Qwen3-1.7B at 64 and 128 on three seeds against the baseline at its chosen rate, with the same grid of the correction's rate on seed 42. If not: cross-run review, next lever or family.
+3. Qwen3-1.7B extension: read, choose the baseline's rate at each count (lowest validation KL averaged over data orders), set the noise line.
 
 ## Money
 
-- Before the cap was set: $11.32.
-- Under the $200 cap (from 28 Nov 00:51 UTC, credit then $275.72; floor $75.72): $57.30 spent by 17:05 UTC
-  (credit $218.42). Round 5 (planned $6.50) and the 1.7B check running.
+- Before the cap: $11.32. Under the cap: $69.64 spent by 19:40 UTC (credit $206.08, floor $75.72). Running: round 6 (planned $5.50), round 5's long run, the 1.7B extension (planned $3).

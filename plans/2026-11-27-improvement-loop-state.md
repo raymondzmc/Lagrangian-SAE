@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 28 Nov 2026, 19:45 UTC)
+# Improvement loop: state (updated 28 Nov 2026, 19:40 UTC)
 
 Re-read after any break: the brief with its amendments, this file, `runs/INDEX.md`, the log's last round, `runs/SCHEMA.md`.
 
@@ -18,18 +18,19 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 - **Open for the lead author (log, round 3):** mask arms keep K a token on average, the baseline exactly K at every token; most of the lead comes from that. Working under "K on average".
 - **Round 6** (`configs/improve-r6/`, 11 runs, label `ilr6`, `logs/collect-ilr6.log`): launched 19:10 UTC, ends about 21:00. Width 0.5 on seeds 0 and 1 at 128, three seeds at 64, seed 42 at 32 and 256; at 128 width 1.0, width 0.5 with correction 3e-5, width 0.5 with thresholds 0.01; thresholds untrained at 64 (ablation).
 - **Round 5's last run** (round 4's kept form at 160,000 contexts; label `ilr5`, machine 63050108): ends about 20:15 UTC.
-- **Qwen3-1.7B baseline set-up** (`configs/improve-b17/`): first seven runs read (log). Best rate 1e-4 at 64 (0.5480), 3e-5 at 128 (0.4049, grid edge); data order moves a run at 1e-4 by 4.7%. Extension of four runs (label `ilb17b`, launched about 19:50 UTC, ends about 21:25): 1e-5 at both counts, data order 0 at 3e-5 at both.
+- **Qwen3-1.7B baseline set-up** (`configs/improve-b17/`): first seven runs read (log). Best rate 1e-4 at 64 (0.5480), 3e-5 at 128 (0.4049, grid edge); data order moves a run at 1e-4 by 4.7%. Extension of four runs (label `ilb17b`, launched 19:30 UTC, ends about 21:00): 1e-5 at both counts, data order 0 at 3e-5 at both.
+- **Round 7, first part** (`configs/improve-r7/`, label `ilr7`): the baseline's seeds 0 and 1 at 32 and 256 a layer, four machines, launched about 19:45 UTC (planned $2).
 
 ## Waiting for a postmortem
 
-- Round 5's long run; round 6's 11 runs; the four extension runs on Qwen3-1.7B.
+- Round 5's long run; round 6's 11 runs; the four extension runs on Qwen3-1.7B; the four baseline seeds at 32 and 256.
 
 ## Next three actions
 
 1. Round 6: digests, postmortems (validation first), verdicts, index, log. Pass rule on test at 128 over three seeds for width 0.5 (baseline 0.3303/0.3359/0.3287); re-check 64 (baseline 0.4282/0.4326/0.4323).
-2. If 128 passes: seeds 0 and 1 at 32 and 256 (both arms) on Qwen3-0.6B; the kept form on Qwen3-1.7B at 64 and 128 on three seeds against the baseline at its chosen rate, with the same grid of the correction's rate on seed 42. If not: cross-run review, next lever or family.
+2. If 128 passes: the kept form's seeds 0 and 1 at 32 and 256 on Qwen3-0.6B; the kept form on Qwen3-1.7B at 64 and 128 on three seeds against the baseline at its chosen rate, with the same grid of the correction's rate on seed 42. If not: cross-run review, next lever or family.
 3. Qwen3-1.7B extension: read, choose the baseline's rate at each count (lowest validation KL averaged over data orders), set the noise line.
 
 ## Money
 
-- Before the cap: $11.32. Under the cap: $69.64 spent by 19:40 UTC (credit $206.08, floor $75.72). Running: round 6 (planned $5.50), round 5's long run, the 1.7B extension (planned $3).
+- Before the cap: $11.32. Under the cap: $69.64 spent by 19:40 UTC (credit $206.08, floor $75.72). Running: round 6 (planned $5.50), round 5's long run, the 1.7B extension (planned $3), round 7's baselines (planned $2).

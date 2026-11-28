@@ -1039,3 +1039,10 @@ at 128. Rule fixed before they run: the baseline's rate at each count is the one
 exactly K, averaged over the data orders run at that rate. Nothing in the baseline draws random numbers, so a
 run with data order 0 is also its seed 0. The noise line for this model is set from the pair at the chosen rate.
 No method run on this model before the method passes at 128 on Qwen3-0.6B (round 6).
+
+## Round 7, first part (28 Nov, 19:40 UTC): the baseline's seeds 0 and 1 at 32 and 256 a layer
+
+"Not worse on average at 32 and 256" needs three seeds of both arms there; the baseline has seed 42 only (0.5481
+and 0.2612 on validation). Its seeds 0 and 1 do not depend on which form of the method is kept, so they run now
+(`configs/improve-r7/`, 4 runs, 40,000 fresh contexts, label `ilr7`). The method's seeds follow when round 6 has
+fixed its form. Planned cost: **$2**.

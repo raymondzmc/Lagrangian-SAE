@@ -1,0 +1,111 @@
+run:
+  name: il06-topk-rcorr-fresh-b1-lr0.0001-K896-s1
+  test: il06
+  arm: topk-rcorr-fresh-b1-lr0.0001
+  seed: 1
+  out_dir: runs
+  device: cuda
+model:
+  name: Qwen/Qwen3-0.6B
+site: null
+data:
+  token_file: data/tokens/openwebtext-qwen2.5-c256-s42-300k.npy
+  token_sha256: f21781738535a4d22329ace6549e365e762fba0327e0ca7fbb9e641c57d5cbea
+  train:
+  - 0
+  - 40000
+  val:
+  - 40000
+  - 41000
+  test:
+  - 41000
+  - 43000
+  batch_contexts: 8
+  drop_first_position: true
+  order_seed: 1
+  train_more:
+  - 43000
+  - 300000
+trainable:
+  kind: neuron_mask
+  calibration_batches: 16
+  off_value: mean
+  mask:
+    kind: topk_layer
+    k:
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+    - 32
+  correction: recon_skip
+  train: correction
+objective:
+  terms: []
+optim:
+  lr: 0.0001
+  betas:
+  - 0.9
+  - 0.999
+  eps: 1.0e-08
+  schedule: cosine
+  warmup_steps: 100
+  min_lr_factor: 0.1
+  max_grad_norm: null
+  train_contexts: 40000
+  accumulate: 1
+  repeat: false
+log:
+  every_steps: 1
+  checkpoint_every_steps: null
+  validate_at:
+  - 0.9
+  - 1.0
+  probe:
+    rows:
+    - 40992
+    - 41000
+    deep_points: 14
+    final_rows:
+    - 40400
+    - 40992
+    reference: null
+  snapshot_at:
+  - 0.01
+  - 0.031623
+  - 0.1
+  - 0.316228
+  - 1.0
+eval:
+  split: test
+  contexts: 2000
+  batch_contexts: 8
+  spliced_loss: false
+  matched:
+    target_l0: 896.0
+    split: val
+    contexts: 400
+    tolerance: 0.001

@@ -623,3 +623,13 @@ def round6_configs(test: str = "il06") -> list[dict]:
     frozen["trainable"]["mask"]["average_from_step"] = None
     out.append(frozen)
     return out
+
+
+# ----------------------------------------------------------------------------------- round 7: the other seeds at 32 and 256 a layer
+
+
+def edge_baselines(test: str = "il06") -> list[dict]:
+    """The baseline's seeds 0 and 1 at 32 and at 256 a layer ("not worse on average" there needs three seeds of both
+    arms). They do not depend on which form of the method is kept, so they run while round 6 trains."""
+    return [named(fresh(at_level(baseline(test, k_for(test, count), seed, 1e-4), 1)), curve_arm("topk-rcorr", 1, 1e-4))
+            for count in (32, 256) for seed in neurons.SEEDS[1:]]

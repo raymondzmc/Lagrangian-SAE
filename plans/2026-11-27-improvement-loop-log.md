@@ -1137,3 +1137,41 @@ and the count is free to vary by token. Both versions are reported; the tracked 
 judged against. Same runs as before: Qwen3-0.6B 12 (`configs/improve-cutoff/*track*`, label `ilct06`), planned
 **$5**; Qwen3-1.7B 8 (`configs/improve-cutoff17/*track*`, label `ilct17`), planned **$7**. Launched 21:30 UTC;
 credit $182.75.
+
+## Round 6: result, and the form frozen (28 Nov, 21:50 UTC; 11 runs, postmortems and index lines written)
+
+Qwen3-0.6B, 40,000 fresh contexts. Mask arms keep K neurons a token **on average over tokens**; top-k keeps the
+same count at every token. Validation KL (test beside it). Cost $4.79 (one machine lost its network; its two runs
+were run again).
+
+| Neurons a layer | Seed | Top-k with the correction | Kept form, width 0.2 | Kept form, width 0.5 |
+|---|---|---|---|---|
+| 32 | 42 | 0.5481 (0.5413) | 0.4619 (0.4586) | 0.4585 (0.4544) |
+| 64 | 42 | 0.4304 (0.4282) | 0.3581 (0.3570) | 0.3605 (0.3573) |
+| 64 | 0 | 0.4337 (0.4326) | 0.3673 (0.3667) | 0.3750 (0.3737) |
+| 64 | 1 | 0.4357 (0.4323) | 0.3644 (0.3616) | 0.3628 (0.3587) |
+| 128 | 42 | 0.3339 (0.3303) | 0.2898 (0.2872) | 0.2837 (0.2823) |
+| 128 | 0 | 0.3379 (0.3359) | 0.2893 (0.2880) | 0.2910 (0.2899) |
+| 128 | 1 | 0.3302 (0.3287) | 0.2909 (0.2906) | 0.2869 (0.2846) |
+| 256 | 42 | 0.2612 (0.2565) | 0.2260 (0.2252) | 0.2271 (0.2236) |
+
+- **The kernel's width is not a lever.** On validation, width 0.5 against 0.2: -0.7% at 32, +0.8% at 64 (three
+  seeds), -1.0% at 128 (three seeds), +0.5% at 256. Round 5's 2.1% at 128 on seed 42 does not hold on the other
+  seeds. Width 1.0 at 128: 0.2843, +0.2% against 0.5. Mean over the four counts: 0.5 is 0.1% lower, which is not
+  distinguishable. **Frozen at 0.5** (lowest on validation by that margin; 0.2 is equivalent and is reported).
+- Width 0.5 with the correction at 3e-5: 0.2839 (+0.1%); with the thresholds at 0.01: 0.2877 (+1.4%). Neither is
+  worth 3%; discarded (Amendment 2, C).
+- **Pass rule on test against top-k with the correction, width 0.5, three seeds:** 64 a layer: -16.6%, -13.6%,
+  -17.0%; means 0.3632 against 0.4310, **-15.7%: beats.** 128 a layer: -14.5%, -13.7%, -13.4%; means 0.2856
+  against 0.3316, **-13.9%: neither**, reported as it is. (Width 0.2: -16.1% and -13.0%.) Seed 42: 32 a layer
+  -16.1%, 256 a layer -12.8%. Every arm is still improving at the end (under-trained).
+- The thresholds left untrained at 64 a layer (the cut-off baseline as first built): 0.4045 (0.4039), 6.0% below
+  top-k; its count drifted to 1.35 times K (previous section), so it is not yet the ablation.
+
+**The frozen form:** per-neuron thresholds in the layer's cut-off, all from 1, rate 0.005, kernel width 0.5,
+one-sided multiplier, the correction at 1e-4. No further single-change rounds on Qwen3-0.6B.
+
+Launched next: Amendment 2, E (`configs/improve-e/`, 6 runs, label `ile`: the frozen form without the correction,
+the earlier mask alone, top-k alone, at 64 and 128, seed 42), planned **$2.50**; and D's first step
+(`configs/improve-d17/`, 8 runs, label `ild17`: the frozen form on Qwen3-1.7B on the four rates of the correction
+at 64 and 128, seed 42), planned **$7**.

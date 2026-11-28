@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 28 Nov 2026, 21:30 UTC)
+# Improvement loop: state (updated 28 Nov 2026, 21:52 UTC)
 
 Re-read after any break: the brief with its amendments, this file, `runs/INDEX.md`, the log's last round, `runs/SCHEMA.md`. Update and push this file at every launch.
 
@@ -14,23 +14,22 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 ## Now
 
 - **Qwen3-0.6B set-up (closed):** 8 contexts an update, correction 1e-4, 40,000 fresh contexts; noise lines 4.3% (one seed), 2.9% (three-seed means); every run under-trained.
-- **Kept form:** joint arm, thresholds in the layer's cut-off (`mask.units: layer_cut`), all from 1, rate 0.005, one-sided multiplier, correction 1e-4, kernel width 0.5 since round 5 (`mask.bandwidth`; round 6 decides between 0.5 and 1.0 on validation, then the form is frozen). With width 0.2 (round 4, test, three seeds): 64 a layer 16.1% below top-k with the correction, every seed: beats. 128 a layer 13.0%: neither. Seed 42: 32 a layer 15.3%, 256 a layer 12.2%.
-- **Round 6** (`configs/improve-r6/`, 11 runs, label `ilr6`, six machines, `logs/collect-ilr6.log`): launched 19:10 UTC, ends about 21:00. Width 0.5 on seeds 0 and 1 at 128, three seeds at 64, seed 42 at 32 and 256; at 128 width 1.0, width 0.5 with correction 3e-5, width 0.5 with thresholds 0.01; at 64 the thresholds untrained (which is Amendment 2's cut-off baseline at 1e-4, seed 42).
+- **Frozen form (round 6, 21:50 UTC):** joint arm, thresholds in the layer's cut-off (`mask.units: layer_cut`), all from 1, rate 0.005, one-sided multiplier, correction 1e-4, kernel width 0.5 (0.2 is equivalent on validation). Test, three seeds, against top-k with the correction: 64 a layer -15.7%, every seed: beats; 128 a layer -13.9%: neither, reported as it is. Seed 42: 32 a layer -16.1%, 256 a layer -12.8%. No more single-change rounds on Qwen3-0.6B.
+- **Launched 21:55 UTC:** E's reference on Qwen3-0.6B (`configs/improve-e/`, 6 runs, label `ile`, three machines, ends about 23:30) and the frozen form on Qwen3-1.7B on four rates at 64 and 128, seed 42 (`configs/improve-d17/il17-joint-cut*`, 8 runs, label `ild17`, eight machines, ends about 23:30).
 - **Round 5's long run read (20:00 UTC):** round 4's form at 160,000 contexts, 64 a layer: validation 0.2944, -16.1% against top-k at the same tokens; the lead holds.
 - **Qwen3-1.7B top-k set-up closed (21:00 UTC, log):** rate 1e-4 at 64 a layer, 3e-5 at 128 (32 and 256 take their neighbour's); data-order noise up to 4.7%, so only three-seed results are read on this model. Its seed 1 at 64 and 128 and seed 42 at 32 and 256 (`configs/improve-d17/`, label `ild17t`, four machines) launched 21:05 UTC, end about 22:35.
 - **Round 7, first part, read (20:36 UTC):** top-k's seeds 0 and 1 at 32 and 256 a layer, all within 3% of seed 42 (log).
 - **Cut-off baseline (Amendment 2, B):** as first built (19 runs, in, postmortems owed) its count drifts to 1.1 to 1.8 times K while the correction trains, so it is scored far from where it trained (log). Run again with the cut-off kept calibrated (`mask.track_cut: 0.05`): Qwen3-0.6B 12 runs (label `ilct06`, six machines), Qwen3-1.7B 8 runs (label `ilct17`, eight machines), launched 21:30 UTC, end about 23:15.
-- **Round 6, two runs again** (label `ilr6b`, two machines, launched 20:22 UTC, ends about 21:15): width 0.5 at 64 seed 42 and width 1.0 at 128; their first machine lost its network before training and was dropped.
 
 ## Waiting for a postmortem
 
-- Nothing finished is unread. Running, postmortems due as they land: round 6's 11, top-k's last 4 on 1.7B, the cut-off baseline's 19.
+- In and unread beyond validation: the cut-off baseline as first built (10 on Qwen3-0.6B, 8 on Qwen3-1.7B). Running: top-k's last 4 on 1.7B, the tracked cut-off baseline's 20, E's 6, the frozen form's 8 on 1.7B.
 
 ## Next three actions
 
-1. Read what lands first (round 5's long run about 20:15, round 7's four top-k seeds about 20:35): digests, postmortems, index, log.
-2. Round 6 when it lands: digests, postmortems (validation first), index, log; fix the kernel's width on validation and freeze the form; report against both baselines at 64 and 128 (three seeds, test).
-3. After round 6: E's reference (the frozen form without the correction, 64 and 128) and the frozen form on Qwen3-1.7B (D) on the four rates at seed 42; read the 1.7B extension and fix top-k's rate per count; then seeds for every arm there.
+1. Postmortems and index lines for the 18 as-built cut-off runs (from validation first).
+2. As sets land: top-k's last four on 1.7B (about 22:35), the tracked cut-off baseline (about 23:15), E and the frozen form's grid on 1.7B (about 23:30). Fix each arm's rate on 1.7B on validation, then launch seeds 0 and 1 at 64 and 128 and seed 42 at 32 and 256 for the frozen form and the tracked cut-off there; on Qwen3-0.6B repeat the tracked cut-off's seeds if its grid does not pick 1e-4.
+3. F on both models: the remove-one ablation (thresholds' training: the tracked cut-off; cut-off units: the old joint arm; the correction: E) and the frozen form at 160,000 contexts at 128 with both baselines at the same tokens. Then the final report, every table against both baselines and with the best exact-count form.
 
 ## Money
 

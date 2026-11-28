@@ -685,7 +685,7 @@ def cutoff17_configs(test: str = "il17") -> list[dict]:
     return [cutoff_baseline(test, count, SEED, rate) for count in (MAIN, 128) for rate in GRID17]
 
 
-FROZEN_WIDTH: float | None = None     # the kernel's width of the frozen form: set from round 6's validation numbers
+FROZEN_WIDTH: float | None = 0.5      # the kernel's width of the frozen form, from round 6's validation numbers (0.2 is equivalent: log)
 
 
 def _width() -> float:

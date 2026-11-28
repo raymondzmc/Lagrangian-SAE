@@ -782,3 +782,98 @@ Not a new idea: the same change on more seeds and counts, so that the pass rule 
 
 Planned cost: **$5.50**.
 
+## Round 3: result (28 Nov, 16:00 UTC; all 9 runs, postmortems and index lines written)
+
+64 neurons a layer, seed 42, part B's set-up. Validation KL at exactly K; test KL beside it. Every run is still
+improving over its last 20% of tokens (by 2% to 5%), so each line is a comparison at the stated number of tokens,
+flagged under-trained.
+
+From the start, 40,000 contexts (baseline 0.4304, test 0.4282):
+
+| Run | Validation | Against the baseline | Against the old joint arm | Test | Verdict |
+|---|---|---|---|---|---|
+| Old joint arm (reference) | 0.3807 | 11.6% lower | | 0.3769 | |
+| Cut-off thresholds, rate 0.005 | **0.3581** | **16.8% lower** | 5.9% lower | 0.3570 | keep |
+| Cut-off thresholds, rate 0.002 | 0.3755 | 12.8% lower | 1.4% lower (n.d.) | 0.3735 | discard |
+| One threshold a layer | 0.3906 | 9.3% lower | 2.6% higher (n.d.) | 0.3873 | discard |
+| D2: learned split, same count at every token, rate 0.01 | 0.4221 | 1.9% lower (n.d.) | 10.9% higher | 0.4177 | discard |
+| D2, rate 0.03 | 0.4238 | 1.5% lower (n.d.) | 11.3% higher | 0.4201 | discard |
+
+From the finished baseline, 40,000 more contexts at the floor rate (80,000 in all):
+
+| Run | Validation | Against the continued baseline | Test | Verdict |
+|---|---|---|---|---|
+| Baseline continued | 0.3996 | | 0.3984 | baseline |
+| D2 continued | 0.3859 | 3.4% lower (n.d.) | 0.3839 | discard |
+| D1 (scale per neuron + split), rate 0.001 | 0.3762 | 5.9% lower | 0.3740 | discard |
+| D1, rate 0.003 | 0.3764 | 5.8% lower | 0.3737 | discard |
+
+("n.d.": not distinguishable, under the 4.3% line for one seed. For scale at 80,000 contexts on one schedule: the
+baseline is at 0.3978 and the old joint arm at 0.3394.)
+
+What each explanation's test showed:
+
+- **S (the lead is the split of K across layers): refuted at 64 a layer.** D2 learns a strong split (19 to 179
+  neurons a layer against 64) with a clear gradient and is within 2% of the baseline, from the start and from the
+  finished baseline. Round 1's small numbers for copied splits at 154 a layer pointed the same way and were
+  inside the noise.
+- **V (the lead needs the count to vary by token): supported.** One threshold a layer keeps the largest
+  magnitudes inside each layer and learns the same kind of split as D2, but its count varies from token to token
+  (spread 344 around 1,792): it is 9.3% below the baseline, and 7.5% below D2. That difference is what a count
+  free to vary by token is worth here.
+- **N (the choice of neurons inside a layer): supported for the cut-off form.** The cut-off thresholds are 8.3%
+  below one threshold a layer; the old joint arm is level with it (2.6%, n.d.). So per-neuron thresholds add
+  something beyond a split and a free count only when they start at the layer's cut-off.
+- **F (the start): supported.** The cut-off thresholds are 5.9% below the old joint arm at rate 0.005. At rate
+  0.002 the gain is lost because the count falls 6.6% under K: the multiplier only bounds the count from above.
+- **D1 as the amendment words it** (rank inside each layer by a trained scale, the multiplier kept, the split
+  learned, from the trained baseline): it works and does no harm at rates 0.001 and 0.003, 5.9% below the
+  continued baseline. With the same count at every token it stays about 10% behind the old joint arm.
+- **The warm start, done without a second warm-up, is sound:** the continued baseline equals the one-schedule
+  run at the same tokens (0.3996 against 0.3978).
+
+**Something the lead author should see.** The baseline keeps exactly K neurons at every token. The mask arms keep
+K per token **on average over tokens**: the scoring solves one scale so that the mean count is K, and the count
+at a single token varies (standard deviation 350 to 450 around 1,792 at 64 a layer). Round 3 shows that this
+freedom is where most of the lead comes from: the forms with the same count at every token (D2, D1) gain 2% to
+6%, the forms with a varying count 9% to 17%. Rule 1 of the brief says "test KL at exactly K neurons per token".
+Every mask number of this project, including the brief's own table, has been scored at K on average, so I keep
+working under that reading; if "exactly K" is meant at every token, the candidates to carry forward are D1 and D2
+and the method is not near done.
+
+### Cross-run table, round 3 (final values)
+
+| run | validation KL at K | against baseline | falling at the end | selection at 90% (step) | re-mixing at 90% (step) | selection moved | overlap with top-k | inside own-count top-k | overlap with reference mask | bypass share | kept-neuron share | re-mixing change | half-batch sign agreement | scale for exactly K |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| il06-topk-rcorr-fresh-b1-lr0.0001-K1792-s42 | 0.430 | - | -1.8% | - | 2300 | - | 1.00 | 1.00 | - | 0.0701 | 0.565 | 18.4 | - | 1.00 |
+| il06-joint-fresh-b1-lr0.0001-K1792-s42 | 0.381 | -11.6% | -1.4% | 1900 | 2450 | 0.986 | 0.418 | 0.725 | - | 0.0617 | 0.582 | 15.8 | 0.499 | 0.997 |
+| il06-joint-cut-thr0.002-fresh-b1-K1792-s42 | 0.375 | -12.8% | -2.7% | 650 | 2200 | 0.262 | 0.594 | 0.923 | - | 0.0671 | 0.579 | 17.6 | 0.502 | 0.960 |
+| il06-joint-cut-thr0.005-fresh-b1-K1792-s42 | 0.358 | -16.8% | -3.4% | 850 | 2200 | 0.302 | 0.545 | 0.863 | - | 0.0644 | 0.584 | 17.0 | 0.500 | 0.995 |
+| il06-joint-layerthr-fresh-b1-K1792-s42 | 0.391 | -9.3% | -2.7% | 460 | 2350 | 0.465 | 0.508 | 1.00 | - | 0.0645 | 0.586 | 17.3 | 0.643 | 1.00 |
+| il06-scaled-split-cont-lr0.001-K1792-s42 | 0.376 | -5.9% | -1.8% | 4250 | - | 0.0794 | 0.564 | 0.902 | - | 0.0695 | 0.563 | 18.9 | 0.502 | 1.00 |
+| il06-scaled-split-cont-lr0.003-K1792-s42 | 0.376 | -5.8% | -0.7% | 3850 | - | 0.172 | 0.533 | 0.830 | - | 0.0697 | 0.564 | 18.8 | 0.499 | 1.00 |
+| il06-split-cont-lr0.01-K1792-s42 | 0.386 | -3.4% | +0.4% | 650 | - | 0.330 | 0.558 | 1.00 | - | 0.0697 | 0.560 | 18.9 | 0.786 | 1.00 |
+| il06-split-lr0.01-fresh-b1-K1792-s42 | 0.422 | -1.9% | -1.7% | 1150 | 2350 | 0.398 | 0.510 | 1.00 | - | 0.0643 | 0.584 | 17.7 | 0.893 | 1.00 |
+| il06-split-lr0.03-fresh-b1-K1792-s42 | 0.424 | -1.5% | -2.2% | 430 | 2350 | 0.399 | 0.510 | 1.00 | - | 0.0645 | 0.582 | 17.7 | 0.679 | 1.00 |
+| il06-topk-rcorr-cont-K1792-s42 | 0.400 | - | -0.4% | - | - | - | 1.00 | 1.00 | - | 0.0733 | 0.549 | 19.2 | - | 1.00 |
+
+### Decision
+
+- **Kept:** thresholds measured in the layer's cut-off, rate 0.005, with the multiplier. Round 4 (launched 15:06
+  UTC) applies the pass rule to it: three seeds at 64 and at 128 a layer, 32 and 256, and the rate 0.01.
+- **Discarded:** D2; D1 as the route to done; one threshold a layer; the rate 0.002.
+- **Follow-up from this round:** the count's control (a two-sided term, so a slow threshold rate cannot leave the
+  count under K) is the next single change to test on the kept form, if round 4 leaves a gap to close.
+
+### Untested assumptions after round 3
+
+- That K on average over tokens is an acceptable reading of "exactly K neurons per token" (see above).
+- That the cut-off form's gain holds on seeds 0 and 1, at 128 a layer, and on Qwen3-1.7B.
+- That 40,000 contexts is representative for the cut-off form as it was for the old arm (B5 covered the old arm
+  only; the kept form needs its own point at a longer length).
+- That the correction's rate 1e-4, tuned for the baseline and the old arm, is also right for the cut-off form.
+
+### Cost
+
+Round 3: $3.71 against $5 planned.
+

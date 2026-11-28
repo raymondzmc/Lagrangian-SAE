@@ -35,12 +35,12 @@ Candidate D1 of Amendment 1 as worded: rank inside each layer by a learned scale
 
 | quantity | this run | baseline | mask alone | previous best |
 |---|---|---|---|---|
-| validation KL at exactly K (nats; lower is better) | 0.376 | - (not scored) [-] | - | 0.430 [-12.6%] |
-| probe validation_kl_at_exactly_k, final step (nats; lower is better) | 0.360 | 0.417 [-13.7%] | - | 0.422 [-14.9%] |
-| probe validation_kl at own count, final step (nats; lower is better) | 0.360 | 0.417 [-13.7%] | - | 0.422 [-14.9%] |
+| validation KL at exactly K (nats; lower is better) | 0.376 | 0.400 [-5.9%] | - | 0.430 [-12.6%] |
+| probe validation_kl_at_exactly_k, final step (nats; lower is better) | 0.360 | 0.385 [-6.7%] | - | 0.422 [-14.9%] |
+| probe validation_kl at own count, final step (nats; lower is better) | 0.360 | 0.385 [-6.7%] | - | 0.422 [-14.9%] |
 | active_count, final step (neurons per token; nearer K is better) | 1792 | 1792 | - | 1792 |
-| trained numbers (count) | 58834972 | - | - | 58748928 |
-| training steps (count) | 5000 | 1050 | - | 5000 |
+| trained numbers (count) | 58834972 | 58748928 | - | 58748928 |
+| training steps (count) | 5000 | 5000 | - | 5000 |
 
 Brackets: this run against that column, in percent (negative means this run is lower).
 This run's validation number: at exactly K, 592 contexts.

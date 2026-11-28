@@ -952,3 +952,63 @@ that fit with gradients), then the baseline's three rates at 64 and at 128 a lay
 (`configs/improve-b17/`, 7 runs of about 75 minutes). Round 4 already showed that this model's half batches carry
 no handicap. Planned cost: **$0.30** for the check and **$5** for the seven runs.
 
+## Qwen3-1.7B: the full-size check (28 Nov, 17:11 to 17:40 UTC)
+
+Passed: the baseline and the kept form trained 100 updates with the probe (a batch of 4 contexts there), wrote
+every file, and their digests built. An update of two half-batches takes 0.91 s; a light point of the probe 1 s
+and a deep point 14.5 s, so a 5,000-update run spends about 7% of its time in the probe. Cost $0.28. The seven
+baseline set-up runs were launched at 17:47 UTC (planned $6.50, one run a machine).
+
+## Round 5: result (28 Nov, 19:15 UTC; 10 of 11 runs; the 160,000-context run is still training)
+
+Seed 42, 40,000 fresh contexts, each run one change from the kept form. Validation KL at exactly K, test beside
+it. At 128 a layer the kept form is at 0.2898 (test 0.2872), the baseline at 0.3339 (0.3303), the pass line at
+0.2838.
+
+| Change (128 a layer) | Validation | Against the kept form | Against the baseline | Test | Against the kept form (test) | Verdict |
+|---|---|---|---|---|---|---|
+| Kernel width 0.5 (from 0.2) | **0.2837** | **-2.1%** | -15.0% | 0.2823 | -1.7% | keep |
+| Kernel width 0.1 | 0.2907 | +0.3% | -12.9% | 0.2870 | -0.1% | discard |
+| The correction at 3e-5 (from 1e-4) | 0.2858 | -1.4% | -14.4% | 0.2864 | -0.3% | inconclusive |
+| The correction at 3e-4 | 0.3688 | +27.3% | +10.5% | 0.3639 | +26.7% | discard |
+| Thresholds' rate 0.01 (from 0.005) | 0.2878 | -0.7% | -13.8% | 0.2850 | -0.8% | inconclusive |
+| Thresholds' rate 0.0025 | 0.2903 | +0.2% | -13.1% | 0.2858 | -0.5% | discard |
+| Count held from both sides | 0.2879 | -0.6% | -13.8% | 0.2869 | -0.1% | discard |
+| Count held from both sides, rate 0.002 | 0.2981 | +2.9% | -10.7% | 0.2948 | +2.6% | discard |
+
+At 64 a layer (kept form 0.3581): the count held from both sides gives 0.3732 (+4.2%) at rate 0.005 and 0.3776
+(+5.4%) at 0.002. Discarded.
+
+What each explanation's test showed:
+
+- **T (the thresholds' gradient is noise-limited): supported, through the kernel's width.** Wider is better at
+  each step: 0.2907, 0.2898, 0.2837 at widths 0.1, 0.2, 0.5. The thresholds' rate is flat between 0.0025 and
+  0.01 at 128.
+- **P (the count's control): not supported as built.** A signed multiplier with the old gains does not hold the
+  count at K: it ends 5% under K at 128 (rate 0.005), 9% under at rate 0.002, and 15% over at 64 (rate 0.002).
+  Where it does end near K (64 a layer, rate 0.005) the run is 4.2% worse. The one-sided control stays.
+- **R (the correction's rate for this form): not a lever.** 3e-5 is 1.4% better on validation and 0.3% on test:
+  that disagreement is the resolution of one seed. 3e-4 is far worse, as for the other two arms.
+- **L (length): pending** (the kept form at 160,000 contexts ends about 20:15 UTC).
+
+### Decision
+
+- **Kept:** the kernel's width 0.5. The kept form is now: thresholds in the layer's cut-off, all from 1, rate
+  0.005, kernel width 0.5, the one-sided multiplier, the correction at 1e-4.
+- Round 6 confirms it where the pass rule needs it and tests one step further (width 1.0).
+
+Cost so far: the ten short runs' machines, about $4.60; one machine still running.
+
+## Round 6 (launched 28 Nov, 19:25 UTC): the wider kernel on more seeds and counts
+
+`configs/improve-r6/`, 11 runs, 40,000 fresh contexts:
+
+- 128 a layer: width 1.0 (seed 42); width 0.5 with the correction at 3e-5, and with the thresholds at 0.01 (the
+  two changes round 5 left inconclusive; each one change from the new kept form); width 0.5 on seeds 0 and 1.
+- 64 a layer: width 0.5 on three seeds (one setting for every count; the old width passes there).
+- 32 and 256 a layer: width 0.5 on seed 42.
+- 64 a layer: the thresholds left untrained at the layer's cut-off under a trained correction: the remove-one
+  ablation of the thresholds' training, which the final report needs.
+
+Planned cost: **$5.50**.
+

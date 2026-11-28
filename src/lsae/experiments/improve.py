@@ -592,3 +592,29 @@ def check17_configs(test: str = "il17") -> list[dict]:
     kept["log"]["probe"]["reference"] = None
     return [shortened(named(fresh(baseline(test, k, SEED, 1e-4)), "topk-rcorr-fresh")),
             shortened(named(fresh(kept), "joint-cut-thr0.005-fresh"))]
+
+
+# ----------------------------------------------------------------------------------- round 6: the kernel's width
+
+
+def round6_configs(test: str = "il06") -> list[dict]:
+    """After round 5 (a kernel width of 0.5 is 2.1% better than 0.2 at 128 a layer on validation, the one clear gain
+    of that round): the width 1.0 at 128; the width 0.5 with the correction at 3e-5, and with the thresholds at 0.01
+    (the two changes round 5 left inconclusive), at 128; the width 0.5 on seeds 0 and 1 at 128, on three seeds at
+    64, and at 32 and 256; and at 64 the cut-off thresholds left untrained under a trained correction (the
+    remove-one ablation of the thresholds' training)."""
+    w = 0.5
+    out = [cut_variant(test, 128, SEED, 0.005, "joint-cut-bw1-thr0.005-fresh-b1", bandwidth=1.0),
+           cut_variant(test, 128, SEED, 0.005, "joint-cut-bw0.5-thr0.005-corr3e-05-fresh-b1", bandwidth=w, rate=3e-5),
+           cut_variant(test, 128, SEED, 0.01, "joint-cut-bw0.5-thr0.01-fresh-b1", bandwidth=w)]
+    out += [cut_variant(test, 128, seed, 0.005, "joint-cut-bw0.5-thr0.005-fresh-b1", bandwidth=w) for seed in neurons.SEEDS[1:]]
+    out += [cut_variant(test, MAIN, seed, 0.005, "joint-cut-bw0.5-thr0.005-fresh-b1", bandwidth=w) for seed in neurons.SEEDS]
+    out += [cut_variant(test, count, SEED, 0.005, "joint-cut-bw0.5-thr0.005-fresh-b1", bandwidth=w) for count in (32, 256)]
+    frozen = cut_variant(test, MAIN, SEED, 0.005, "joint-cut-frozen-fresh-b1")
+    frozen["trainable"]["train"] = "correction"       # the thresholds stay at the layer's cut-off; no multiplier acts on them
+    frozen["trainable"]["correction_lr"] = None
+    frozen["optim"]["lr"] = 1e-4
+    frozen["objective"]["terms"] = []
+    frozen["trainable"]["mask"]["average_from_step"] = None
+    out.append(frozen)
+    return out

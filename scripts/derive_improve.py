@@ -10,6 +10,7 @@ thresholds at 0.1, as wave 1 chose), and B3's further run of the larger batch ->
 ``references``: the two existing arms at 128 a layer (three rates), seeds 0 and 1 at 64, and 32 and 256 -> configs/improve-ref/
 ``round3``: the candidates at 64 a layer on part B's set-up -> configs/improve-r3/
 ``round4``: the cut-off thresholds on more seeds and counts; the half-batch check -> configs/improve-r4/
+``round5``: single changes to the kept form at 128 a layer; the two-sided count at 64; the kept form at 160,000 contexts -> configs/improve-r5/
 Configs already written are left as they are.
 """
 
@@ -29,7 +30,8 @@ WHAT = {"check": ("configs/improve-check", lambda runs: improve.timing_configs()
         "long": ("configs/improve-b4-long", lambda runs: improve.long_curves_configs(1, 0.1)),
         "references": ("configs/improve-ref", lambda runs: improve.reference_configs(1, 0.1)),
         "round3": ("configs/improve-r3", lambda runs: improve.round3_configs()),
-        "round4": ("configs/improve-r4", lambda runs: improve.round4_configs())}
+        "round4": ("configs/improve-r4", lambda runs: improve.round4_configs()),
+        "round5": ("configs/improve-r5", lambda runs: improve.round5_configs())}
 
 
 def main() -> None:

@@ -877,3 +877,68 @@ and the method is not near done.
 
 Round 3: $3.71 against $5 planned.
 
+## Round 4: result (28 Nov, 17:05 UTC; all 11 runs, postmortems and index lines written)
+
+The kept form (thresholds measured in the layer's cut-off, rate 0.005, the multiplier, the correction at 1e-4) on
+Qwen3-0.6B at 40,000 fresh contexts. Every run still improves by 3% to 7% over its last 20% of tokens, the
+baselines too: these are comparisons at 40,000 contexts, flagged under-trained.
+
+**The pass rule, on test KL at exactly K** (lower in every seed, and 15% lower on average):
+
+| Neurons a layer | | Seed 42 | Seed 0 | Seed 1 | Mean | Rule |
+|---|---|---|---|---|---|---|
+| 64 | Top-k + correction | 0.4282 | 0.4326 | 0.4323 | 0.4310 | |
+| 64 | Cut-off thresholds + correction | 0.3570 | 0.3667 | 0.3616 | 0.3618 | |
+| 64 | Difference | -16.6% | -15.2% | -16.3% | **-16.1%** | **beats** |
+| 128 | Top-k + correction | 0.3303 | 0.3359 | 0.3287 | 0.3317 | |
+| 128 | Cut-off thresholds + correction | 0.2872 | 0.2880 | 0.2906 | 0.2886 | |
+| 128 | Difference | -13.1% | -14.3% | -11.6% | **-13.0%** | neither (lower in every seed, short of 15%) |
+
+On validation the differences are 16.2% at 64 (16.8%, 15.3%, 16.4%) and 13.2% at 128 (13.2%, 14.4%, 11.9%).
+
+**The other counts, seed 42 (test):** 32 a layer: 0.4586 against the baseline's 0.5413, 15.3% lower (old joint
+arm 13.6%). 256 a layer: 0.2252 against 0.2565, 12.2% lower (old joint arm 4.3%). "Not worse on average" is met
+on the one seed run at each.
+
+**The thresholds' rate at 64 a layer:** 0.3679 at rate 0.01 against 0.3581 at 0.005 (validation): 0.005 is the
+best of 0.002, 0.005 and 0.01.
+
+**The half-batch check:** the old joint arm trained with two batches of 4 contexts an update, the count's penalty
+on each half, is at 0.3832 against 0.3807 with one batch of 8 (test 0.3807 against 0.3769): 0.7% and 1.0%, inside
+the noise. Qwen3-1.7B's set-up carries no handicap from its half batches.
+
+**Where the kept form stands on Qwen3-0.6B:** it beats the fairly tuned baseline at 64 a layer by the pass rule
+and is 13.0% below it at 128, lower in every seed; done needs 15% at 128 as well, on both models. One thing the
+postmortems at 128 show: the count ends training 1.2% to 2.0% under K with the multiplier at or near zero in all
+three seeds, because the multiplier only bounds the count from above; the scoring makes the count up with a scale
+(0.992) the run was not trained at.
+
+Cost: $4.92 against $5.50 planned.
+
+## Round 5 (launched 28 Nov, 17:15 UTC): single changes to the kept form, aimed at 128 a layer
+
+The kept form is 2.1% short of the pass line at 128 a layer (0.2898 on validation at seed 42; the line is 0.2838).
+Its own noise between data orders is about 0.3% (B1's joint arm), so its variants can be compared at seed 42 to
+about 1%. Everything is chosen on validation; whatever is chosen is then run on three seeds and the pass rule
+applied on test.
+
+### Competing explanations for the shortfall at 128
+
+| | Family | Explanation | If true | If false |
+|---|---|---|---|---|
+| P | The count's control | The run ends 1% to 2% under K and is scored at K by a scale it never trained at. | Held at K from both sides, the kept form gains 0.5% to 1.5% and its scale for exactly K is 1. | No gain with the count at K. |
+| T | Optimisation of the thresholds | The thresholds' rate (0.005, tuned at 64) or their gradient's noise is wrong for 128. | A slower rate with the count held (0.002), or a wider kernel (0.5), is 1% or more better. | 0.005 and width 0.2 stay best. |
+| R | The correction's rate | 1e-4 was tuned for the baseline and the old arm, not for this form. | 3e-5 or 3e-4 is better than 1e-4 for the kept form. | 1e-4 stays best. |
+| L | Training length | At 40,000 contexts the kept form's lead is not what it is later. | At 160,000 contexts (64 a layer) its lead over the baseline differs from 16.8% by more than 4.3%. | Within 4.3%: the lead is as stable as the old arm's. |
+
+### Experiment (`configs/improve-r5/`, 11 runs, seed 42)
+
+At 128 a layer, each one change from the kept form: the two-sided count (P); the two-sided count at rate 0.002
+(T, one change from the previous); the rates 0.01 and 0.0025 (T: the three-value grid at 128); kernel widths 0.5
+and 0.1 (T); the correction at 3e-5 and 3e-4 (R: the kept form's own three-value grid). At 64 a layer: the
+two-sided count at both rates (no harm where it already passes); the kept form at 160,000 contexts (L).
+
+### Cost planned
+
+10 runs of 50 minutes and one of 2.7 hours on 6 machines: **$6.50**.
+

@@ -523,3 +523,43 @@ def round4_configs(test: str = "il06") -> list[dict]:
     old["log"]["probe"]["reference"] = None
     out.append(half_batches(fresh(at_level(old, 1)), "joint-halfbatch-fresh-b1"))
     return out
+
+
+# ----------------------------------------------------------------------------------- round 5: closing the gap at 128 a layer
+
+
+def cut_variant(test: str, count: int, seed: int, thr: float, arm: str, rate: float = 1e-4, two_sided: bool = False,
+                bandwidth: float | None = None, budget: int = 1) -> dict:
+    """The kept form (thresholds in the layer's cut-off) with one thing changed: ``two_sided`` holds the count at K
+    from both sides (a signed multiplier on the relative distance from K, in place of one that only bounds the count
+    from above); ``bandwidth`` is the kernel's width; ``rate`` the correction's rate; ``budget`` times 40,000 contexts."""
+    c = joint(test, k_for(test, count), seed, thr, rate, arm="joint-cut")
+    c["trainable"]["mask"]["units"] = "layer_cut"
+    if bandwidth is not None:
+        c["trainable"]["mask"]["bandwidth"] = float(bandwidth)
+    if two_sided:
+        term = c["objective"]["terms"][0]
+        term["penalty"] = {"kind": "relative"}
+        term["controller"]["signed"] = True
+    c["log"]["probe"]["reference"] = None
+    return named(fresh(at_level(c, 1), budget), arm)
+
+
+def round5_configs(test: str = "il06") -> list[dict]:
+    """Seed 42. At 128 a layer, where the kept form is 13% below the baseline: the two-sided count at thresholds'
+    rates 0.005 and 0.002; the rates 0.01 and 0.0025 with the old control; kernel widths 0.5 and 0.1; the
+    correction at 3e-5 and 3e-4. At 64 a layer: the two-sided count at both rates, and the kept form at 160,000
+    contexts."""
+    out = []
+    for thr in (0.005, 0.002):
+        out.append(cut_variant(test, 128, SEED, thr, f"joint-cut-eq-thr{thr:g}-fresh-b1", two_sided=True))
+    for thr in (0.01, 0.0025):
+        out.append(cut_variant(test, 128, SEED, thr, f"joint-cut-thr{thr:g}-fresh-b1"))
+    for width in (0.5, 0.1):
+        out.append(cut_variant(test, 128, SEED, 0.005, f"joint-cut-bw{width:g}-thr0.005-fresh-b1", bandwidth=width))
+    for rate in (3e-5, 3e-4):
+        out.append(cut_variant(test, 128, SEED, 0.005, f"joint-cut-thr0.005-corr{rate:g}-fresh-b1", rate=rate))
+    for thr in (0.005, 0.002):
+        out.append(cut_variant(test, MAIN, SEED, thr, f"joint-cut-eq-thr{thr:g}-fresh-b1", two_sided=True))
+    out.append(cut_variant(test, MAIN, SEED, 0.005, "joint-cut-thr0.005-fresh-b4", budget=4))
+    return out

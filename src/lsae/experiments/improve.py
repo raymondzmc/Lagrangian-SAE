@@ -484,3 +484,42 @@ def round3_configs(test: str = "il06") -> list[dict]:
     for lr in (0.001, 0.003):
         out.append(named(continued(fresh(at_level(split_arm(test, k, SEED, lr, rate, "split", learn_scale=True), 1)), start, rate, order), f"scaled-split-cont-{tag(lr)}"))
     return out
+
+
+# ----------------------------------------------------------------------------------- round 4: confirming the cut-off thresholds
+
+
+def cut_arm(test: str, count: int, seed: int, thr: float, rate: float = 1e-4) -> dict:
+    """The joint arm with thresholds measured in the layer's cut-off (all starting at 1), on part B's set-up."""
+    c = joint(test, k_for(test, count), seed, thr, rate, arm="joint-cut")
+    c["trainable"]["mask"]["units"] = "layer_cut"
+    c["log"]["probe"]["reference"] = None
+    return named(fresh(at_level(c, 1)), f"joint-cut-thr{thr:g}-fresh-b1")
+
+
+def half_batches(c: dict, arm: str) -> dict:
+    """``c`` with each update made of two batches of half the contexts, the count's penalty applied to each half: how
+    every Qwen3-1.7B run is trained (a full batch does not fit a 24 GB card there). The same contexts an update."""
+    c = copy.deepcopy(c)
+    contexts = c["data"]["batch_contexts"] // 2
+    c["data"]["batch_contexts"] = contexts
+    c["optim"]["accumulate"] = 2 * c["optim"].get("accumulate", 1)
+    c["trainable"]["calibration_batches"] = 128 // contexts   # the same 128 calibration contexts
+    return named(c, arm)
+
+
+def round4_configs(test: str = "il06") -> list[dict]:
+    """After round 3's first result (cut-off thresholds at rate 0.005: 16.8% below the baseline at seed 42, 64 a
+    layer): seeds 0 and 1 at 64; the rate 0.01 at 64; three seeds at 128 with the baseline's seeds 0 and 1 there;
+    32 and 256 a layer at seed 42; and the old joint arm trained in half batches, for Qwen3-1.7B's set-up."""
+    out = [cut_arm(test, MAIN, seed, 0.005) for seed in neurons.SEEDS[1:]]
+    out.append(cut_arm(test, MAIN, SEED, 0.01))
+    out += [cut_arm(test, 128, seed, 0.005) for seed in neurons.SEEDS]
+    for seed in neurons.SEEDS[1:]:
+        k = k_for(test, 128)
+        out.append(named(fresh(at_level(baseline(test, k, seed, 1e-4), 1)), curve_arm("topk-rcorr", 1, 1e-4)))
+    out += [cut_arm(test, count, SEED, 0.005) for count in (32, 256)]
+    old = joint(test, k_for(test, MAIN), SEED, neurons.LR, 1e-4)
+    old["log"]["probe"]["reference"] = None
+    out.append(half_batches(fresh(at_level(old, 1)), "joint-halfbatch-fresh-b1"))
+    return out

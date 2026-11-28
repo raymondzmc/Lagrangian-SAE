@@ -755,3 +755,30 @@ the 80,000-context runs of B4 (baseline 0.3978, joint 0.3394).
 
 9 runs of about 50 minutes on 5 machines: **$5**.
 
+### Round 3, first results (28 Nov, 15:00 UTC; five runs still training)
+
+| Run | Validation KL at K | Against the baseline (0.4304) | Against the old joint arm (0.3807) | Test KL |
+|---|---|---|---|---|
+| Cut-off thresholds, rate 0.005 | 0.3581 | **16.8% lower** | 5.9% lower | 0.3570 |
+| Cut-off thresholds, rate 0.002 | 0.3755 | 12.8% lower | 1.4% lower (not distinguishable) | 0.3735 |
+
+Both have postmortems. The rate-0.005 run is **kept**, at 40,000 contexts and subject to confirmation: both
+differences are above the 4.3% line, it is ahead of the baseline at every point of the curve and of the old joint
+arm over the second half, and its final slope (-5.3% over the last 20% of tokens) is not shallower than theirs
+(-3.7%, -4.9%). The rate-0.002 run is discarded as a setting: its count falls 6.6% under K and the multiplier,
+which only bounds the count from above, cannot bring it back.
+
+## Round 4 (launched 28 Nov, 15:10 UTC, while round 3's other five runs train): confirming the cut-off thresholds
+
+Not a new idea: the same change on more seeds and counts, so that the pass rule can be applied.
+`configs/improve-r4/`, 11 runs, 40,000 fresh contexts each:
+
+- 64 a layer: the cut-off thresholds on seeds 0 and 1; and at rate 0.01 on seed 42, the third value of the
+  thresholds' rate (the baseline's rate had three values too).
+- 128 a layer: the cut-off thresholds on three seeds, and the baseline's seeds 0 and 1.
+- 32 and 256 a layer: the cut-off thresholds on seed 42.
+- The old joint arm trained in half batches (two batches of 4 contexts an update, the penalty on each half):
+  Qwen3-1.7B's set-up, checked on Qwen3-0.6B as the brief asks.
+
+Planned cost: **$5.50**.
+

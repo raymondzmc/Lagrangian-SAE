@@ -371,3 +371,93 @@ partly memorised its 40,000 training contexts after a single pass** (about 14% l
 one pass will widen that. B4's longer runs should read fresh text, not the same contexts again; round 2's
 10,000-step pair (two passes) is the direct check.
 
+## Round 2: result (28 Nov, 02:05 UTC; all 14 runs, postmortems and index lines written)
+
+Read under the brief as it stood when the round was launched (5% of neurons, 5,000 steps, seed 42). Under
+Amendment 1 none of this is a verdict on a method: every run is one seed, most are under-trained, and the paired
+noise is not measured yet (B1 is training). Validation KL at exactly K; the 5,000-step baseline is 0.309 and the
+old joint arm 0.297.
+
+| Run | Validation KL | Against its baseline | Final slope (last 10% of steps) | Test KL |
+|---|---|---|---|---|
+| Thresholds in the layer's cut-off, rate 0.005 | 0.269 | 13.0% lower | -0.95% (baseline -2.51%) | 0.2665 |
+| Thresholds in the layer's cut-off, rate 0.02 | 0.277 | 10.4% lower | -3.31% | 0.2749 |
+| One threshold a layer (28 numbers) | 0.281 | 9.0% lower | -1.64% | 0.2799 |
+| Joint arm, threshold rate 0.03 | 0.284 | 8.3% lower | -2.07% | 0.2808 |
+| Joint arm, threshold rate 0.01 | 0.287 | 7.1% lower | -3.51% | 0.2865 |
+| Scale inside top-k, rate 0.003 | 0.319 | 3.1% higher | -2.83% | 0.3159 |
+| Scale inside top-k, rate 0.01 | 0.339 | 9.6% higher | -0.95% | 0.3371 |
+| Scale inside top-k, rate 0.03 | 0.360 | 16.4% higher | -3.39% | 0.3559 |
+| Scale inside top-k under the joint run's split | 0.324 | 7.3% above top-k under that split | -2.57% | 0.3234 |
+| Baseline, 10,000 steps | 0.285 | 7.8% below the 5,000-step baseline | -4.27% | 0.2830 |
+| Joint arm, 10,000 steps | 0.274 | 3.8% below the 10,000-step baseline | -3.80% | 0.2700 |
+| Baseline continued from its own end (warm start) | 0.315 | 1.8% above the run it started from | -1.16% | 0.3116 |
+| Scale inside top-k, same warm start | 0.327 | 4.0% above the warm-started baseline | -0.31% | 0.3241 |
+| 30%: top-k under the joint run's split | 0.0718 | 17.9% below the uniform 30% baseline | -2.6% (baseline +0.8%) | 0.0719 |
+
+What each explanation's test showed, with the caution above:
+
+- **F (start the selection at magnitude ranking): supported, in the form that keeps the multiplier.** Thresholds
+  measured in the layer's cut-off end 10% to 13% below the baseline and lead it at matched steps from step 220 on
+  (0.381 against 0.435 at step 1,450; 0.316 against 0.375 at step 2,700). One threshold a layer, which can only
+  rank by magnitude, ends 9% below with 28 trained numbers. The form without a multiplier, a trained scale inside
+  a fixed-count top-k, is worse than the baseline at every rate, and worse the further the scales move.
+- **G (the joint arm's threshold rate): a small effect.** Rates 0.03 and 0.01 are 3% to 5% below the old joint arm
+  at 0.1, inside the provisional noise for one seed. In the cut-off form the lower rate is also the better one.
+- **E (length): the old joint arm's lead does not depend on it.** At 10,000 steps both arms are 7.7% to 7.8%
+  lower and the lead is 3.8% (4.0% at 5,000 steps). Both are still improving, more steeply than at 5,000 steps.
+  **In the second pass validation KL is above training KL** (by 10.6% and 7.8%; it was 4.0% and 2.5% below in the
+  first pass): the correction remembers the 40,000 contexts, as B2 found.
+- **H (the 30% lead is the split): two thirds of it.** Top-k under the joint run's split is 17.9% below the
+  uniform baseline at 30%; the joint run is 27.8% below.
+- **Lead a (warm start): not testable under this schedule.** Warming the rate up again from a finished run
+  returns the baseline to where it was (1.8% worse); nothing can be read from the pair.
+
+### Cross-run table, round 2 (final values)
+
+| run | validation KL at K | against baseline | falling at the end | selection at 90% (step) | re-mixing at 90% (step) | selection moved | overlap with top-k | inside own-count top-k | overlap with reference mask | bypass share | kept-neuron share | re-mixing change | half-batch sign agreement | scale for exactly K |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| il06-topk-rcorr-K4312-s42 | 0.309 | - | -2.5% | - | 2150 | - | 1.00 | 1.00 | - | 0.0615 | 0.601 | 17.6 | - | 1.00 |
+| il06-joint-K4312-s42 | 0.297 | -4.0% | -2.5% | 1550 | 2000 | 1.08 | 0.504 | 0.758 | 0.278 | 0.0592 | 0.605 | 16.5 | 0.500 | 0.995 |
+| il06-joint-10k-K4312-s42 | 0.274 | -3.8% | -3.8% | 2800 | 4200 | 1.33 | 0.492 | 0.769 | 0.272 | 0.0744 | 0.591 | 24.1 | 0.503 | 0.997 |
+| il06-joint-cut-lr0.005-K4312-s42 | 0.269 | -13.0% | -1.0% | 900 | 2050 | 0.249 | 0.658 | 0.887 | 0.303 | 0.0587 | 0.608 | 16.5 | 0.499 | 0.996 |
+| il06-joint-cut-lr0.02-K4312-s42 | 0.277 | -10.4% | -3.3% | 1100 | 2050 | 0.444 | 0.570 | 0.825 | 0.288 | 0.0592 | 0.609 | 16.9 | 0.501 | 0.997 |
+| il06-joint-layerthr-K4312-s42 | 0.281 | -9.0% | -1.6% | 340 | 1950 | 0.344 | 0.626 | 1.00 | 0.300 | 0.0597 | 0.609 | 17.3 | 0.714 | 0.992 |
+| il06-joint-thr0.01-K4312-s42 | 0.287 | -7.1% | -3.5% | 1150 | 2150 | 0.435 | 0.495 | 0.727 | 0.291 | 0.0602 | 0.606 | 16.6 | 0.500 | 0.985 |
+| il06-joint-thr0.03-K4312-s42 | 0.284 | -8.3% | -2.1% | 1800 | 2200 | 0.655 | 0.541 | 0.785 | 0.298 | 0.0576 | 0.612 | 16.6 | 0.504 | 1.00 |
+| il06-scaled-jointalloc-lr0.01-K4312-s42 | 0.324 | +4.8% | -2.6% | 3550 | 2000 | 0.777 | 0.573 | 0.795 | - | 0.0598 | 0.601 | 17.5 | 0.504 | 1.00 |
+| il06-scaled-lr0.003-K4312-s42 | 0.319 | +3.1% | -2.8% | 3400 | 2100 | 0.238 | 0.818 | 0.900 | - | 0.0618 | 0.598 | 17.7 | 0.500 | 1.00 |
+| il06-scaled-lr0.01-K4312-s42 | 0.339 | +9.6% | -0.9% | 3550 | 2150 | 0.858 | 0.617 | 0.763 | - | 0.0613 | 0.590 | 17.4 | 0.502 | 1.00 |
+| il06-scaled-lr0.03-K4312-s42 | 0.360 | +16.4% | -3.4% | 3350 | 2200 | 2.42 | 0.576 | 0.731 | - | 0.0629 | 0.589 | 17.7 | 0.501 | 1.00 |
+| il06-scaled-warm-lr0.01-K4312-s42 | 0.327 | +4.0% | -0.3% | 3500 | 1500 | 0.871 | 0.625 | 0.769 | - | 0.0844 | 0.577 | 27.4 | 0.501 | 1.00 |
+| il06-topk-jointalloc-rcorr-K25816-s42 | 0.0718 | -17.9% | -2.6% | - | 2150 | - | 0.779 | 1.00 | - | 0.0123 | 0.605 | 2.19 | - | 1.00 |
+| il06-topk-rcorr-10k-K4312-s42 | 0.285 | -7.8% | -4.3% | - | 4350 | - | 1.00 | 1.00 | - | 0.0771 | 0.580 | 24.5 | - | 1.00 |
+| il06-topk-rcorr-warm-K4312-s42 | 0.315 | +1.8% | -1.2% | - | 1500 | - | 1.00 | 1.00 | - | 0.0842 | 0.585 | 27.6 | - | 1.00 |
+
+### Decision
+
+No method is kept or dropped on this evidence alone (Amendment 1, B and C). What goes forward to be tested at 64
+a layer once part B has fixed the set-up:
+
+1. Thresholds measured in the layer's cut-off, at the low rate (0.005), with the multiplier.
+2. One threshold a layer: the learned split with the count free to vary by token (a form of candidate D2).
+3. Candidate D1 as the amendment words it (a scale inside each layer's ranking, the multiplier kept, the split
+   learned). Round 2's `scaled` runs are not D1: they fix the count in every layer and have no multiplier. They
+   warn that the scale's gradient estimate used here does harm; D1 will need the cut-off form's estimate or
+   another.
+
+For B4: longer runs must read fresh text, and a warm start must not warm the rate up again.
+
+### Untested assumptions after round 2
+
+- That the 10% to 13% of the cut-off form survives three seeds, 64 a layer, and training to convergence.
+- That the gain of the cut-off form is its start, not its count varying by token or its learned split (the three
+  are not separated: the fixed-count scale differs from it in all of them).
+- That a win of 15% exists at 64 and 128 a layer.
+- That results on Qwen3-0.6B carry to Qwen3-1.7B, and that its half-batch penalty does not matter.
+
+### Cost
+
+Round 2: $6.69 of machine time on nine machines (from the ledger: price times hours), and $0.19 for its check:
+$6.88 against $8.20 quoted. One machine failed its set-up and was replaced ($0.06); the replacement waited 22
+minutes for a commit before it could be shipped to ($0.16).

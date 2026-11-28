@@ -1077,3 +1077,10 @@ Neither depends on round 6. Credit before the launch: $204.78 (floor $75.72).
 
 Launched: Qwen3-0.6B at 19:42 UTC on six machines; Qwen3-1.7B at 19:52 UTC on eight (the market under $0.60 an
 hour gave one machine, so seven were rented at $0.45 to $0.68; the first waited ten minutes for the others).
+
+## Round 5, explanation L: the kept form at 160,000 contexts (28 Nov, 20:00 UTC)
+
+64 a layer, seed 42, kernel width 0.2 (round 4's form). Validation 0.2944 against top-k with the correction's
+0.3510 at the same tokens: -16.1% (at 40,000 contexts: -16.8%). Test 0.2929 against 0.3491:
+-16.1%. Both still improving. **The lead does not shrink with four times the text**, so it is not
+a faster start. Cost $1.32; round 5 in all $6.14.

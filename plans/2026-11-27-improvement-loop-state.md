@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 28 Nov 2026, 15:10 UTC)
+# Improvement loop: state (updated 28 Nov 2026, 17:20 UTC)
 
 Re-read in this order after any break: the brief with its amendments (`2026-11-27-improvement-loop.md`), this file,
 `runs/INDEX.md`, the last round in the round log (`2026-11-27-improvement-loop-log.md`), `runs/SCHEMA.md`.
@@ -24,37 +24,36 @@ Re-read in this order after any break: the brief with its amendments (`2026-11-2
 
 ## Now
 
-- **Part B is closed** (log: B1 to B6, B5 final). Set-up on Qwen3-0.6B: 8 contexts an update; the correction at
-  1e-4; thresholds 0.1 for the old arm; the extended token file, every context once; validation KL at exactly K
-  (592 contexts); noise lines 4.3% (one seed) and 2.9% (three-seed means). No run converges even at 297,000
-  contexts, so verdicts name their token count and slopes and carry the under-trained flag.
-- **Where the old joint arm stands** (40,000 contexts): 64 a layer, three seeds: 12.4% below the baseline on test,
-  lower in every seed (needs 15%). 128: 10.1%. 32: 14.7%. 256: 4.2%. Lead at 64 is 11% to 15% at every length.
-- **Round 3** (9 candidate runs at 64 a layer, seed 42, label `ilr3`, collector `logs/collect-ilr3.log`): 4 runs
-  in; 5 training until about 15:50 UTC. **Kept so far:** thresholds in the layer's cut-off at rate 0.005: 0.3581,
-  16.8% below the baseline and 5.9% below the old joint arm at seed 42 (test 16.6% and 5.3%). Rate 0.002
-  discarded (count falls 6.6% under K). D1 from the finished baseline: 0.376 at both rates, waiting for the
-  continued baseline to compare with.
-- **Round 4** (11 runs, `configs/improve-r4/`, 6 machines, label `ilr4`, collector `logs/collect-ilr4.log`,
-  results only): launched 15:06 UTC from commit c9a150c; ends about 16:55. Cut-off thresholds at 64 on seeds 0
-  and 1, at rate 0.01, at 128 on three seeds (+ baseline seeds 0, 1), at 32 and 256; the half-batch check.
+- **Part B closed. Rounds 1 to 4 closed** (log). Set-up on Qwen3-0.6B: 8 contexts an update; the correction at
+  1e-4; the extended token file, every context once; validation KL at exactly K (592 contexts); noise lines 4.3%
+  (one seed), 2.9% (three-seed means); every run is under-trained, so verdicts name tokens and slopes.
+- **The kept form:** the joint arm with thresholds measured in the layer's cut-off (`mask.units: layer_cut`), all
+  starting at 1, rate 0.005, the multiplier, the correction at 1e-4. No trained numbers beyond the old arm's.
+  **Test KL at 40,000 contexts, three seeds:** 64 a layer: 16.1% below the baseline, lower in every seed: beats.
+  128 a layer: 13.0% below, lower in every seed: neither. Seed 42: 32 a layer 15.3% below; 256 a layer 12.2%.
+- **Open question for the lead author (in the log, round 3):** mask arms keep K a token on average, the baseline
+  exactly K at every token; most of the lead comes from that freedom. Working under "K on average".
+- **Round 5** (11 runs, `configs/improve-r5/`, label `ilr5`, collector `logs/collect-ilr5.log`, results only):
+  launched 17:09 UTC; one queue moved twice to a new machine (set-up failures), running since 17:14. Short runs end
+  about 19:05 UTC, the 160,000-context run about 20:15. Single changes to the kept form at 128 a layer.
+- **Qwen3-1.7B set-up:** 100-step check running (label `ilc17`, since 17:11 UTC); then `configs/improve-b17/`
+  (7 baseline runs: three rates at 64 and 128 a layer, the data-order pair), planned $5.
 
 ## Waiting for a postmortem
 
-- Round 3: `joint-layerthr`, `split-lr0.01`, `split-lr0.03`, `topk-rcorr-cont`, `split-cont-lr0.01` (training); the
-  two `scaled-split-cont` runs (in, digests built, postmortems wait for `topk-rcorr-cont`).
-- Round 4's 11 runs.
+- Round 5's 11 runs; the two check runs on Qwen3-1.7B (read, no postmortem); then the seven set-up runs.
 
 ## Next three actions
 
-1. Round 3's last five: digests, postmortems, verdicts, index, cross-run review, result in the log (S, V, N, F).
-2. Round 4: apply the pass rule at 64 and 128 (three seeds: lower in every seed, 15% on average, on test KL at
-   exactly K); 32 and 256 at seed 42; the rate 0.01; the half-batch check.
-3. If it passes at 64 and 128 on Qwen3-0.6B: seeds 0 and 1 at 32 and 256, the remove-one ablation (units alone at
-   the old rate; the multiplier), then Qwen3-1.7B: its token file, baseline rate grid, both arms.
+1. When the 1.7B check is in: read it (files, digest, probe overhead under 10%, memory), launch `improve-b17`.
+2. Round 5: digests, postmortems, verdicts, index, log. Choose on validation what goes into the kept form at 128;
+   run the chosen form on seeds 0 and 1 at 128 (and at 64 if it changed) and apply the pass rule on test.
+3. If 128 passes on Qwen3-0.6B: seeds 0 and 1 at 32 and 256, the remove-one ablation, then the kept form on
+   Qwen3-1.7B at 64 and 128 (three seeds) against its tuned baseline. If it does not: the cross-run review and the
+   next family.
 
 ## Money
 
 - Before the cap was set: $11.32.
-- Under the $200 cap (from 28 Nov 00:51 UTC, credit then $275.72; floor $75.72): $50.75 spent by 15:05 UTC
-  (credit $224.97). Rounds 3 and 4 running, planned $5 and $5.50.
+- Under the $200 cap (from 28 Nov 00:51 UTC, credit then $275.72; floor $75.72): $57.30 spent by 17:05 UTC
+  (credit $218.42). Round 5 (planned $6.50) and the 1.7B check running.

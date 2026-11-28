@@ -1084,3 +1084,7 @@ hour gave one machine, so seven were rented at $0.45 to $0.68; the first waited 
 0.3510 at the same tokens: -16.1% (at 40,000 contexts: -16.8%). Test 0.2929 against 0.3491:
 -16.1%. Both still improving. **The lead does not shrink with four times the text**, so it is not
 a faster start. Cost $1.32; round 5 in all $6.14.
+
+Round 6, 20:16 UTC: machine 63064007 lost its network before training (both its runs failed to download the
+model); dropped ($0.52). Its two runs (width 0.5 at 64 a layer on seed 42; width 1.0 at 128) were launched again
+at 20:22 UTC on two machines (label `ilr6b`, planned $1). First failure of each.

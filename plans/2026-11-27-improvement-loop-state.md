@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 28 Nov 2026, 19:53 UTC)
+# Improvement loop: state (updated 28 Nov 2026, 20:23 UTC)
 
 Re-read after any break: the brief with its amendments, this file, `runs/INDEX.md`, the log's last round, `runs/SCHEMA.md`. Update and push this file at every launch.
 
@@ -20,6 +20,7 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 - **Qwen3-1.7B baseline set-up** (`configs/improve-b17/`): first seven runs read (log): 1e-4 best at 64 (0.5480), 3e-5 at 128 (0.4049, grid edge); data order moves a run at 1e-4 by 4.7%. Extension (label `ilb17b`, four machines, launched 19:30 UTC, ends about 21:00): 1e-5 at both counts, data order 0 at 3e-5 at both.
 - **Round 7, first part** (`configs/improve-r7/`, label `ilr7`, four machines, launched 19:35 UTC before Amendment 2 arrived, ends about 20:35): top-k with the correction on seeds 0 and 1 at 32 and 256 a layer.
 - **Cut-off baseline (Amendment 2, B)**, launched 19:42 UTC (Qwen3-0.6B, ends about 21:30) and 19:52 UTC (Qwen3-1.7B, ends about 21:30; seven of its machines rented at up to $0.68/h, the market under $0.60 was used up): Qwen3-0.6B `configs/improve-cutoff/` (11 runs, label `ilcb06`, six machines: three rates at 64 and 128 on seed 42, seeds 0 and 1 at 1e-4, 32 and 256); Qwen3-1.7B `configs/improve-cutoff17/` (8 runs, label `ilcb17`, eight machines: four rates at 64 and 128, seed 42).
+- **Round 6, two runs again** (label `ilr6b`, two machines, launched 20:22 UTC, ends about 21:15): width 0.5 at 64 seed 42 and width 1.0 at 128; their first machine lost its network before training and was dropped.
 
 ## Waiting for a postmortem
 

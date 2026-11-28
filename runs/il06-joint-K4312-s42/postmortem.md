@@ -41,6 +41,3 @@ Sections 1 to 6 were written from `digest.md` and `scripts/logq.py` before this 
 - (o) Its kept set is not the mask-alone run's: overlap 0.25 at step 70 and 0.28 at the end [logq kept_overlap_with_reference_mask].
 - (o) The count varies by 701 neurons (standard deviation) from token to token around 4312 [logq active_count_spread_over_tokens, step 5000].
 
-## 7. Verdict
-
-- **reference.** Test KL 0.2952, as on 26 Nov: 3.8% below the baseline on this seed. The arm under diagnosis. A, B and D are refuted for it; its kept set moving towards top-k is what round 2 follows up.

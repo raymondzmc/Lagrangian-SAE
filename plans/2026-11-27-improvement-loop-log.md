@@ -110,9 +110,99 @@ had finished (the first failed at its first step for lack of GPU memory and was 
 |---|---|---|---|---|
 | F | What the model class wants | Once the correction re-aims what the kept neurons write (its re-mixing matrix moves far from the identity), the best selection is close to magnitude ranking, as for a dictionary with a trained decoder. The thresholds start far from it (every neuron kept on the same share of tokens: at step 0 only 0.65 of kept neurons are inside the top c magnitudes of their token and layer) and creep towards it under gradients that are noise at the batch size (half-batch sign agreement 0.50 at every deep point). | The joint run's kept set moves towards top-k during training (observed: overlap with top-k 0.29 to 0.50, share inside own-count top-k 0.65 to 0.76) while the mask-alone run's does not (0.63 to 0.66). **Prediction for the run still training:** the finished mask's thresholds, fixed under a trained correction, are worse than the uniform top-k baseline, not better. | The fixed-mask run beats the baseline. |
 
-### Result
+### Result (all 16 runs; validation KL at exactly K, 592 contexts, seed 42)
 
-(to be filled in after the postmortems)
+| Share | Top-k + correction | Mask alone | Joint | Joint against baseline |
+|---|---|---|---|---|
+| 1% | 0.557 | 1.44 | 0.473 | 15.2% lower |
+| 5% | 0.309 | 0.611 | 0.297 | 4.0% lower |
+| 30% | 0.0875 | 0.0793 | 0.0632 | 27.8% lower |
+
+The nine runs that repeat arms of 26 Nov give the same test KL to four figures (for example 0.3070 and 0.2952 at
+5%), so the probe does not change a run at full size.
+
+At 5%, the seven further runs:
+
+| Run | Validation KL at K | Against its baseline |
+|---|---|---|
+| The correction with no neuron kept (`il06-none-rcorr-K0-s42`) | 1.56 | 404% above the 5% baseline |
+| 154 random neurons a layer (`il06-random-rcorr`) | 1.45 | 368% above |
+| Top-k, no bypass (`il06-topk-remix`) | 0.334 | 8.0% above |
+| Joint arm, no bypass (`il06-joint-remix`) | 0.321 | 3.9% below top-k with no bypass |
+| The finished mask's thresholds, fixed (`il06-maskfrozen-rcorr`) | 0.314 | 1.4% above (its count drifted to 26% over K in training) |
+| Top-k under the mask-alone run's split (`il06-topk-maskalloc-rcorr`) | 0.312 | 0.8% above |
+| Top-k under the joint run's split (`il06-topk-jointalloc-rcorr`) | 0.302 | 2.3% below |
+
+What each explanation's test showed:
+
+- **A (thresholds starved by the correction): refuted.** In the joint runs the thresholds move as far as with no
+  correction (1.08 against 1.15 of their starting size at 5%) and finish moving before the re-mixing matrix does.
+  The finished mask's thresholds under a trained correction are no better than uniform top-k.
+- **B (the bypass makes the selection irrelevant): refuted.** The bypass is worth 8%. The joint arm leads its
+  baseline by 4% with the bypass and without it. With no neuron kept the correction reaches 1.56 nats, and with
+  random neurons 1.45: the kept neurons carry the result.
+- **C (the gain is the split of K across layers): half.** The joint run's split, given to top-k, yields 2.3% of
+  the joint arm's 4.0%. The mask-alone run's split yields nothing.
+- **D (the scoring): refuted.** The scale that brings a joint run to exactly K is 0.995 at every share, and its KL
+  at exactly K equals its KL at its own count.
+- **E (training length): true.** Every run but the 30% baseline is still improving at step 5,000, by 1% to 3% per
+  500 steps. On the probe batch the 5% baseline is at 0.435 at step 1,450, 0.375 at step 2,700 and 0.294 at step
+  5,000: most of its final quality arrives as the rate decays.
+- **F (the correction wants magnitude ranking; written before the last two runs): supported, not shown.** Its
+  prediction for the fixed-mask run was "worse than the baseline, not better". It is not better (1.4% above on
+  validation, 2.0% on test), which one seed cannot tell from level, and the run's count left K. The observation F
+  rests on stands: with a correction the kept set moves towards top-k during training (share of kept neurons
+  inside own-count top-k 0.65 to 0.76 at 5%, with the bypass and without it), and with no correction it does not.
+
+Two things the round found that no explanation asked about:
+
+- **Gradients are noise at this batch size, for both kinds of trained number.** The thresholds' gradient has the
+  same sign on the two halves of the probe batch 50.0% of the time from step 50 on, with a correction and without
+  one. The correction's gradient has a cosine of 0.08 to 0.15 between the halves early and 0.01 at the end.
+- **Sensible selections share one curve.** Uniform top-k, the joint thresholds, top-k under either learned split
+  and the fixed mask at its own count are within a few percent of each other at steps 1,450, 2,700 and 5,000. The
+  correction and its 5,000 noisy steps set the level; the selection moves it by a few percent at 5%.
+
+### Cross-run table (final values; the columns are named in `runs/SCHEMA.md`)
+
+| run | validation KL at K | against baseline | falling at the end | selection at 90% (step) | re-mixing at 90% (step) | selection moved | overlap with top-k | inside own-count top-k | overlap with reference mask | bypass share | kept-neuron share | re-mixing change | half-batch sign agreement | scale for exactly K |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| il06-joint-K25816-s42 | 0.0632 | -27.8% | -1.7% | 2200 | 2100 | 0.464 | 0.699 | 0.897 | 0.687 | 0.0126 | 0.604 | 2.03 | 0.500 | 0.995 |
+| il06-joint-K4312-s42 | 0.297 | -4.0% | -2.5% | 1550 | 2000 | 1.08 | 0.504 | 0.758 | 0.278 | 0.0592 | 0.605 | 16.5 | 0.500 | 0.995 |
+| il06-joint-K868-s42 | 0.473 | -15.2% | -1.3% | 1900 | 2600 | 0.943 | 0.343 | 0.641 | 0.171 | 0.0759 | 0.523 | 16.3 | 0.507 | 0.995 |
+| il06-joint-remix-K4312-s42 | 0.321 | -3.9% | -2.6% | 1650 | 2450 | 0.964 | 0.519 | 0.756 | 0.317 | 0 | 0.610 | 18.7 | 0.499 | 0.989 |
+| il06-mask-K25816-s42 | 0.0793 | -9.5% | -1.8% | 1950 | - | 0.494 | 0.689 | 0.886 | - | 0 | 0.593 | - | 0.502 | 0.995 |
+| il06-mask-K4312-s42 | 0.611 | +97.5% | -1.2% | 1800 | - | 1.15 | 0.430 | 0.655 | - | 0 | 0.557 | - | 0.503 | 0.989 |
+| il06-mask-K868-s42 | 1.44 | +158.6% | +0.5% | 2300 | - | 1.33 | 0.299 | 0.539 | - | 0 | 0.481 | - | 0.508 | 0.995 |
+| il06-maskfrozen-rcorr-K4312-s42 | 0.314 | +1.4% | -0.8% | - | 2000 | - | 0.449 | 0.694 | 0.424 | 0.0615 | 0.610 | 17.8 | - | 1.18 |
+| il06-none-rcorr-K0-s42 | 1.56 | +404.4% | -0.5% | - | 2550 | - | 0 | 0 | - | 0.227 | 4.70e-07 | 6.87 | - | 1.00 |
+| il06-random-rcorr-K4312-s42 | 1.45 | +368.3% | -1.4% | - | 2700 | - | 0.0257 | 0.0502 | - | 0.203 | 0.132 | 14.5 | - | 1.00 |
+| il06-topk-jointalloc-rcorr-K4312-s42 | 0.302 | -2.3% | -2.3% | - | 2050 | - | 0.724 | 1.00 | - | 0.0600 | 0.609 | 17.6 | - | 1.00 |
+| il06-topk-maskalloc-rcorr-K4312-s42 | 0.312 | +0.8% | -2.9% | - | 2000 | - | 0.770 | 1.00 | - | 0.0615 | 0.606 | 17.7 | - | 1.00 |
+| il06-topk-rcorr-K25816-s42 | 0.0875 | - | +0.8% | - | 2150 | - | 1.00 | 1.00 | - | 0.0115 | 0.609 | 2.14 | - | 1.00 |
+| il06-topk-rcorr-K4312-s42 | 0.309 | - | -2.5% | - | 2150 | - | 1.00 | 1.00 | - | 0.0615 | 0.601 | 17.6 | - | 1.00 |
+| il06-topk-rcorr-K868-s42 | 0.557 | - | -1.5% | - | 2550 | - | 1.00 | 1.00 | - | 0.0803 | 0.516 | 19.3 | - | 1.00 |
+| il06-topk-remix-K4312-s42 | 0.334 | +8.0% | -1.0% | - | 2350 | - | 1.00 | 1.00 | - | 0 | 0.597 | 20.6 | - | 1.00 |
+
+### Decision
+
+Nothing from round 1 is kept as a method: it was a diagnosis. Round 2 follows F (start the selection at magnitude
+ranking), G (retune the joint arm), E (twice the steps for both arms) and H (what the 30% lead is).
+
+### Untested assumptions after round 1
+
+- That a win of 15% exists at 5% and 10% for any selection under this correction at this training length.
+- That the correction's rate chosen for top-k (1e-4 at 5%) is also right for the joint arm.
+- That 5,000 steps of 8 contexts is a length at which the arms' order is settled.
+- That the result at seed 42 holds at seeds 0 and 1.
+- That the half-batch penalty on Qwen3-1.7B does not matter (not looked at yet).
+
+### Cost
+
+$7.37 for the eight machines (the check included), against $7.20 quoted. Two machines ran an hour longer than
+planned: one for the random-selection run, whose draw on the CPU doubled its time, and one for the fixed-mask run
+again after it ran out of GPU memory at its first step (fixed: the probe now frees cached memory after a deep
+point). Account credit after round 1 and the round 2 check: $177.22 of $187.04, with round 2's machines running.
 
 ## Round 2: start the selection at magnitude ranking; retune and lengthen the joint arm
 

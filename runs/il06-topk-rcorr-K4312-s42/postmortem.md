@@ -25,7 +25,7 @@ Sections 1 to 6 were written from `digest.md` and `scripts/logq.py` before this 
 
 - Validation KL within 2% of the run of 26 Nov: **confirmed** (0.309 against 0.306).
 - Correction at 90% of its final change before step 2500: **confirmed** (2150 and 2250).
-- Bypass share higher at 1% and 5% than at 30%: **confirmed** (mean over layers 0.181, 0.149 and 0.033) [per-layer output_share_from_bypass, step 5000, the three baselines]. At 5% it is 0.15 to 0.33 in layers 0 to 9 and under 0.1 from layer 18 on [digest g].
+- Bypass share higher at 1% and 5% than at 30%: **confirmed** (mean over layers 0.181, 0.149 and 0.033) [per-layer output_share_from_bypass, step 5000, the three baselines]. It is not under 0.2 in layers 0 to 9 at 5% (0.21 to 0.33) [digest g].
 - Still improving at the end: no. **Refuted**: it is (2.51%).
 
 ## 5. Where the gap comes from
@@ -40,6 +40,3 @@ Sections 1 to 6 were written from `digest.md` and `scripts/logq.py` before this 
 - (o) Gradients are noise at this batch size: the correction's half-batch cosine is 0.08 at step 0, 0.15 at step 380 and 0.007 at step 5000 [logq correction_gradient_half_batch_cosine, il06-topk-rcorr-K4312-s42].
 - (o) The kept set of a fixed top-k rule still changes by 0.2 per 100 steps at the end [digest e]: the activations of later layers move as the corrections before them train.
 
-## 7. Verdict
-
-- **baseline.** Test KL at exactly K 0.3070, the run of 26 Nov to four figures (0.3070). It is the 5% baseline at 5,000 steps. Next: the same run at 10,000 steps, because it is still improving by 2.5% per 500 steps at the end.

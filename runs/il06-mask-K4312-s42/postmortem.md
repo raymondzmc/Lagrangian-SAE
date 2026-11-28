@@ -36,6 +36,3 @@ Sections 1 to 6 were written from `digest.md` and `scripts/logq.py` before this 
 - (o) The thresholds' gradient is noise at half a batch: sign agreement between the two halves of the probe batch is 0.529 at step 0 and 0.500 to 0.504 from step 50 on [logq selection_gradient_half_batch_sign_agreement]. The mask still halves top-k's KL, so the signal is there, but only in the average over many steps (i).
 - (o) The count is very uneven over tokens: standard deviation 745 around 4312 [logq active_count_spread_over_tokens, step 5000].
 
-## 7. Verdict
-
-- **reference.** Test KL 0.6071, as on 26 Nov. Reference only. What it shows: with no correction the mask stays far from magnitude ranking and gains by it.

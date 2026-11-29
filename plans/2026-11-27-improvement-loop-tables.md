@@ -82,3 +82,37 @@ At 64 a layer on Qwen3-0.6B (round 5, kernel width 0.2): the method 0.2929 again
 | Learned split, from the same start, continued | 58,748,956 | 0.3839 |
 | Learned split and a trained scale per neuron, from the same start, continued | 58,834,972 | 0.3740 |
 
+## Behaviour with every MLP replaced at once (the first method of `sound-evaluation-methods-2026.md`)
+
+Test rows 41,000 to 43,000 of the OpenWebText token file (510,000 tokens, contexts of 256, the first position dropped), which no arm trained on; every arm trained on KL on other rows of the same text. Mean over three seeds. Per-layer columns are means over the 28 layers on the probe batch (8 contexts; 4 on Qwen3-1.7B), seed 42: reconstruction error is the fraction of variance unexplained of one layer's output with only that layer replaced; the shares are of the norm of what the replaced layer writes.
+
+| Model | Neurons a layer | Arm | KL (nats) | Loss increase (nats) | Top-1 agreement | Measured count a token | Reconstruction error | Share from kept neurons | from the bypass | from the offset |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Qwen3-0.6B | 64 | Top-k + correction | 0.4310 | 0.2371 | 0.667 | 1792 | 0.469 | 0.596 | 0.166 | 0.238 |
+| Qwen3-0.6B | 64 | Cut-off + correction | 0.4012 | 0.2073 | 0.673 | 1791 | 0.482 | 0.597 | 0.163 | 0.240 |
+| Qwen3-0.6B | 64 | The method | 0.3632 | 0.1684 | 0.689 | 1792 | 0.487 | 0.597 | 0.167 | 0.236 |
+| Qwen3-0.6B | 128 | Top-k + correction | 0.3317 | 0.1446 | 0.704 | 3584 | 0.385 | 0.622 | 0.157 | 0.220 |
+| Qwen3-0.6B | 128 | Cut-off + correction | 0.3060 | 0.1300 | 0.708 | 3581 | 0.298 | 0.640 | 0.098 | 0.262 |
+| Qwen3-0.6B | 128 | The method | 0.2856 | 0.1000 | 0.720 | 3586 | 0.405 | 0.625 | 0.155 | 0.220 |
+| Qwen3-1.7B | 64 | Top-k + correction | 0.5632 | 0.2970 | 0.657 | 1792 | 0.468 | 0.654 | 0.097 | 0.249 |
+| Qwen3-1.7B | 64 | Cut-off + correction | 0.5331 | 0.2738 | 0.663 | 1794 | 0.521 | 0.652 | 0.101 | 0.247 |
+| Qwen3-1.7B | 64 | The method | 0.4707 | 0.2161 | 0.679 | 1793 | 0.422 | 0.647 | 0.067 | 0.285 |
+| Qwen3-1.7B | 128 | Top-k + correction | 0.4093 | 0.1691 | 0.702 | 3584 | 0.324 | 0.675 | 0.059 | 0.265 |
+| Qwen3-1.7B | 128 | Cut-off + correction | 0.3727 | 0.1362 | 0.710 | 3586 | 0.347 | 0.674 | 0.065 | 0.261 |
+| Qwen3-1.7B | 128 | The method | 0.3537 | 0.1158 | 0.718 | 3588 | 0.349 | 0.672 | 0.067 | 0.261 |
+
+The original model's loss on these rows: Qwen3-0.6B 3.5794 nats, Qwen3-1.7B 3.2863 nats.
+
+### The count needed for a fixed KL (seed 42; interpolated on the logarithm of the count between the four counts run)
+
+| Model | KL target | Top-k + correction | Cut-off + correction | The method |
+|---|---|---|---|---|
+| Qwen3-0.6B | 0.3 | 167 a layer | 134 a layer | 107 a layer |
+| Qwen3-0.6B | 0.4 | 77 a layer | 62 a layer | 46 a layer |
+| Qwen3-0.6B | 0.5 | 40 a layer | 34 a layer | outside the counts run |
+| Qwen3-1.7B | 0.4 | 132 a layer | 109 a layer | 94 a layer |
+| Qwen3-1.7B | 0.5 | 79 a layer | 69 a layer | 56 a layer |
+| Qwen3-1.7B | 0.6 | 50 a layer | 43 a layer | 36 a layer |
+
+Not in these tables because no run recorded them: loss recovered (it needs the loss with every MLP ablated, which was not scored), and a second scoring text.
+

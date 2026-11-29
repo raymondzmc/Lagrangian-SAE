@@ -50,16 +50,20 @@ QWEN3_17 = dataclasses.replace(t3.QWEN, test="nq17", model="Qwen/Qwen3-1.7B", n_
                                budgets=(1708, 8596, 17192, 51604),
                                train_contexts=20000,    # 5,000 steps of 4 contexts of 256 tokens, as Qwen2.5-1.5B
                                pilot_contexts=4000, eval_contexts=2000, pilot_eval_contexts=96)
+# the co-author's cluster (30 Nov): 80 GB cards. Qwen3-8B in full precision, 2 contexts a batch; Qwen3-14B with the
+# frozen model in half precision (LSAE_MODEL_DTYPE=bfloat16), 1 context a batch
+QWEN3_8 = dataclasses.replace(QWEN3_17, test="nq8", model="Qwen/Qwen3-8B", n_layers=36, n_neurons=12288, budgets=(2304, 4608))
+QWEN3_14 = dataclasses.replace(QWEN3_17, test="nq14", model="Qwen/Qwen3-14B", n_layers=40, n_neurons=17408, budgets=(2560, 5120))
 SETTINGS = {"ng": GPT2, "t3": GPT2, "nq": QWEN, "t3q": QWEN, "nq15": QWEN15, "ngl": GPT2, "nql": QWEN, "nq15l": QWEN15,
-            "nq06": QWEN3_06, "nq17": QWEN3_17}
+            "nq06": QWEN3_06, "nq17": QWEN3_17, "nq8": QWEN3_8, "nq14": QWEN3_14}
 LONG = {"ng": "ngl", "nq": "nql", "nq15": "nq15l"}  # runs of a cell the convergence rule doubled
-CONTEXTS_A_STEP = {"ng": 8, "nq": 8, "nq15": 4, "nq06": 8, "nq17": 2}   # contexts in one batch
+CONTEXTS_A_STEP = {"ng": 8, "nq": 8, "nq15": 4, "nq06": 8, "nq17": 2, "nq8": 2, "nq14": 1}   # contexts in one batch
 # Qwen3-1.7B: a step of 4 contexts fits a 24 GB card for the mask alone (20.8 GB) but not with the trained correction
 # (timing run of 26 Nov), so every run of it takes batches of 2 and a trained run adds two batches' gradients a step
-ACCUMULATE = {"nq17": 2}
-SOLVE_CONTEXTS = {"ng": 100, "nq": 400, "nq15": 400, "nq06": 400, "nq17": 400}
+ACCUMULATE = {"nq17": 2, "nq8": 2, "nq14": 4}
+SOLVE_CONTEXTS = {"ng": 100, "nq": 400, "nq15": 400, "nq06": 400, "nq17": 400, "nq8": 400, "nq14": 400}
 MODELS = {"gpt2": GPT2, "qwen": QWEN, "qwen15": QWEN15, "qwen3-06": QWEN3_06, "qwen3-17": QWEN3_17}
-FIXED_BUDGETS = ("nq15", "nq06", "nq17")   # settings whose budgets are listed, not SHARES of their neurons
+FIXED_BUDGETS = ("nq15", "nq06", "nq17", "nq8", "nq14")   # settings whose budgets are listed, not SHARES of their neurons
 
 UNTRAINED = ("topk-uniform", "topk-pooled", "topk-contrib", "topk-pooled-contrib", "M-pct", "L-pct", "topk-realloc",
              "topk-greedy")

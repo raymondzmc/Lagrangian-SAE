@@ -18,12 +18,12 @@ from lsae.experiments import neurons
 from lsae.experiments.neurons import JOINT, LEARNED, SLOW_RATE
 from lsae.training.probe import snapshot_fractions
 
-SETTINGS = {"il06": neurons.QWEN3_06, "il17": neurons.QWEN3_17}
-OLD = {"il06": "nq06", "il17": "nq17"}                  # the test whose finished runs a start or a reference comes from
+SETTINGS = {"il06": neurons.QWEN3_06, "il17": neurons.QWEN3_17, "il8": neurons.QWEN3_8, "il14": neurons.QWEN3_14}
+OLD = {"il06": "nq06", "il17": "nq17", "il8": "nq8", "il14": "nq14"}                  # the test whose finished runs a start or a reference comes from
 PROBE_CONTEXTS = 8
 # Qwen3-1.7B trains on 2 contexts at a time (4 do not fit a 24 GB card with the correction): its probe batch is 4
 # contexts, so that the probe's two half-batch gradients are taken on 2 contexts each
-PROBE_BY_TEST = {"il17": 4}
+PROBE_BY_TEST = {"il17": 4, "il8": 4, "il14": 2}
 DEEP_POINTS = 14
 SEED = neurons.SEEDS[0]
 # what the report of 26 Nov kept on Qwen3-0.6B, by K: the mask's rate and the correction's
@@ -815,3 +815,28 @@ def tracked06_seeds_128(test: str = "il06") -> list[dict]:
     """The tracked cut-off at 128 a layer on Qwen3-0.6B at 3e-5, the rate its grid picked on validation (by 0.5%
     over 1e-4), on seeds 0 and 1."""
     return [tracked_cutoff(test, 128, seed, 3e-5) for seed in neurons.SEEDS[1:]]
+
+
+# ----------------------------------------------------------------------------------- the co-author's cluster: Qwen3-8B and Qwen3-14B
+
+
+CLUSTER_RATE = 3e-5      # the correction's rate for every arm: no grid fits in one day; 3e-5 was best or tied on Qwen3-1.7B
+
+
+def cluster_configs(test: str, contexts: int, seeds=(SEED,)) -> list[dict]:
+    """The main result on a large model, in order of priority: at 64 then 128 a layer, the method, top-k with the
+    correction and the cut-off baseline kept calibrated, every arm at 3e-5, reading ``contexts`` fresh contexts."""
+    out = []
+    for seed in seeds:
+        for count in (MAIN, 128):
+            runs = [kept_form(test, count, seed, CLUSTER_RATE, bandwidth=0.5, arm=f"joint-cut-bw0.5-thr0.005-fresh-b1-corr{CLUSTER_RATE:g}"),
+                    named(fresh(baseline(test, k_for(test, count), seed, CLUSTER_RATE)), curve_arm("topk-rcorr", 1, CLUSTER_RATE)),
+                    tracked_cutoff(test, count, seed, CLUSTER_RATE)]
+            for c in runs:
+                c["optim"]["train_contexts"] = contexts
+                n = contexts // (c["data"]["batch_contexts"] * c["optim"]["accumulate"])
+                if c["trainable"]["mask"].get("average_from_step") is not None:
+                    c["trainable"]["mask"]["average_from_step"] = n - round(neurons.AVERAGE_SHARE * n)
+                c["log"]["snapshot_at"] = []          # a snapshot of the correction is 5 to 8 GB on these models
+                out.append(c)
+    return out

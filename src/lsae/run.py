@@ -4,6 +4,7 @@ Everything that defines the run is in the YAML file. The only command-line switc
 ``--force``, replaces an existing finished run of the same name.
 """
 
+import os
 import argparse
 import json
 from pathlib import Path
@@ -28,7 +29,13 @@ def load_model(name: str, device: str):
         return ToyModel()
     from transformer_lens import HookedTransformer
 
-    model = HookedTransformer.from_pretrained(name, device=device)
+    dtype = os.environ.get("LSAE_MODEL_DTYPE")      # e.g. bfloat16: the frozen model in half precision, for the largest models
+    if dtype:
+        import torch
+
+        model = HookedTransformer.from_pretrained_no_processing(name, device=device, dtype=getattr(torch, dtype))
+    else:
+        model = HookedTransformer.from_pretrained(name, device=device)
     model.eval()
     for parameter in model.parameters():
         parameter.requires_grad_(False)

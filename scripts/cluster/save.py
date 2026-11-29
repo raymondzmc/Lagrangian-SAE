@@ -1,0 +1,57 @@
+"""Send the cluster's results to a private Hugging Face dataset repository, so nothing is lost when access ends.
+
+    python scripts/cluster/save.py            # once
+    python scripts/cluster/save.py --every 20 # again every 20 minutes, until stopped
+
+Needs HF_TOKEN (with write permission) in the environment or in .env. The repository is ``<your account>/lsae-cluster``
+(private; created if missing) unless LSAE_SAVE_REPO names another. Sent: every run folder of the two models (config,
+metrics, final.json, and the trained checkpoint unless LSAE_SAVE_CHECKPOINTS=0), the configs and the logs. A file
+already sent and unchanged is not sent again. Get it back with:  hf download <repo> --repo-type dataset --local-dir .
+"""
+
+import argparse
+import os
+import time
+from pathlib import Path
+
+
+def token() -> str:
+    value = os.environ.get("HF_TOKEN", "")
+    if not value and Path(".env").exists():
+        for line in Path(".env").read_text().splitlines():
+            if line.startswith("HF_TOKEN="):
+                value = line.split("=", 1)[1].strip()
+    if not value:
+        raise SystemExit("no HF_TOKEN in the environment or in .env: results cannot be saved off this machine")
+    return value
+
+
+def save() -> str:
+    from huggingface_hub import HfApi
+
+    api = HfApi(token=token())
+    repo = os.environ.get("LSAE_SAVE_REPO") or f"{api.whoami()['name']}/lsae-cluster"
+    api.create_repo(repo, repo_type="dataset", private=True, exist_ok=True)
+    ignore = ["**/snapshots/**"] + (["**/checkpoint.pt"] if os.environ.get("LSAE_SAVE_CHECKPOINTS", "1") == "0" else [])
+    api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=".", ignore_patterns=ignore,
+                      allow_patterns=["runs/il8-*/**", "runs/il14-*/**", "logs/**", "configs/cluster/**", "configs/cluster-check/**"],
+                      commit_message=f"results at {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}")
+    return repo
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--every", type=float, default=None, help="minutes between saves; without it, save once")
+    args = parser.parse_args()
+    while True:
+        try:
+            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "saved to a private dataset repository:", save().split("/")[-1], flush=True)
+        except SystemExit:
+            raise
+        except Exception as error:      # a failed upload must not stop the loop: the next one sends what this one did not
+            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "SAVE FAILED:", type(error).__name__, str(error)[:300], flush=True)
+            if args.every is None:
+                raise SystemExit(1)
+        if args.every is None:
+            break
+        time.sleep(60 * args.every)

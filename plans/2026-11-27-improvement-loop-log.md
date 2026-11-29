@@ -1258,3 +1258,37 @@ seed 42 (6 runs, label `ilct17s`), planned **$6.50**.
   with tracking took three times as long on Qwen3-0.6B).
 
 Planned cost: **$6** on Qwen3-0.6B, **$9.50** for the two long runs on Qwen3-1.7B, **$2.50** for the ablation.
+
+## The tracked cut-off baseline: Qwen3-0.6B complete, Qwen3-1.7B grid (29 Nov, 01:45 UTC)
+
+20 postmortems and index lines written. The tracking holds the count (scale at scoring 1.000 to 1.005). Cost:
+$9.05 on Qwen3-0.6B, $8.98 for the 1.7B grid. Test KL, K on average over tokens for both mask arms.
+
+**Qwen3-0.6B (40,000 contexts; every arm at 1e-4)**
+
+| Neurons a layer | Seed | Top-k with the correction | Tracked cut-off | Frozen form | Form against top-k | Form against the cut-off |
+|---|---|---|---|---|---|---|
+| 32 | 42 | 0.5413 | 0.5119 | 0.4544 | -16.1% | -11.2% |
+| 64 | 42 | 0.4282 | 0.3964 | 0.3573 | -16.6% | -9.9% |
+| 64 | 0 | 0.4326 | 0.4071 | 0.3737 | -13.6% | -8.2% |
+| 64 | 1 | 0.4323 | 0.4001 | 0.3587 | -17.0% | -10.4% |
+| 128 | 42 | 0.3303 | 0.3058 | 0.2823 | -14.5% | -7.7% |
+| 128 | 0 | 0.3359 | 0.3062 | 0.2899 | -13.7% | -5.3% |
+| 128 | 1 | 0.3287 | 0.3058 | 0.2846 | -13.4% | -6.9% |
+| 256 | 42 | 0.2565 | 0.2355 | 0.2236 | -12.8% | -5.1% |
+
+- **Against the cut-off baseline the frozen form is lower in every seed, by 9.5% on average at 64 a layer
+  (0.3632 against 0.4012) and 6.6% at 128 (0.2856 against 0.3059): it does not beat it under the pass rule.**
+  The cut-off baseline itself is 6.9% (64) and 7.8% (128) below top-k. So of the frozen form's lead over top-k,
+  a little under half comes from a count that varies by token with no learned selection, and the rest from
+  the trained thresholds.
+- The cut-off's grid on seed 42 (validation): 64 a layer 0.4288, 0.3982, 0.4595 at 3e-5, 1e-4, 3e-4; 128 a
+  layer 0.3054, 0.3069, 0.3856. Its rate is 1e-4 at 64 and, by 0.5%, 3e-5 at 128; as said before the runs, its
+  seeds 0 and 1 at 128 are run again at 3e-5 (2 runs, label `ilct06b`, planned **$1.60**); the table above then
+  takes those.
+- On Qwen3-0.6B the as-built cut-off (count drifting to 1.2 to 2.0 times K) scored within 1% of the tracked one;
+  on Qwen3-1.7B the tracked one is 10% to 14% better at its best rates. The drift mattered only there.
+
+**Qwen3-1.7B grid (20,000 contexts, seed 42, test):** tracked cut-off 64 a layer 0.5957, 0.5234, 0.5191, 0.6355
+at 1e-5, 3e-5, 1e-4, 3e-4; 128 a layer 0.4051, 0.3699, 0.4174, 0.5820. At the chosen rates the frozen form
+(0.4726, 0.3498) is 9.0% and 5.5% below it, and it is 5.2% and 9.0% below top-k (0.5475, 0.4063). One seed.

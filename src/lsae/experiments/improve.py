@@ -809,3 +809,9 @@ def ablation17_configs(test: str = "il17") -> list[dict]:
         out.append(named(_placed(old), curve_arm("joint", 1, FROZEN_RATE17)))
         out.append(no_correction(test, count))
     return out
+
+
+def tracked06_seeds_128(test: str = "il06") -> list[dict]:
+    """The tracked cut-off at 128 a layer on Qwen3-0.6B at 3e-5, the rate its grid picked on validation (by 0.5%
+    over 1e-4), on seeds 0 and 1."""
+    return [tracked_cutoff(test, 128, seed, 3e-5) for seed in neurons.SEEDS[1:]]

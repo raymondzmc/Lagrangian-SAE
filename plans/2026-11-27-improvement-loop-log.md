@@ -1323,3 +1323,26 @@ Seeds 0 and 1 at 3e-5: test 0.3061 and 0.3066 (seed 42: 0.3053). Three-seed mean
 1e-4: the rate changes nothing. The frozen form (0.2856) is **6.7% below it**, lower in every seed (-7.5%,
 -5.3%, -7.1%). The 128 row of the table above takes these. Cost $0.90 (with `topk` an update with tracking takes
 0.5 s, not 1.1 s). Two postmortems and index lines written.
+
+## Qwen3-1.7B: all three arms over three seeds (29 Nov, 04:00 UTC)
+
+20,000 fresh contexts, test KL; each arm at its rate chosen on validation (top-k and the tracked cut-off 1e-4 at
+32 and 64, 3e-5 at 128 and 256; the frozen form 3e-5). K on average over tokens for both mask arms. Six
+postmortems and index lines written. Cost of the cut-off's seeds $6.40.
+
+| Neurons a layer | Seed | Top-k with the correction | Tracked cut-off | Frozen form | Form against top-k | Form against the cut-off |
+|---|---|---|---|---|---|---|
+| 32 | 42 | 0.7084 | 0.6715 | 0.6288 | -11.2% | -6.4% |
+| 64 | 42 | 0.5475 | 0.5191 | 0.4726 | -13.7% | -9.0% |
+| 64 | 0 | 0.5748 | 0.5380 | 0.4761 | -17.2% | -11.5% |
+| 64 | 1 | 0.5672 | 0.5423 | 0.4635 | -18.3% | -14.5% |
+| 128 | 42 | 0.4063 | 0.3699 | 0.3498 | -13.9% | -5.5% |
+| 128 | 0 | 0.4168 | 0.3746 | 0.3586 | -14.0% | -4.3% |
+| 128 | 1 | 0.4047 | 0.3735 | 0.3526 | -12.9% | -5.6% |
+| 256 | 42 | 0.2958 | 0.2659 | 0.2593 | -12.3% | -2.5% |
+
+- **Against the cut-off baseline: 64 a layer, means 0.4707 against 0.5331, -11.7%; 128 a layer, 0.3537 against
+  0.3727, -5.1%.** Lower in every seed, 15% at neither: neither.
+- The cut-off baseline is 5.3% (64) and 8.9% (128) below top-k. The trained thresholds' share of the lead shrinks
+  as the count grows: at 256 a layer the frozen form is 2.5% below the cut-off on this seed (5.1% on
+  Qwen3-0.6B).

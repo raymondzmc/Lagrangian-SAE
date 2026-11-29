@@ -1215,3 +1215,21 @@ counts; the count ends within 0.3% of K there. At the method's own rate of 1e-4 
 2.1% above at 128 (one seed; the data-order noise is 4.7%). Launched: the frozen form at 3e-5 on seeds 0 and 1
 at 64 and 128 and seed 42 at 32 and 256 (6 runs, label `ild17s`), planned **$4.50**. Postmortems of the eight
 grid runs follow.
+
+## Amendment 2, E: the reference without the correction; and the 1.7B grid's test numbers (29 Nov, 00:10 UTC)
+
+Qwen3-0.6B, seed 42, 40,000 fresh contexts, test KL (validation in the postmortems), K on average over tokens for
+the two masks. Cost $2.12 (+$0.33 idle).
+
+| Neurons a layer | Top-k alone (nothing trained) | Earlier mask alone | Frozen form without the correction | Frozen form | Top-k with the correction |
+|---|---|---|---|---|---|
+| 64 | 2.6327 | 0.9881 | 0.9546 | 0.3573 | 0.4282 |
+| 128 | 1.4917 | 0.6769 | 0.6404 | 0.2823 | 0.3303 |
+
+Without the correction the frozen form's selection is 64% and 57% below top-k alone and 3.4% and 5.4% below the
+earlier mask. With the correction the lead over top-k is 16.6% and 14.5% on this seed: the correction closes
+most of the distance between any two selections.
+
+Qwen3-1.7B, the frozen form's grid on test (seed 42; against top-k with the correction at its chosen rate):
+64 a layer: -3.6%, **-13.7%**, -10.2%, +13.0% at 1e-5, 3e-5, 1e-4, 3e-4; 128 a layer: -6.8%, **-13.9%**, +0.8%,
++37.5%. Read only with three seeds. 14 postmortems and index lines written. Grid cost $6.52.

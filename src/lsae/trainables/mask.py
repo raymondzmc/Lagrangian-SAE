@@ -105,7 +105,7 @@ class NeuronMask(nn.Module):
                 self.register_buffer(name, torch.zeros_like(self.threshold))
         if kind in ("topk_layer", "topk_scaled") and len(cfg.mask.k) != self.n_layers:
             raise ValueError(f"topk_layer needs one k per layer: {len(cfg.mask.k)} given for {self.n_layers} layers")
-        out_norm = torch.stack([model.blocks[layer].mlp.W_out.detach().norm(dim=-1) for layer in range(self.n_layers)])
+        out_norm = torch.stack([model.blocks[layer].mlp.W_out.detach().float().norm(dim=-1) for layer in range(self.n_layers)])
         self.register_buffer("out_norm", out_norm, persistent=False)  # the model's, so not part of this module's state
         self.register_buffer("scale", torch.ones(self.n_layers, self.n_neurons))
         self.register_buffer("baseline", torch.zeros(self.n_layers, self.n_neurons))

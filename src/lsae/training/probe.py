@@ -136,7 +136,7 @@ class Probe:
         self.frequent = None
         if train_rows is not None:
             self.frequent = frequent_ids(train_rows, model.cfg.d_vocab).to(cfg.run.device)[self.tokens][:, self.first:]
-        self.constant = [mask.baseline[layer] @ model.blocks[layer].mlp.W_out + model.blocks[layer].mlp.b_out
+        self.constant = [mask.baseline[layer] @ model.blocks[layer].mlp.W_out.float() + model.blocks[layer].mlp.b_out.float()
                          for layer in range(mask.n_layers)]  # what a layer writes with every neuron at its off value
 
     # ------------------------------------------------------------------ what the loop calls
@@ -414,7 +414,7 @@ class Probe:
                 if layer != only:
                     return acts
                 block = self.model.blocks[layer].mlp
-                seen["original"] = (acts @ block.W_out + block.b_out)[:, first:]
+                seen["original"] = (acts.float() @ block.W_out.float() + block.b_out.float())[:, first:]
                 return mask._mask_layer(layer, acts, pooled, training=False)[0]
 
             def correct(layer: int, mlp_in: torch.Tensor, written: torch.Tensor) -> torch.Tensor:

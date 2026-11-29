@@ -1346,3 +1346,27 @@ postmortems and index lines written. Cost of the cut-off's seeds $6.40.
 - The cut-off baseline is 5.3% (64) and 8.9% (128) below top-k. The trained thresholds' share of the lead shrinks
   as the count grows: at 256 a layer the frozen form is 2.5% below the cut-off on this seed (5.1% on
   Qwen3-0.6B).
+
+## Amendment 2, F: the remove-one ablation on both models (29 Nov, 04:10 UTC)
+
+Seed 42, test KL at K on average over tokens, with the change against the frozen form in brackets (positive:
+removing the component makes it worse). Qwen3-0.6B at 40,000 contexts, Qwen3-1.7B at 20,000. Four postmortems
+and index lines written for the new Qwen3-1.7B runs. Cost $2.37.
+
+| Removed | Qwen3-0.6B, 64 | Qwen3-0.6B, 128 | Qwen3-1.7B, 64 | Qwen3-1.7B, 128 |
+|---|---|---|---|---|
+| The frozen form | 0.3573 | 0.2823 | 0.4726 | 0.3498 |
+| Thresholds not trained (tracked cut-off) | 0.3964 (+10.9%) | 0.3053 (+8.2%) | 0.5191 (+9.8%) | 0.3699 (+5.8%) |
+| Cut-off units removed (old joint arm) | 0.3769 (+5.5%) | 0.2985 (+5.7%) | 0.5359 (+13.4%) | 0.3893 (+11.3%) |
+| Kernel width 0.2 in place of 0.5 | 0.3570 (-0.1%) | 0.2872 (+1.8%) | not run | not run |
+| Correction removed | 0.9546 (+167.1%) | 0.6404 (+126.9%) | 1.2174 (+157.6%) | 0.8119 (+132.1%) |
+
+- **The correction** is worth by far the most on both models.
+- **The thresholds' training** pays for itself everywhere: 6% to 11% (three-seed means: 9.5% and 6.7% on
+  Qwen3-0.6B, 11.7% and 5.1% on Qwen3-1.7B).
+- **The cut-off units** pay for themselves: 5% to 6% on Qwen3-0.6B, 11% to 13% on Qwen3-1.7B, where the old
+  joint arm is worse than the cut-off baseline that trains no selection.
+- **The kernel's width** does not: 0.2 and 0.5 are equivalent (round 6). It is a setting, not a component.
+- The one-sided multiplier cannot be removed without losing the count; the two-sided control was worse (round 5).
+- One seed each; on Qwen3-1.7B a difference under 14% between two single runs is not distinguishable by the
+  noise rule, so the two smaller rows there are read with the three-seed tables above.

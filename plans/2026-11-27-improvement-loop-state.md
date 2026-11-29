@@ -20,7 +20,7 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 - **Qwen3-1.7B top-k set-up closed (21:00 UTC, log):** rate 1e-4 at 64 a layer, 3e-5 at 128 (32 and 256 take their neighbour's); data-order noise up to 4.7%, so only three-seed results are read on this model. Its seed 1 at 64 and 128 and seed 42 at 32 and 256 (`configs/improve-d17/`, label `ild17t`, four machines) launched 21:05 UTC, end about 22:35.
 - **Round 7, first part, read (20:36 UTC):** top-k's seeds 0 and 1 at 32 and 256 a layer, all within 3% of seed 42 (log).
 - **Cut-off baseline (Amendment 2, B):** as first built (19 runs, in, postmortems owed) its count drifts to 1.1 to 1.8 times K while the correction trains, so it is scored far from where it trained (log). Run again with the cut-off kept calibrated (`mask.track_cut: 0.05`): Qwen3-0.6B 12 runs (label `ilct06`, six machines), Qwen3-1.7B 8 runs (label `ilct17`, eight machines), first launch failed on a bug of mine (fixed, $3.25 lost); launched again 22:07 UTC, end about 23:50.
-- **Tracked cut-off on Qwen3-1.7B, grid in (01:28 UTC, postmortems owed):** best 1e-4 at 64 (0.5205; 3e-5 0.5229), 3e-5 at 128 (0.3684); count held within 0.5% of K. Its seeds 0 and 1 at 64 and 128 and seed 42 at 32 and 256 (`configs/improve-cutoff17/`, 6 runs, label `ilct17s`, six machines) launched 01:35 UTC, end about 03:50.
+- **Tracked cut-off on Qwen3-1.7B, grid in (01:28 UTC, postmortems owed):** best 1e-4 at 64 (0.5205; 3e-5 0.5229), 3e-5 at 128 (0.3684); count held within 0.5% of K. Its seeds 0 and 1 at 64 and 128 and seed 42 at 32 and 256 (`configs/improve-cutoff17/`, 6 runs, label `ilct17s`, six machines) launched 01:32 UTC, end about 03:45.
 
 ## Waiting for a postmortem
 

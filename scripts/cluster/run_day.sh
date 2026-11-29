@@ -52,11 +52,12 @@ gpus="$(nvidia-smi -L | wc -l)"
 echo "$(stamp) $gpus GPUs"
 
 out=configs/cluster
-if [ "$mode" = check ]; then out=configs/cluster-check; CONTEXTS8=200; CONTEXTS14=200; SEEDS=42; fi
+flag=""
+if [ "$mode" = check ]; then out=configs/cluster-check; CONTEXTS8=120; CONTEXTS14=120; SEEDS=42; flag="--check"; fi
 # shellcheck disable=SC2086
-.venv/bin/python scripts/derive_cluster.py il8 "$CONTEXTS8" --seeds $SEEDS --out "$out" > logs/configs8.txt || exit 1
+.venv/bin/python scripts/derive_cluster.py il8 "$CONTEXTS8" --seeds $SEEDS --out "$out" $flag > logs/configs8.txt || exit 1
 # shellcheck disable=SC2086
-.venv/bin/python scripts/derive_cluster.py il14 "$CONTEXTS14" --seeds $SEEDS --out "$out" > logs/configs14.txt || exit 1
+.venv/bin/python scripts/derive_cluster.py il14 "$CONTEXTS14" --seeds $SEEDS --out "$out" $flag > logs/configs14.txt || exit 1
 
 echo "$(stamp) token file (about 10 minutes the first time)"
 bash scripts/remote/tokens_for.sh "$out"/*.yaml || { echo "token file failed: logs/tokens*.log"; exit 1; }

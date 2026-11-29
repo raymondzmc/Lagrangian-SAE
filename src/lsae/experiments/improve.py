@@ -823,7 +823,7 @@ def tracked06_seeds_128(test: str = "il06") -> list[dict]:
 CLUSTER_RATE = 3e-5      # the correction's rate for every arm: no grid fits in one day; 3e-5 was best or tied on Qwen3-1.7B
 
 
-def cluster_configs(test: str, contexts: int, seeds=(SEED,)) -> list[dict]:
+def cluster_configs(test: str, contexts: int, seeds=(SEED,), check: bool = False) -> list[dict]:
     """The main result on a large model, in order of priority: at 64 then 128 a layer, the method, top-k with the
     correction and the cut-off baseline kept calibrated, every arm at 3e-5, reading ``contexts`` fresh contexts."""
     out = []
@@ -838,5 +838,11 @@ def cluster_configs(test: str, contexts: int, seeds=(SEED,)) -> list[dict]:
                 if c["trainable"]["mask"].get("average_from_step") is not None:
                     c["trainable"]["mask"]["average_from_step"] = n - round(neurons.AVERAGE_SHARE * n)
                 c["log"]["snapshot_at"] = []          # a snapshot of the correction is 5 to 8 GB on these models
+                if check:                              # a few minutes: two deep probe points, a small scoring pass
+                    c["log"]["probe"]["deep_points"] = 2
+                    c["log"]["probe"]["final_rows"] = [c["log"]["probe"]["final_rows"][0], c["log"]["probe"]["final_rows"][0] + 16]
+                    c["eval"]["contexts"] = 16
+                    c["eval"]["matched"]["contexts"] = 16
+                    c["trainable"]["calibration_batches"] = 4
                 out.append(c)
     return out

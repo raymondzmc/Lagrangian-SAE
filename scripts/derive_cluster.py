@@ -12,8 +12,9 @@ parser.add_argument("test", choices=("il8", "il14"))
 parser.add_argument("contexts", type=int)
 parser.add_argument("--seeds", type=int, nargs="+", default=[42])
 parser.add_argument("--out", type=Path, default=Path("configs/cluster"))
+parser.add_argument("--check", action="store_true", help="a few minutes a run: for the check before the day's queues")
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
-for c in improve.cluster_configs(args.test, args.contexts, tuple(args.seeds)):
+for c in improve.cluster_configs(args.test, args.contexts, tuple(args.seeds), check=args.check):
     (args.out / f"{c['run']['name']}.yaml").write_text(yaml.safe_dump(c, sort_keys=False))
     print(args.out / f"{c['run']['name']}.yaml")

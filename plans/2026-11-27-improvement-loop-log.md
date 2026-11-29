@@ -1242,3 +1242,19 @@ tracking holds the count: scale at scoring 1.001 to 1.005. Rates: 1e-4 at 64 (3e
 distinguishable), 3e-5 at 128. Tracking makes an update slower (1.3 s against 0.9 s; on Qwen3-0.6B 1.1 s against
 0.4 s), so these runs cost more: grid cost $8.98. Launched: its seeds 0 and 1 at 64 and 128, and 32 and 256 on
 seed 42 (6 runs, label `ilct17s`), planned **$6.50**.
+
+## Amendment 2, F: the long runs and the ablation on Qwen3-1.7B (launched 29 Nov, 01:45 UTC)
+
+`configs/improve-f/`, seed 42.
+
+- **160,000 contexts at 128 a layer.** Qwen3-0.6B: the frozen form, top-k with the correction, and the tracked
+  cut-off, all at 1e-4 (label `ilf06`). Qwen3-1.7B: the frozen form and top-k with the correction, both at 3e-5
+  (label `ilf17`; about 10 hours each; the tracked cut-off is left out there, it would take about 14 hours).
+  A verdict needs matched tokens, hence the baselines beside the one run Amendment 2 asks for.
+- **Remove-one on Qwen3-1.7B** at 64 and 128 a layer (label `ilab17`): the old joint arm (the cut-off units
+  removed) and the frozen form without the correction. The thresholds' training removed is the tracked cut-off
+  baseline. On Qwen3-0.6B the three exist already (old joint arm, E, cut-off baseline).
+- The tracking now finds the batch's cut-off with `topk` in place of `kthvalue` (the same number; an update
+  with tracking took three times as long on Qwen3-0.6B).
+
+Planned cost: **$6** on Qwen3-0.6B, **$9.50** for the two long runs on Qwen3-1.7B, **$2.50** for the ablation.

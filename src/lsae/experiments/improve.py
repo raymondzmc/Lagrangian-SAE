@@ -738,13 +738,13 @@ def topk17_rest(test: str = "il17") -> list[dict]:
 TRACK = 0.05     # share of the way the tracked cut-off moves to the batch's own cut-off at each step
 
 
-def tracked_cutoff(test: str, count: int, seed: int, rate: float = 1e-4) -> dict:
+def tracked_cutoff(test: str, count: int, seed: int, rate: float = 1e-4, budget: int = 1) -> dict:
     """The cut-off baseline with its cut-off kept calibrated: as built first, the untrained cut-off drifted to 1.1 to
     1.8 times the count it was calibrated for while the correction trained, so it was scored far from where it
     trained. Here each layer's cut-off follows the batch (``track_cut``); nothing about the selection is trained."""
-    c = cutoff_baseline(test, count, seed, rate)
+    c = cutoff_baseline(test, count, seed, rate, budget=budget)
     c["trainable"]["mask"]["track_cut"] = TRACK
-    return named(c, curve_arm("cutoff-track-rcorr", 1, rate))
+    return named(c, curve_arm("cutoff-track-rcorr", budget, rate))
 
 
 def tracked06_configs(test: str = "il06") -> list[dict]:
@@ -774,4 +774,38 @@ def tracked17_rest(test: str = "il17") -> list[dict]:
     top-k's; 32 and 256 take their neighbour's): seeds 0 and 1 at 64 and 128, seed 42 at 32 and 256."""
     out = [tracked_cutoff(test, count, seed, RATE17[count]) for count in (MAIN, 128) for seed in neurons.SEEDS[1:]]
     out += [tracked_cutoff(test, count, SEED, RATE17[count]) for count in (32, 256)]
+    return out
+
+
+# ----------------------------------------------------------------------------------- Amendment 2, F: the long runs and the ablation
+
+
+LONG = {"il06": 4, "il17": 8}      # times the model's budget: 160,000 contexts on both
+
+
+def long_configs(test: str) -> list[dict]:
+    """The frozen form at 160,000 contexts at 128 a layer, seed 42, with top-k with the correction at the same tokens
+    (a verdict needs matched tokens); on Qwen3-0.6B the tracked cut-off baseline too (on Qwen3-1.7B it would take
+    about 14 hours and is left out)."""
+    budget = LONG[test]
+    rate = 1e-4 if test == "il06" else RATE17[128]
+    form_rate = 1e-4 if test == "il06" else FROZEN_RATE17
+    arm = f"joint-cut-bw{_width():g}-thr0.005-fresh-b{budget}" + ("" if form_rate == 1e-4 else f"-corr{form_rate:g}")
+    out = [kept_form(test, 128, SEED, form_rate, bandwidth=_width(), budget=budget, arm=arm),
+           named(_placed(baseline(test, k_for(test, 128), SEED, rate), budget), curve_arm("topk-rcorr", budget, rate))]
+    if test == "il06":
+        out.append(tracked_cutoff(test, 128, SEED, rate, budget=budget))
+    return out
+
+
+def ablation17_configs(test: str = "il17") -> list[dict]:
+    """Remove-one on Qwen3-1.7B at 64 and 128 a layer, seed 42 (the thresholds' training is the tracked cut-off
+    baseline): the cut-off units removed (the old joint arm: thresholds in each neuron's own scale at 0.1, the
+    correction at the frozen form's rate), and the correction removed."""
+    out = []
+    for count in (MAIN, 128):
+        old = joint(test, k_for(test, count), SEED, neurons.LR, FROZEN_RATE17)
+        old["log"]["probe"]["reference"] = None
+        out.append(named(_placed(old), curve_arm("joint", 1, FROZEN_RATE17)))
+        out.append(no_correction(test, count))
     return out

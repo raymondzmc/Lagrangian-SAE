@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 29 Nov 2026, 01:32 UTC)
+# Improvement loop: state (updated 29 Nov 2026, 01:45 UTC)
 
 Re-read after any break: the brief with its amendments, this file, `runs/INDEX.md`, the log's last round, `runs/SCHEMA.md`. Update and push this file at every launch.
 
@@ -21,6 +21,7 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 - **Round 7, first part, read (20:36 UTC):** top-k's seeds 0 and 1 at 32 and 256 a layer, all within 3% of seed 42 (log).
 - **Cut-off baseline (Amendment 2, B):** as first built (19 runs, in, postmortems owed) its count drifts to 1.1 to 1.8 times K while the correction trains, so it is scored far from where it trained (log). Run again with the cut-off kept calibrated (`mask.track_cut: 0.05`): Qwen3-0.6B 12 runs (label `ilct06`, six machines), Qwen3-1.7B 8 runs (label `ilct17`, eight machines), first launch failed on a bug of mine (fixed, $3.25 lost); launched again 22:07 UTC, end about 23:50.
 - **Tracked cut-off on Qwen3-1.7B, grid in (01:28 UTC, postmortems owed):** best 1e-4 at 64 (0.5205; 3e-5 0.5229), 3e-5 at 128 (0.3684); count held within 0.5% of K. Its seeds 0 and 1 at 64 and 128 and seed 42 at 32 and 256 (`configs/improve-cutoff17/`, 6 runs, label `ilct17s`, six machines) launched 01:32 UTC, end about 03:45.
+- **F launched 01:45 UTC** (`configs/improve-f/`): 160,000 contexts at 128 a layer, seed 42: Qwen3-0.6B the frozen form, top-k and the tracked cut-off (label `ilf06`, three machines, end about 04:30 and 08:00); Qwen3-1.7B the frozen form and top-k at 3e-5 (label `ilf17`, two machines, end about 12:30). Remove-one on Qwen3-1.7B at 64 and 128 (old joint arm; no correction; label `ilab17`, two machines, ends about 04:30).
 
 ## Waiting for a postmortem
 
@@ -28,8 +29,9 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 
 ## Next three actions
 
-1. As sets land: top-k's last four on 1.7B (about 22:35), the tracked cut-off baseline (about 23:15), E and the frozen form's grid on 1.7B (about 23:30). Fix each arm's rate on 1.7B on validation, then launch seeds 0 and 1 at 64 and 128 and seed 42 at 32 and 256 for the frozen form and the tracked cut-off there; on Qwen3-0.6B repeat the tracked cut-off's seeds if its grid does not pick 1e-4.
-2. F on both models: the remove-one ablation (thresholds' training: the tracked cut-off; cut-off units: the old joint arm; the correction: E) and the frozen form at 160,000 contexts at 128 with both baselines at the same tokens. Then the final report, every table against both baselines and with the best exact-count form.
+1. As sets land: the tracked cut-off on Qwen3-0.6B (12 runs) and its grid on 1.7B (8): digests, postmortems, index, log; the frozen form's seeds on 1.7B (about 01:45); the tracked cut-off's seeds on 1.7B (about 03:45); the ablation and the long runs.
+2. Tables against both baselines on both models (pass rule on test, three seeds at 64 and 128; 32 and 256), with the best exact-count form beside them (round 3's D1 and D2 on Qwen3-0.6B).
+3. The final report (the brief's list), when F's runs are in or the cap is reached; nothing more is planned to launch.
 
 ## Money
 

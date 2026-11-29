@@ -49,6 +49,9 @@ WHAT = {"check": ("configs/improve-check", lambda runs: improve.timing_configs()
         "topk17": ("configs/improve-d17", lambda runs: improve.topk17_rest()),
         "frozen17-rest": ("configs/improve-d17", lambda runs: improve.frozen17_rest()),
         "tracked17-rest": ("configs/improve-cutoff17", lambda runs: improve.tracked17_rest()),
+        "long06": ("configs/improve-f", lambda runs: improve.long_configs("il06")),
+        "long17": ("configs/improve-f", lambda runs: improve.long_configs("il17")),
+        "ablation17": ("configs/improve-f", lambda runs: improve.ablation17_configs()),
         "tracked06": ("configs/improve-cutoff", lambda runs: improve.tracked06_configs()),
         "tracked17": ("configs/improve-cutoff17", lambda runs: improve.tracked17_configs())}
 

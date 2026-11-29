@@ -232,7 +232,7 @@ class NeuronMask(nn.Module):
         magnitude = deviation[:, self.first:].abs().flatten()
         n_tokens = deviation[:, self.first:].shape[0] * deviation[:, self.first:].shape[1]
         kept = max(1, round(self.cfg.mask.initial_active / self.n_layers * n_tokens))
-        cut = magnitude.float().kthvalue(magnitude.numel() - kept + 1).values       # the smallest magnitude kept
+        cut = magnitude.float().topk(kept, sorted=False).values.min()               # the smallest magnitude kept
         rate = self.cfg.mask.track_cut
         self.scale[layer] = ((1 - rate) * self.scale[layer] + rate * cut.to(self.scale.dtype)).clamp_min(1e-8)
 

@@ -1316,3 +1316,10 @@ postmortems and index lines written. Cost $4.54.
   -10.2% at 64, +0.8% at 128.
 - So against top-k the definition of done (Amendment 1, A) is met at 64 on both models and missed at 128 on
   both by one to one and a half points. Against the cut-off baseline (Qwen3-0.6B: -9.5% and -6.6%) it is not met.
+
+## The tracked cut-off at 128 a layer on Qwen3-0.6B at its own rate (29 Nov, 02:45 UTC)
+
+Seeds 0 and 1 at 3e-5: test 0.3061 and 0.3066 (seed 42: 0.3053). Three-seed mean 0.3060, against 0.3059 at
+1e-4: the rate changes nothing. The frozen form (0.2856) is **6.7% below it**, lower in every seed (-7.5%,
+-5.3%, -7.1%). The 128 row of the table above takes these. Cost $0.90 (with `topk` an update with tracking takes
+0.5 s, not 1.1 s). Two postmortems and index lines written.

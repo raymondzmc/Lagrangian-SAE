@@ -67,8 +67,8 @@ Test KL, mean over the seeds run (the seeds in brackets). Trained numbers: what 
 | Qwen3-0.6B | The method | 0.2823 (40,000) | 0.2339 | -13.3% |
 | Qwen3-0.6B | Top-k + trained correction | 0.3303 (40,000) | 0.2698 | - |
 | Qwen3-0.6B | Cut-off, kept calibrated | 0.3058 (40,000) | 0.2585 | -4.2% |
-| Qwen3-1.7B | The method | 0.3498 (20,000) | not run | - |
-| Qwen3-1.7B | Top-k + trained correction | 0.4063 (20,000) | not run | - |
+| Qwen3-1.7B | The method | 0.3498 (20,000) | 0.2694 | -14.1% |
+| Qwen3-1.7B | Top-k + trained correction | 0.4063 (20,000) | 0.3137 | - |
 
 At 64 a layer on Qwen3-0.6B (round 5, kernel width 0.2): the method 0.2929 against top-k's 0.3491 at 160,000 contexts, -16.1%; at 40,000 contexts 0.3570 against 0.4282, -16.6%.
 

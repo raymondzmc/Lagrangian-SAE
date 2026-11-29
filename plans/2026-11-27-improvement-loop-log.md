@@ -1386,3 +1386,16 @@ Seed 42, test KL (validation in the postmortems), K on average for the two mask 
 The lead over top-k holds with four times the text and stays under 15%. The cut-off baseline's own lead over
 top-k shrinks (-7.4% to -4.2%) and the form's lead over the cut-off grows. All three arms are
 still improving at the end. Three postmortems and index lines written.
+
+## Amendment 2, F: 160,000 contexts at 128 a layer on Qwen3-1.7B; the loop closed (29 Nov, 10:20 UTC)
+
+Seed 42, test KL: the frozen form 0.2694 against top-k with the correction's 0.3137, **-14.1%** (at
+20,000 contexts 0.3498 against 0.4063, -13.9%). The frozen form's curve has flattened at the end of
+its schedule (-0.3% over the last 10% of steps; not checked at a second rate, so not called converged); top-k is
+still falling (-1.9%). Two postmortems and index lines written. Cost $7.37.
+
+**The loop ends here.** Everything Amendment 2 asked for is run. The method is not done as Amendment 1 defines
+it: against top-k it beats at 64 a layer on both models and is at 13.9% and 13.6% at 128; against the cut-off
+baseline it is lower in every seed but 5% to 12%. No machine is live (the listing is empty). Spent under the
+$200 cap: **$152.37** (credit $123.35 against a floor of $75.72); with the $11.32 before the cap was set, the
+loop cost **$163.69**. Final report: `plans/2026-11-27-improvement-loop-report.md`.

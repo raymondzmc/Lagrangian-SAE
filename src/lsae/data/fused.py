@@ -130,11 +130,15 @@ def hooked_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
 
     def at(layer: int):
         def hook(acts, hook):
+            # a model held in half precision (LSAE_MODEL_DTYPE): everything of ours works in single precision, and
+            # the value goes back in the model's own type. Both casts do nothing for a single-precision model.
+            dtype = acts.dtype
+            acts = acts.float()
             if mlp_post is not None:
                 acts = mlp_post(layer, acts)
             if (layer, "mlp_post") in capture:
                 out.captured[layer, "mlp_post"] = acts
-            return acts
+            return acts.to(dtype)
         return hook
 
     stop = None if logits else max(layer for layer, _ in capture) + 1
@@ -145,13 +149,13 @@ def hooked_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
 
         def keep_input(layer: int):
             def hook(value, hook):
-                inputs[layer] = value
+                inputs[layer] = value.float()
                 return value
             return hook
 
         def change_output(layer: int):
             def hook(value, hook):
-                return mlp_out(layer, inputs[layer], value)
+                return mlp_out(layer, inputs[layer], value.float()).to(value.dtype)
             return hook
 
         hooks += [(f"blocks.{layer}.ln2.hook_normalized", keep_input(layer)) for layer in range(blocks)]
@@ -159,7 +163,7 @@ def hooked_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
     result = model.run_with_hooks(tokens, fwd_hooks=hooks, stop_at_layer=stop)
     out.blocks_run = blocks
     if logits:
-        out.logits = result
+        out.logits = result.float()
     return out
 
 

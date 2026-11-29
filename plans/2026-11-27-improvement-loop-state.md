@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 29 Nov 2026, 01:45 UTC)
+# Improvement loop: state (updated 29 Nov 2026, 01:38 UTC)
 
 Re-read after any break: the brief with its amendments, this file, `runs/INDEX.md`, the log's last round, `runs/SCHEMA.md`. Update and push this file at every launch.
 
@@ -21,7 +21,7 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 - **Round 7, first part, read (20:36 UTC):** top-k's seeds 0 and 1 at 32 and 256 a layer, all within 3% of seed 42 (log).
 - **Cut-off baseline (Amendment 2, B):** as first built (19 runs, in, postmortems owed) its count drifts to 1.1 to 1.8 times K while the correction trains, so it is scored far from where it trained (log). Run again with the cut-off kept calibrated (`mask.track_cut: 0.05`): Qwen3-0.6B 12 runs (label `ilct06`, six machines), Qwen3-1.7B 8 runs (label `ilct17`, eight machines), first launch failed on a bug of mine (fixed, $3.25 lost); launched again 22:07 UTC, end about 23:50.
 - **Tracked cut-off on Qwen3-1.7B, grid in (01:28 UTC, postmortems owed):** best 1e-4 at 64 (0.5205; 3e-5 0.5229), 3e-5 at 128 (0.3684); count held within 0.5% of K. Its seeds 0 and 1 at 64 and 128 and seed 42 at 32 and 256 (`configs/improve-cutoff17/`, 6 runs, label `ilct17s`, six machines) launched 01:32 UTC, end about 03:45.
-- **F launched 01:45 UTC** (`configs/improve-f/`): 160,000 contexts at 128 a layer, seed 42: Qwen3-0.6B the frozen form, top-k and the tracked cut-off (label `ilf06`, three machines, end about 04:30 and 08:00); Qwen3-1.7B the frozen form and top-k at 3e-5 (label `ilf17`, two machines, end about 12:30). Remove-one on Qwen3-1.7B at 64 and 128 (old joint arm; no correction; label `ilab17`, two machines, ends about 04:30).
+- **F launched 01:37 UTC** (`configs/improve-f/`): 160,000 contexts at 128 a layer, seed 42: Qwen3-0.6B the frozen form, top-k and the tracked cut-off (label `ilf06`, three machines, end about 04:30 and 08:00); Qwen3-1.7B the frozen form and top-k at 3e-5 (label `ilf17`, two machines, end about 12:30). Remove-one on Qwen3-1.7B at 64 and 128 (old joint arm; no correction; label `ilab17`, two machines, ends about 04:30).
 
 ## Waiting for a postmortem
 

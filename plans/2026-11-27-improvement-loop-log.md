@@ -1243,7 +1243,7 @@ distinguishable), 3e-5 at 128. Tracking makes an update slower (1.3 s against 0.
 0.4 s), so these runs cost more: grid cost $8.98. Launched: its seeds 0 and 1 at 64 and 128, and 32 and 256 on
 seed 42 (6 runs, label `ilct17s`), planned **$6.50**.
 
-## Amendment 2, F: the long runs and the ablation on Qwen3-1.7B (launched 29 Nov, 01:45 UTC)
+## Amendment 2, F: the long runs and the ablation on Qwen3-1.7B (launched 29 Nov, 01:37 UTC)
 
 `configs/improve-f/`, seed 42.
 

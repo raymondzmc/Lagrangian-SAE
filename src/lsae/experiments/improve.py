@@ -767,3 +767,11 @@ def frozen17_rest(test: str = "il17") -> list[dict]:
     out = [kept_form(test, count, seed, FROZEN_RATE17, bandwidth=_width(), arm=arm) for count in (MAIN, 128) for seed in neurons.SEEDS[1:]]
     out += [kept_form(test, count, SEED, FROZEN_RATE17, bandwidth=_width(), arm=arm) for count in (32, 256)]
     return out
+
+
+def tracked17_rest(test: str = "il17") -> list[dict]:
+    """The tracked cut-off baseline on Qwen3-1.7B at its rates chosen on validation (1e-4 at 64, 3e-5 at 128, as
+    top-k's; 32 and 256 take their neighbour's): seeds 0 and 1 at 64 and 128, seed 42 at 32 and 256."""
+    out = [tracked_cutoff(test, count, seed, RATE17[count]) for count in (MAIN, 128) for seed in neurons.SEEDS[1:]]
+    out += [tracked_cutoff(test, count, SEED, RATE17[count]) for count in (32, 256)]
+    return out

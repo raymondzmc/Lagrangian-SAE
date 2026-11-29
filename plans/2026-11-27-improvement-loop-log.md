@@ -1233,3 +1233,12 @@ most of the distance between any two selections.
 Qwen3-1.7B, the frozen form's grid on test (seed 42; against top-k with the correction at its chosen rate):
 64 a layer: -3.6%, **-13.7%**, -10.2%, +13.0% at 1e-5, 3e-5, 1e-4, 3e-4; 128 a layer: -6.8%, **-13.9%**, +0.8%,
 +37.5%. Read only with three seeds. 14 postmortems and index lines written. Grid cost $6.52.
+
+## Qwen3-1.7B: the tracked cut-off baseline's grid, validation only (29 Nov, 01:30 UTC)
+
+Seed 42, K on average. 64 a layer: 0.5978, 0.5229, 0.5205, 0.6385 at 1e-5, 3e-5, 1e-4, 3e-4 (top-k 0.5480, the
+frozen form 0.4727). 128 a layer: 0.4061, 0.3684, 0.4175, 0.5892 (top-k 0.4049, the frozen form 0.3487). The
+tracking holds the count: scale at scoring 1.001 to 1.005. Rates: 1e-4 at 64 (3e-5 is 0.5% behind, not
+distinguishable), 3e-5 at 128. Tracking makes an update slower (1.3 s against 0.9 s; on Qwen3-0.6B 1.1 s against
+0.4 s), so these runs cost more: grid cost $8.98. Launched: its seeds 0 and 1 at 64 and 128, and 32 and 256 on
+seed 42 (6 runs, label `ilct17s`), planned **$6.50**.

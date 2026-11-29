@@ -32,10 +32,16 @@ def save() -> str:
     api = HfApi(token=token())
     repo = os.environ.get("LSAE_SAVE_REPO") or f"{api.whoami()['name']}/lsae-cluster"
     api.create_repo(repo, repo_type="dataset", private=True, exist_ok=True)
-    ignore = ["**/snapshots/**"] + (["**/checkpoint.pt"] if os.environ.get("LSAE_SAVE_CHECKPOINTS", "1") == "0" else [])
-    api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=".", ignore_patterns=ignore,
-                      allow_patterns=["runs/il8-*/**", "runs/il14-*/**", "logs/**", "configs/cluster/**", "configs/cluster-check/**"],
-                      commit_message=f"results at {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}")
+    patterns = ["runs/il8-*/**", "runs/il14-*/**", "logs/**", "configs/cluster/**", "configs/cluster-check/**"]
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    # the small files first and by themselves, so a refused or interrupted checkpoint upload cannot hold them back
+    api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=".", allow_patterns=patterns,
+                      ignore_patterns=["**/snapshots/**", "**/checkpoint.pt"], commit_message=f"results at {stamp}")
+    if os.environ.get("LSAE_SAVE_CHECKPOINTS", "1") != "0":
+        finished = [str(f.parent) for f in Path("runs").glob("il*/final.json") if f.parent.name.startswith(("il8-", "il14-"))]
+        for run in sorted(finished):       # only finished runs: a checkpoint is 5 GB and is written once
+            api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=run, path_in_repo=run,
+                              allow_patterns=["checkpoint.pt"], commit_message=f"checkpoint of {Path(run).name}")
     return repo
 
 

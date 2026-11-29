@@ -64,9 +64,9 @@ Test KL, mean over the seeds run (the seeds in brackets). Trained numbers: what 
 
 | Model | Arm | Short run (contexts) | 160,000 contexts | Against top-k at 160,000 |
 |---|---|---|---|---|
-| Qwen3-0.6B | The method | 0.2823 (40,000) | not run | - |
-| Qwen3-0.6B | Top-k + trained correction | 0.3303 (40,000) | not run | - |
-| Qwen3-0.6B | Cut-off, kept calibrated | 0.3058 (40,000) | not run | - |
+| Qwen3-0.6B | The method | 0.2823 (40,000) | 0.2339 | -13.3% |
+| Qwen3-0.6B | Top-k + trained correction | 0.3303 (40,000) | 0.2698 | - |
+| Qwen3-0.6B | Cut-off, kept calibrated | 0.3058 (40,000) | 0.2585 | -4.2% |
 | Qwen3-1.7B | The method | 0.3498 (20,000) | not run | - |
 | Qwen3-1.7B | Top-k + trained correction | 0.4063 (20,000) | not run | - |
 

@@ -1370,3 +1370,19 @@ and index lines written for the new Qwen3-1.7B runs. Cost $2.37.
 - The one-sided multiplier cannot be removed without losing the count; the two-sided control was worse (round 5).
 - One seed each; on Qwen3-1.7B a difference under 14% between two single runs is not distinguishable by the
   noise rule, so the two smaller rows there are read with the three-seed tables above.
+
+## Amendment 2, F: 160,000 contexts at 128 a layer on Qwen3-0.6B (29 Nov, 04:20 UTC)
+
+Seed 42, test KL (validation in the postmortems), K on average for the two mask arms. Cost $3.55.
+
+| Arm | 40,000 contexts | 160,000 contexts |
+|---|---|---|
+| Top-k with the correction | 0.3303 | 0.2698 |
+| Tracked cut-off | 0.3058 | 0.2585 |
+| The frozen form | 0.2823 | 0.2339 |
+| Form against top-k | -14.6% | -13.3% |
+| Form against the cut-off | -7.7% | -9.5% |
+
+The lead over top-k holds with four times the text and stays under 15%. The cut-off baseline's own lead over
+top-k shrinks (-7.4% to -4.2%) and the form's lead over the cut-off grows. All three arms are
+still improving at the end. Three postmortems and index lines written.

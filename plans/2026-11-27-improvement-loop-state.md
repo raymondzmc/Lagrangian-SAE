@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 29 Nov 2026, 04:10 UTC)
+# Improvement loop: state (updated 29 Nov 2026, 04:20 UTC)
 
 Re-read after any break: the brief with its amendments, this file, `runs/INDEX.md`, the log's last round, `runs/SCHEMA.md`. Update and push this file at every launch.
 
@@ -21,7 +21,7 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 - **Round 7, first part, read (20:36 UTC):** top-k's seeds 0 and 1 at 32 and 256 a layer, all within 3% of seed 42 (log).
 - **Cut-off baseline (Amendment 2, B):** as first built its count drifts (reference only); the tracked version (`mask.track_cut: 0.05`) is the baseline. Qwen3-0.6B in and written up: on test the frozen form is 9.5% below it at 64 and 6.7% at 128 (three seeds, lower in every seed; not 15%), and it is 6.9% and 7.8% below top-k. At its own rate at 128 (3e-5) nothing changes: the form is 6.7% below it.
 - **Tracked cut-off on Qwen3-1.7B complete (04:00 UTC):** the frozen form is 11.7% below it at 64 a layer and 5.1% at 128 (test, three seeds, lower in every seed; neither); it is 5.3% and 8.9% below top-k.
-- **F launched 01:37 UTC** (`configs/improve-f/`): 160,000 contexts at 128 a layer, seed 42: Qwen3-0.6B the frozen form, top-k and the tracked cut-off (label `ilf06`, three machines, end about 04:30 and 08:00); Qwen3-1.7B the frozen form and top-k at 3e-5 (label `ilf17`, two machines, end about 12:30). The remove-one ablation on both models is in and written up (log, 04:10 UTC).
+- **F launched 01:37 UTC** (`configs/improve-f/`): 160,000 contexts at 128 a layer, seed 42: Qwen3-0.6B in and written up (the form -13.3% against top-k, -9.5% against the cut-off); Qwen3-1.7B the frozen form and top-k at 3e-5 (label `ilf17`, two machines, end about 10:00). The remove-one ablation on both models is in and written up (log, 04:10 UTC).
 
 ## Waiting for a postmortem
 

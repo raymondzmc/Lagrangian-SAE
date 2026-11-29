@@ -1408,3 +1408,7 @@ each arm at the rate it already uses (`configs/improve-edges/`): Qwen3-0.6B 8 ru
 cut-off; label `iled06`), Qwen3-1.7B 12 runs (top-k, the frozen form, the tracked cut-off; label `iled17`).
 Nothing is tuned; the readings are "not worse on average" and the pass rule beside it. Planned cost **$4** and
 **$9**. Credit $122.09 (floor $75.72). Checkpoints are fetched this time where the host allows.
+
+Launched 22:19 UTC (15 machines) and 22:28 UTC (the last). Two machines of one Dutch host could not receive the
+code: the transfer hung, and because a launch ships to one machine after another, the other machines waited
+about 12 minutes rented and idle (about $1.20). The host is excluded; both machines were destroyed ($0.20).

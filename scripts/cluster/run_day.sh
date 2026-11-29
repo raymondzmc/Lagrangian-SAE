@@ -71,7 +71,7 @@ PY
 launch() {   # launch <gpu> <dtype or ""> <config>...
   local gpu="$1" dtype="$2"; shift 2
   [ "$#" -eq 0 ] && return
-  CUDA_VISIBLE_DEVICES="$gpu" LSAE_MODEL_DTYPE="$dtype" HF_HUB_OFFLINE=1 nohup bash scripts/remote/queue.sh "$@" > "logs/queue-gpu$gpu.log" 2>&1 &
+  CUDA_VISIBLE_DEVICES="$gpu" LSAE_MODEL_DTYPE="$dtype" nohup bash scripts/remote/queue.sh "$@" > "logs/queue-gpu$gpu.log" 2>&1 &
   echo "$(stamp) GPU $gpu: $# runs, first $(basename "$1" .yaml)"
 }
 
@@ -79,7 +79,7 @@ if [ "$mode" = check ]; then
   launch 0 "" "$(head -1 logs/configs8.txt)"
   if [ "$gpus" -gt 1 ]; then launch 1 bfloat16 "$(head -1 logs/configs14.txt)"; fi
   wait
-  [ "$gpus" -gt 1 ] || { CUDA_VISIBLE_DEVICES=0 LSAE_MODEL_DTYPE=bfloat16 HF_HUB_OFFLINE=1 bash scripts/remote/queue.sh "$(head -1 logs/configs14.txt)" > logs/queue-gpu0b.log 2>&1; }
+  [ "$gpus" -gt 1 ] || { CUDA_VISIBLE_DEVICES=0 LSAE_MODEL_DTYPE=bfloat16 bash scripts/remote/queue.sh "$(head -1 logs/configs14.txt)" > logs/queue-gpu0b.log 2>&1; }
   cat logs/queue-gpu*.log
   for f in logs/configs8.txt logs/configs14.txt; do
     n="$(basename "$(head -1 "$f")" .yaml)"

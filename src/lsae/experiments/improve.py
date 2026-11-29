@@ -823,12 +823,12 @@ def tracked06_seeds_128(test: str = "il06") -> list[dict]:
 CLUSTER_RATE = 3e-5      # the correction's rate for every arm: no grid fits in one day; 3e-5 was best or tied on Qwen3-1.7B
 
 
-def cluster_configs(test: str, contexts: int, seeds=(SEED,), check: bool = False) -> list[dict]:
+def cluster_configs(test: str, contexts: int, seeds=(SEED,), check: bool = False, counts=(MAIN, 128)) -> list[dict]:
     """The main result on a large model, in order of priority: at 64 then 128 a layer, the method, top-k with the
     correction and the cut-off baseline kept calibrated, every arm at 3e-5, reading ``contexts`` fresh contexts."""
     out = []
     for seed in seeds:
-        for count in (MAIN, 128):
+        for count in counts:
             runs = [kept_form(test, count, seed, CLUSTER_RATE, bandwidth=0.5, arm=f"joint-cut-bw0.5-thr0.005-fresh-b1-corr{CLUSTER_RATE:g}"),
                     named(fresh(baseline(test, k_for(test, count), seed, CLUSTER_RATE)), curve_arm("topk-rcorr", 1, CLUSTER_RATE)),
                     tracked_cutoff(test, count, seed, CLUSTER_RATE)]

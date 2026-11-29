@@ -53,6 +53,8 @@ WHAT = {"check": ("configs/improve-check", lambda runs: improve.timing_configs()
         "long17": ("configs/improve-f", lambda runs: improve.long_configs("il17")),
         "ablation17": ("configs/improve-f", lambda runs: improve.ablation17_configs()),
         "tracked06-128": ("configs/improve-cutoff", lambda runs: improve.tracked06_seeds_128()),
+        "edges06": ("configs/improve-edges", lambda runs: improve.edge_seeds("il06")),
+        "edges17": ("configs/improve-edges", lambda runs: improve.edge_seeds("il17")),
         "tracked06": ("configs/improve-cutoff", lambda runs: improve.tracked06_configs()),
         "tracked17": ("configs/improve-cutoff17", lambda runs: improve.tracked17_configs())}
 

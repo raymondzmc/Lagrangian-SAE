@@ -1,0 +1,15 @@
+---
+parent: il17-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K896-s42
+change: seed 1 in place of 42 (the data order changes with it)
+baseline: il17-topk-rcorr-fresh-b1-lr0.0001-K896-s1
+mask_alone: none
+previous_best: none
+---
+## Hypothesis
+
+Seeds 0 and 1 at 32 a layer, so that "not worse on average at 32 and 256" rests on three seeds of every arm: the frozen form, seed 1. No change to any arm.
+
+## Predictions
+
+- within 5% of seed 42's run of this arm
+- the order of the three arms is seed 42's: the frozen form lowest, then the cut-off, then top-k

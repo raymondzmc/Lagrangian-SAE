@@ -846,3 +846,22 @@ def cluster_configs(test: str, contexts: int, seeds=(SEED,), check: bool = False
                     c["trainable"]["calibration_batches"] = 4
                 out.append(c)
     return out
+
+
+# ----------------------------------------------------------------------------------- 32 and 256 a layer on three seeds
+
+
+def edge_seeds(test: str) -> list[dict]:
+    """Seeds 0 and 1 at 32 and 256 a layer for the three arms (Qwen3-0.6B's top-k has them already), each arm at the
+    rate it uses at that count, so "not worse on average at 32 and 256" rests on three seeds."""
+    out = []
+    for count in (32, 256):
+        for seed in neurons.SEEDS[1:]:
+            if test == "il06":
+                out += [kept_form(test, count, seed, bandwidth=_width()), tracked_cutoff(test, count, seed)]
+            else:
+                rate = RATE17[count]
+                arm = f"joint-cut-bw{_width():g}-thr0.005-fresh-b1-corr{FROZEN_RATE17:g}"
+                out += [named(fresh(baseline(test, k_for(test, count), seed, rate)), curve_arm("topk-rcorr", 1, rate)),
+                        kept_form(test, count, seed, FROZEN_RATE17, bandwidth=_width(), arm=arm), tracked_cutoff(test, count, seed, rate)]
+    return out

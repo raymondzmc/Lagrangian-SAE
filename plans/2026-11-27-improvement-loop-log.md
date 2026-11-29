@@ -1399,3 +1399,12 @@ it: against top-k it beats at 64 a layer on both models and is at 13.9% and 13.6
 baseline it is lower in every seed but 5% to 12%. No machine is live (the listing is empty). Spent under the
 $200 cap: **$152.37** (credit $123.35 against a floor of $75.72); with the $11.32 before the cap was set, the
 loop cost **$163.69**. Final report: `plans/2026-11-27-improvement-loop-report.md`.
+
+## Reopened: 32 and 256 a layer on three seeds (29 Nov, 22:00 UTC)
+
+The lead author asked for the evaluations at 32 and 256 a layer to be finished. Until now the frozen form and the
+cut-off baseline have seed 42 only there (and top-k too on Qwen3-1.7B). Launched: seeds 0 and 1 at both counts,
+each arm at the rate it already uses (`configs/improve-edges/`): Qwen3-0.6B 8 runs (the frozen form, the tracked
+cut-off; label `iled06`), Qwen3-1.7B 12 runs (top-k, the frozen form, the tracked cut-off; label `iled17`).
+Nothing is tuned; the readings are "not worse on average" and the pass rule beside it. Planned cost **$4** and
+**$9**. Credit $122.09 (floor $75.72). Checkpoints are fetched this time where the host allows.

@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 29 Nov 2026, 01:47 UTC)
+# Improvement loop: state (updated 29 Nov 2026, 01:43 UTC)
 
 Re-read after any break: the brief with its amendments, this file, `runs/INDEX.md`, the log's last round, `runs/SCHEMA.md`. Update and push this file at every launch.
 
@@ -19,7 +19,7 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 - **Round 5's long run read (20:00 UTC):** round 4's form at 160,000 contexts, 64 a layer: validation 0.2944, -16.1% against top-k at the same tokens; the lead holds.
 - **Qwen3-1.7B top-k set-up closed (21:00 UTC, log):** rate 1e-4 at 64 a layer, 3e-5 at 128 (32 and 256 take their neighbour's); data-order noise up to 4.7%, so only three-seed results are read on this model. Its seed 1 at 64 and 128 and seed 42 at 32 and 256 (`configs/improve-d17/`, label `ild17t`, four machines) launched 21:05 UTC, end about 22:35.
 - **Round 7, first part, read (20:36 UTC):** top-k's seeds 0 and 1 at 32 and 256 a layer, all within 3% of seed 42 (log).
-- **Cut-off baseline (Amendment 2, B):** as first built its count drifts (reference only); the tracked version (`mask.track_cut: 0.05`) is the baseline. Qwen3-0.6B in and written up: on test the frozen form is 9.5% below it at 64 and 6.6% at 128 (three seeds, lower in every seed; not 15%), and it is 6.9% and 7.8% below top-k. Its seeds 0 and 1 at 128 again at 3e-5 (its grid's rate; label `ilct06b`, two machines, launched 01:50 UTC, end about 03:30).
+- **Cut-off baseline (Amendment 2, B):** as first built its count drifts (reference only); the tracked version (`mask.track_cut: 0.05`) is the baseline. Qwen3-0.6B in and written up: on test the frozen form is 9.5% below it at 64 and 6.6% at 128 (three seeds, lower in every seed; not 15%), and it is 6.9% and 7.8% below top-k. Its seeds 0 and 1 at 128 again at 3e-5 (its grid's rate; label `ilct06b`, two machines, launched 01:42 UTC, end about 03:00).
 - **Tracked cut-off on Qwen3-1.7B, grid written up:** best 1e-4 at 64 (0.5205; 3e-5 0.5229), 3e-5 at 128 (0.3684); count held within 0.5% of K. Its seeds 0 and 1 at 64 and 128 and seed 42 at 32 and 256 (`configs/improve-cutoff17/`, 6 runs, label `ilct17s`, six machines) launched 01:32 UTC, end about 03:45.
 - **F launched 01:37 UTC** (`configs/improve-f/`): 160,000 contexts at 128 a layer, seed 42: Qwen3-0.6B the frozen form, top-k and the tracked cut-off (label `ilf06`, three machines, end about 04:30 and 08:00); Qwen3-1.7B the frozen form and top-k at 3e-5 (label `ilf17`, two machines, end about 12:30). Remove-one on Qwen3-1.7B at 64 and 128 (old joint arm; no correction; label `ilab17`, two machines, ends about 04:30).
 

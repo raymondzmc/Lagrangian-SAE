@@ -1259,7 +1259,7 @@ seed 42 (6 runs, label `ilct17s`), planned **$6.50**.
 
 Planned cost: **$6** on Qwen3-0.6B, **$9.50** for the two long runs on Qwen3-1.7B, **$2.50** for the ablation.
 
-## The tracked cut-off baseline: Qwen3-0.6B complete, Qwen3-1.7B grid (29 Nov, 01:45 UTC)
+## The tracked cut-off baseline: Qwen3-0.6B complete, Qwen3-1.7B grid (29 Nov, 01:42 UTC)
 
 20 postmortems and index lines written. The tracking holds the count (scale at scoring 1.000 to 1.005). Cost:
 $9.05 on Qwen3-0.6B, $8.98 for the 1.7B grid. Test KL, K on average over tokens for both mask arms.

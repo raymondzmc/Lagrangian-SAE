@@ -1292,3 +1292,27 @@ $9.05 on Qwen3-0.6B, $8.98 for the 1.7B grid. Test KL, K on average over tokens 
 **Qwen3-1.7B grid (20,000 contexts, seed 42, test):** tracked cut-off 64 a layer 0.5957, 0.5234, 0.5191, 0.6355
 at 1e-5, 3e-5, 1e-4, 3e-4; 128 a layer 0.4051, 0.3699, 0.4174, 0.5820. At the chosen rates the frozen form
 (0.4726, 0.3498) is 9.0% and 5.5% below it, and it is 5.2% and 9.0% below top-k (0.5475, 0.4063). One seed.
+
+## Qwen3-1.7B: the frozen form against top-k with the correction, three seeds (29 Nov, 01:50 UTC)
+
+20,000 fresh contexts; the frozen form at 3e-5 (its best rate on validation), top-k at its chosen rates; test KL
+(the validation differences are within 0.7 points of these). K on average over tokens for the frozen form. Six
+postmortems and index lines written. Cost $4.54.
+
+| Neurons a layer | Seed | Top-k with the correction | Frozen form | Difference |
+|---|---|---|---|---|
+| 32 | 42 | 0.7084 | 0.6288 | -11.2% |
+| 64 | 42 | 0.5475 | 0.4726 | -13.7% |
+| 64 | 0 | 0.5748 | 0.4761 | -17.2% |
+| 64 | 1 | 0.5672 | 0.4635 | -18.3% |
+| 128 | 42 | 0.4063 | 0.3498 | -13.9% |
+| 128 | 0 | 0.4168 | 0.3586 | -14.0% |
+| 128 | 1 | 0.4047 | 0.3526 | -12.9% |
+| 256 | 42 | 0.2958 | 0.2593 | -12.3% |
+
+- **64 a layer: means 0.4707 against 0.5632, -16.4%, lower in every seed: beats.**
+- **128 a layer: means 0.3537 against 0.4093, -13.6%, lower in every seed: neither**, reported as it is.
+- The same pattern as on Qwen3-0.6B (-15.7% and -13.9%). At the method's own rate of 1e-4 (seed 42 only):
+  -10.2% at 64, +0.8% at 128.
+- So against top-k the definition of done (Amendment 1, A) is met at 64 on both models and missed at 128 on
+  both by one to one and a half points. Against the cut-off baseline (Qwen3-0.6B: -9.5% and -6.6%) it is not met.

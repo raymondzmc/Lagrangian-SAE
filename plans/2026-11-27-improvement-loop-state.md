@@ -1,4 +1,4 @@
-# Improvement loop: state (updated 29 Nov 2026, 01:43 UTC)
+# Improvement loop: state (updated 29 Nov 2026, 01:52 UTC)
 
 Re-read after any break: the brief with its amendments, this file, `runs/INDEX.md`, the log's last round, `runs/SCHEMA.md`. Update and push this file at every launch.
 
@@ -15,7 +15,7 @@ Re-read after any break: the brief with its amendments, this file, `runs/INDEX.m
 
 - **Qwen3-0.6B set-up (closed):** 8 contexts an update, correction 1e-4, 40,000 fresh contexts; noise lines 4.3% (one seed), 2.9% (three-seed means); every run under-trained.
 - **Frozen form (round 6, 21:50 UTC):** joint arm, thresholds in the layer's cut-off (`mask.units: layer_cut`), all from 1, rate 0.005, one-sided multiplier, correction 1e-4, kernel width 0.5 (0.2 is equivalent on validation). Test, three seeds, against top-k with the correction: 64 a layer -15.7%, every seed: beats; 128 a layer -13.9%: neither, reported as it is. Seed 42: 32 a layer -16.1%, 256 a layer -12.8%. No more single-change rounds on Qwen3-0.6B.
-- **In and written up (00:10 UTC):** E's 6 runs on Qwen3-0.6B and the frozen form's 8 on Qwen3-1.7B (best rate 3e-5 at both counts: 0.4727 at 64, 0.3487 at 128 on validation, 13.7% and 13.9% below top-k). **Launched 23:57 UTC:** the frozen form on 1.7B at 3e-5, seeds 0 and 1 at 64 and 128, seed 42 at 32 and 256 (`configs/improve-d17/*corr3e-05*`, 6 runs, label `ild17s`, six machines, ends about 01:30).
+- **Qwen3-1.7B, frozen form at 3e-5 against top-k (test, three seeds, written up 01:50 UTC):** 64 a layer -16.4%, every seed: beats; 128 a layer -13.6%: neither. Seed 42: 32 a layer -11.2%, 256 a layer -12.3%. E's reference on Qwen3-0.6B written up (log).
 - **Round 5's long run read (20:00 UTC):** round 4's form at 160,000 contexts, 64 a layer: validation 0.2944, -16.1% against top-k at the same tokens; the lead holds.
 - **Qwen3-1.7B top-k set-up closed (21:00 UTC, log):** rate 1e-4 at 64 a layer, 3e-5 at 128 (32 and 256 take their neighbour's); data-order noise up to 4.7%, so only three-seed results are read on this model. Its seed 1 at 64 and 128 and seed 42 at 32 and 256 (`configs/improve-d17/`, label `ild17t`, four machines) launched 21:05 UTC, end about 22:35.
 - **Round 7, first part, read (20:36 UTC):** top-k's seeds 0 and 1 at 32 and 256 a layer, all within 3% of seed 42 (log).

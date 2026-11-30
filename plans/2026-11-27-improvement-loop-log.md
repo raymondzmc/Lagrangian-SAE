@@ -1508,3 +1508,21 @@ result. No choice is made on the test split; nothing is tuned.
 **The masks:** `configs/improve-mib/`, 12 runs on Qwen2.5-0.5B exactly as on Qwen3-0.6B (40,000 fresh contexts,
 the correction at 1e-4 for every arm, not tuned on this model), checkpoints kept; label `ilmib`, six machines.
 Planned cost **$5**, then about **$1** of scoring. Credit $75.05 (floor $56).
+
+## Qwen2.5-0.5B: the three arms, trained for the circuit evaluation (30 Nov, 09:30 UTC)
+
+12 runs, checkpoints kept, postmortems and index lines written. Cost $4.36. Test KL; no rate was tuned on this
+model, so this is a by-product, not a pass-rule comparison. K on average for the two mask arms.
+
+| Neurons a layer | Seed | Top-k + correction | Cut-off + correction | The method |
+|---|---|---|---|---|
+| 64 | 42 | 0.6965 | 0.6430 | 0.5699 |
+| 64 | 0 | 0.6773 | 0.6515 | 0.5729 |
+| 64 | 1 | 0.7029 | 0.6384 | 0.5952 |
+| 128 | 42 | 0.5160 | 0.4922 | 0.4426 |
+
+At 64 a layer over three seeds: 0.6922, 0.6443, 0.5793; the method is -16.3% against top-k
+and -10.1% against the cut-off, lower in every seed. The same order as on both Qwen3 models.
+
+The circuit scoring was launched at 09:34 UTC on one machine (label `ilcirc`): a quick full-size check, then IOI
+and MCQA on the public test split with the 12 masks' rankings, attribution, the activation gap and random orders.

@@ -1563,3 +1563,36 @@ a fresh clone): on both tasks our examples are MIB's one for one (1,000 and 50; 
 differs) and the model's mean logit difference computed from MIB's examples equals our `m_full` to every digit
 (4.8143 and 6.7673). This checks the data and the metric, not the circuit scoring, whose units differ from MIB's
 by design. Cost $0.04.
+
+## Sparse probing: result (30 Nov, 12:40 UTC)
+
+All 36 models and both unmasked models probed (113 datasets, k = 1, 5, 16, the random-unit control); the full
+tables are generated in `2026-11-27-improvement-loop-tables.md`. Cost about $11.30 (collectors $8.59; two machines
+released by hand $2.53; two dropped). Reading by the rule fixed before the numbers (ahead or behind only if so in
+every seed and by more than 1.6 standard deviations of the seed-to-seed spread):
+
+| Model | Neurons a layer | k | The method against top-k | Against the cut-off |
+|---|---|---|---|---|
+| Qwen3-0.6B | 64 | 1, 5, 16 | level, level, level | level, level, level |
+| Qwen3-0.6B | 128 | 1, 5, 16 | level, **ahead** (+0.005), level | level, **ahead** (+0.006), level |
+| Qwen3-1.7B | 64 | 1, 5, 16 | **behind** (-0.008, -0.011, -0.005) | level, level, **behind** (-0.005) |
+| Qwen3-1.7B | 128 | 1, 5, 16 | level, **ahead** (+0.009), level | level, **ahead** (+0.008), level |
+
+- **Probing does not separate the arms.** Differences are 0.001 to 0.011 AUC and change sign between settings.
+  The one consistent cell is five units at 128 a layer (the method ahead on both models); at 64 a layer on
+  Qwen3-1.7B the method is behind top-k at every k.
+- Every sparse model is within about 0.03 AUC of the unmasked model (0.638 to 0.832 on Qwen3-1.7B, 0.653 to 0.813
+  on Qwen3-0.6B): slightly above it with one unit, below it with sixteen. As on 26 Nov, sparsifying gives no
+  probing gain; it costs little.
+- The random-unit control is at chance for sparse models with one unit (0.500) because a random neuron is
+  usually switched off; for the unmasked models it is 0.552 and 0.558. It is a weak control here and is reported
+  as such.
+
+Two mistakes of mine in this launch, both now fixed in the scratch helpers: the `--unmasked` flag swallowed the
+run list on the two machines that also probed the unmasked model (their runs were restarted there), and my wait
+loop on those machines matched its own command line, so three Qwen3-1.7B models never started and were probed on
+a new machine. About $1 and two hours lost.
+
+**Everything asked for on 30 Nov is done:** checkpoints kept for 36 models at 64 and 128 a layer (and the 20 at
+32 and 256), sparse probing, and the circuit evaluation by MIB's protocol on Qwen2.5-0.5B. No machine is live.
+Credit $61.65 (floor $56).

@@ -116,3 +116,91 @@ The original model's loss on these rows: Qwen3-0.6B 3.5794 nats, Qwen3-1.7B 3.28
 
 Not in these tables because no run recorded them: loss recovered (it needs the loss with every MLP ablated, which was not scored), and a second scoring text.
 
+## Sparse probing on the 113 binary datasets (the second method of `sound-evaluation-methods-2026.md`)
+
+`sae-probes`' datasets; units are all MLP neurons of the sparse model at the last token (contexts cut to their last 256 tokens; the benchmark uses up to 1,024); the k units with the largest gap in class means on the training split, an L1 logistic regression on them, test AUC averaged over the datasets. Mean over three seeds, with the lowest and highest seed. The control is the same probe on k units drawn at random (one draw). The unmasked model is the reference with no sparsification. The audit's smallest reliable gap for one seed is 0.004 at k = 1 and 0.008 at k = 5.
+
+### Qwen3-0.6B
+
+| Neurons a layer | Arm | k = 1 | k = 5 | k = 16 | random, k = 1 | random, k = 5 | random, k = 16 | Seeds |
+|---|---|---|---|---|---|---|---|---|
+| all | Unmasked model | 0.6531 | 0.7495 | 0.8125 | 0.5583 | 0.6464 | 0.7242 | - |
+| 64 | Top-k + correction | 0.6650 (0.6609 to 0.6684) | 0.7396 (0.7376 to 0.7406) | 0.7983 (0.7972 to 0.7994) | 0.5001 (0.5001 to 0.5001) | 0.5159 (0.5153 to 0.5166) | 0.5502 (0.5467 to 0.5543) | 42, 0, 1 |
+| 64 | Cut-off + correction | 0.6654 (0.6606 to 0.6703) | 0.7392 (0.7327 to 0.7429) | 0.7993 (0.7979 to 0.8005) | 0.5002 (0.5001 to 0.5002) | 0.5165 (0.5158 to 0.5174) | 0.5545 (0.5491 to 0.5578) | 42, 0, 1 |
+| 64 | The method | 0.6682 (0.6677 to 0.6689) | 0.7453 (0.7412 to 0.7503) | 0.7986 (0.7964 to 0.8002) | 0.5006 (0.5001 to 0.5016) | 0.5226 (0.5217 to 0.5239) | 0.5622 (0.5598 to 0.5645) | 42, 0, 1 |
+| 128 | Top-k + correction | 0.6639 (0.6589 to 0.6676) | 0.7445 (0.7414 to 0.7472) | 0.8054 (0.8033 to 0.8068) | 0.5002 (0.5001 to 0.5003) | 0.5259 (0.5234 to 0.5274) | 0.5860 (0.5840 to 0.5883) | 42, 0, 1 |
+| 128 | Cut-off + correction | 0.6597 (0.6559 to 0.6632) | 0.7439 (0.7429 to 0.7448) | 0.8034 (0.8005 to 0.8063) | 0.5002 (0.5002 to 0.5003) | 0.5237 (0.5231 to 0.5240) | 0.5880 (0.5854 to 0.5915) | 42, 0, 1 |
+| 128 | The method | 0.6669 (0.6591 to 0.6709) | 0.7497 (0.7492 to 0.7505) | 0.8058 (0.8029 to 0.8076) | 0.5023 (0.5005 to 0.5034) | 0.5316 (0.5299 to 0.5345) | 0.5954 (0.5918 to 0.5994) | 42, 0, 1 |
+
+The method against each baseline: ahead only if ahead in every seed and by more than 1.6 standard deviations of the seed-to-seed spread of the difference (the rule fixed before the numbers).
+
+| Neurons a layer | k | Against top-k: mean difference, by seed | Reading | Against the cut-off: mean difference, by seed | Reading |
+|---|---|---|---|---|---|
+| 64 | 1 | +0.0032 (+0.0068, +0.0023, +0.0005) | level | +0.0028 (+0.0023, -0.0022, +0.0083) | level |
+| 64 | 5 | +0.0058 (+0.0068, +0.0006, +0.0098) | level | +0.0061 (+0.0118, -0.0017, +0.0083) | level |
+| 64 | 16 | +0.0003 (+0.0029, -0.0030, +0.0009) | level | -0.0007 (+0.0023, -0.0031, -0.0013) | level |
+| 128 | 1 | +0.0030 (+0.0058, +0.0002, +0.0031) | level | +0.0072 (+0.0111, -0.0040, +0.0147) | level |
+| 128 | 5 | +0.0052 (+0.0033, +0.0078, +0.0046) | ahead | +0.0058 (+0.0066, +0.0063, +0.0046) | ahead |
+| 128 | 16 | +0.0004 (+0.0016, +0.0036, -0.0039) | level | +0.0024 (+0.0041, +0.0064, -0.0033) | level |
+
+### Qwen3-1.7B
+
+| Neurons a layer | Arm | k = 1 | k = 5 | k = 16 | random, k = 1 | random, k = 5 | random, k = 16 | Seeds |
+|---|---|---|---|---|---|---|---|---|
+| all | Unmasked model | 0.6381 | 0.7516 | 0.8319 | 0.5521 | 0.6267 | 0.7150 | - |
+| 64 | Top-k + correction | 0.6565 (0.6547 to 0.6578) | 0.7451 (0.7433 to 0.7487) | 0.8076 (0.8065 to 0.8089) | 0.5001 (0.5000 to 0.5002) | 0.5027 (0.5019 to 0.5039) | 0.5212 (0.5205 to 0.5219) | 42, 0, 1 |
+| 64 | Cut-off + correction | 0.6527 (0.6502 to 0.6561) | 0.7446 (0.7403 to 0.7513) | 0.8080 (0.8076 to 0.8086) | 0.5001 (0.5001 to 0.5001) | 0.5034 (0.5028 to 0.5042) | 0.5225 (0.5219 to 0.5231) | 42, 0, 1 |
+| 64 | The method | 0.6490 (0.6465 to 0.6515) | 0.7339 (0.7303 to 0.7379) | 0.8028 (0.8014 to 0.8037) | 0.5001 (0.5001 to 0.5001) | 0.5026 (0.5022 to 0.5029) | 0.5200 (0.5195 to 0.5207) | 42, 0, 1 |
+| 128 | Top-k + correction | 0.6487 (0.6470 to 0.6507) | 0.7387 (0.7375 to 0.7402) | 0.8086 (0.8072 to 0.8095) | 0.5001 (0.5000 to 0.5001) | 0.5045 (0.5038 to 0.5052) | 0.5359 (0.5353 to 0.5367) | 42, 0, 1 |
+| 128 | Cut-off + correction | 0.6540 (0.6509 to 0.6564) | 0.7397 (0.7369 to 0.7422) | 0.8095 (0.8085 to 0.8102) | 0.5001 (0.5001 to 0.5002) | 0.5070 (0.5065 to 0.5074) | 0.5424 (0.5409 to 0.5441) | 42, 0, 1 |
+| 128 | The method | 0.6549 (0.6525 to 0.6593) | 0.7472 (0.7462 to 0.7489) | 0.8100 (0.8090 to 0.8113) | 0.5005 (0.5001 to 0.5009) | 0.5057 (0.5052 to 0.5062) | 0.5477 (0.5473 to 0.5484) | 42, 0, 1 |
+
+The method against each baseline: ahead only if ahead in every seed and by more than 1.6 standard deviations of the seed-to-seed spread of the difference (the rule fixed before the numbers).
+
+| Neurons a layer | k | Against top-k: mean difference, by seed | Reading | Against the cut-off: mean difference, by seed | Reading |
+|---|---|---|---|---|---|
+| 64 | 1 | -0.0076 (-0.0032, -0.0089, -0.0105) | behind | -0.0038 (-0.0005, -0.0013, -0.0096) | level |
+| 64 | 5 | -0.0112 (-0.0130, -0.0097, -0.0108) | behind | -0.0107 (-0.0100, -0.0178, -0.0043) | level |
+| 64 | 16 | -0.0048 (-0.0037, -0.0056, -0.0051) | behind | -0.0052 (-0.0038, -0.0053, -0.0063) | behind |
+| 128 | 1 | +0.0062 (+0.0123, +0.0041, +0.0022) | level | +0.0009 (+0.0085, -0.0039, -0.0019) | level |
+| 128 | 5 | +0.0085 (+0.0089, +0.0107, +0.0060) | ahead | +0.0075 (+0.0095, +0.0089, +0.0040) | ahead |
+| 128 | 16 | +0.0014 (+0.0003, +0.0018, +0.0021) | level | +0.0005 (-0.0000, +0.0004, +0.0011) | level |
+
+## Circuit faithfulness on MIB's tasks, Qwen2.5-0.5B, circuits of MLP hidden neurons (the third method)
+
+MIB's data, metric (logit of the clean answer less the counterfactual's answer at the last token), ablation (outside the circuit, the activation on the counterfactual prompt at every position), ten sizes and areas, on its public test split; rankings made on its training rows only. **Not comparable with MIB's published scores:** a circuit here is one fixed set of MLP hidden neurons (116,736 in all, attention never ablated, a size is a share of MLP neurons), where MIB's circuits are edges between attention heads and MLPs. CPR: area under the faithfulness curve, read from the ranking by signed score (higher is better). CMD: area between the curve and 1, from the ranking by absolute score (lower is better; 0 is a circuit that restores the model's behaviour exactly at every size). A mask's ranking is how often it keeps a neuron on the task's clean prompts.
+
+### Indirect object identification (1000 test examples; rankings from 1000 training examples)
+
+| Ranking of the MLP neurons | CPR | CMD | Faithfulness at 1% | at 10% | at 50% | Seeds |
+|---|---|---|---|---|---|---|
+| Attribution on MLP neurons | 1.591 | 0.169 | 0.061 | 0.522 | 0.921 | - |
+| Attribution, integrated gradients (5 steps) on MLP neurons | 1.449 | 0.111 | 0.123 | 0.763 | 0.957 | - |
+| Activation gap between clean and counterfactual | 0.455 | 0.544 | 0.004 | 0.081 | 0.441 | - |
+| The method's mask, 64 a layer | 0.728 (0.716 to 0.746) | 0.271 (0.253 to 0.283) | 0.041 (0.037 to 0.044) | 0.346 (0.329 to 0.371) | 0.823 (0.802 to 0.850) | 42, 0, 1 |
+| The cut-off baseline's mask, 64 a layer | 0.693 (0.690 to 0.696) | 0.306 (0.303 to 0.309) | 0.022 (0.022 to 0.022) | 0.214 (0.193 to 0.246) | 0.796 (0.787 to 0.812) | 42, 0, 1 |
+| Top-k's mask, 64 a layer | 0.632 (0.624 to 0.642) | 0.367 (0.357 to 0.375) | 0.008 (0.008 to 0.009) | 0.090 (0.089 to 0.091) | 0.779 (0.767 to 0.794) | 42, 0, 1 |
+| The method's mask, 128 a layer | 0.722 | 0.277 | 0.022 | 0.308 | 0.828 | 42 |
+| The cut-off baseline's mask, 128 a layer | 0.692 | 0.307 | 0.008 | 0.202 | 0.835 | 42 |
+| Top-k's mask, 128 a layer | 0.631 | 0.368 | 0.010 | 0.080 | 0.820 | 42 |
+| Random order | 0.372 (0.354 to 0.389) | 0.627 (0.610 to 0.645) | 0.004 (0.002 to 0.006) | 0.039 (0.030 to 0.052) | 0.249 (0.215 to 0.279) | 3 orders |
+
+The method's mask at 64 a layer, by the rule fixed before the numbers; against the cut-off baseline's mask: CMD differences by seed -0.023, -0.026, -0.057: better (lower CMD on all three seeds); against top-k's mask: CMD differences by seed -0.074, -0.091, -0.122: better (lower CMD on all three seeds).
+
+### Multiple-choice question answering (50 test examples; rankings from 110 training examples)
+
+| Ranking of the MLP neurons | CPR | CMD | Faithfulness at 1% | at 10% | at 50% | Seeds |
+|---|---|---|---|---|---|---|
+| Attribution on MLP neurons | 2.579 | 0.220 | 0.509 | 0.587 | 0.796 | - |
+| Attribution, integrated gradients (5 steps) on MLP neurons | 1.758 | 0.171 | 0.532 | 0.696 | 0.813 | - |
+| Activation gap between clean and counterfactual | 0.697 | 0.302 | 0.196 | 0.377 | 0.759 | - |
+| The method's mask, 64 a layer | 0.578 (0.538 to 0.618) | 0.421 (0.381 to 0.461) | 0.077 (0.072 to 0.086) | 0.305 (0.277 to 0.333) | 0.538 (0.437 to 0.638) | 42, 0, 1 |
+| The cut-off baseline's mask, 64 a layer | 0.633 (0.612 to 0.646) | 0.366 (0.353 to 0.387) | 0.039 (0.038 to 0.041) | 0.324 (0.246 to 0.421) | 0.663 (0.646 to 0.692) | 42, 0, 1 |
+| Top-k's mask, 64 a layer | 0.653 (0.625 to 0.682) | 0.346 (0.317 to 0.374) | 0.037 (0.033 to 0.044) | 0.330 (0.301 to 0.363) | 0.706 (0.670 to 0.742) | 42, 0, 1 |
+| The method's mask, 128 a layer | 0.550 | 0.449 | 0.031 | 0.333 | 0.445 | 42 |
+| The cut-off baseline's mask, 128 a layer | 0.638 | 0.361 | 0.016 | 0.286 | 0.696 | 42 |
+| Top-k's mask, 128 a layer | 0.658 | 0.341 | 0.031 | 0.230 | 0.698 | 42 |
+| Random order | 0.380 (0.318 to 0.424) | 0.619 (0.575 to 0.681) | -0.000 (-0.002 to 0.003) | 0.027 (0.020 to 0.040) | 0.289 (0.137 to 0.405) | 3 orders |
+
+The method's mask at 64 a layer, by the rule fixed before the numbers; against the cut-off baseline's mask: CMD differences by seed +0.065, +0.108, -0.006: not separated; against top-k's mask: CMD differences by seed +0.047, +0.115, +0.064: worse (higher CMD on all three seeds).
+

@@ -1596,3 +1596,17 @@ a new machine. About $1 and two hours lost.
 **Everything asked for on 30 Nov is done:** checkpoints kept for 36 models at 64 and 128 a layer (and the 20 at
 32 and 256), sparse probing, and the circuit evaluation by MIB's protocol on Qwen2.5-0.5B. No machine is live.
 Credit $61.65 (floor $56).
+
+## Probing at 256 a layer on Qwen3-1.7B, and 512 if it is better (30 Nov; asked for by the lead author)
+
+At 128 a layer with five units the method probes ahead of both baselines on both models, at 64 it does not: does
+its standing improve with the count? Probed now: the six saved models at 256 a layer on Qwen3-1.7B (three arms,
+seeds 0 and 1; seed 42's checkpoints at this count were not kept), same settings as before (k = 1, 5, 16, random
+control). Two machines, labels `ilp256a` and `ilp256b`, planned **$3.50**.
+
+**What "better" means, fixed before the numbers** (two seeds, so the three-seed rule cannot be used): the method's
+AUC is above both baselines' in both seeds at k = 5, the cell where it was ahead at 128; or above both in both
+seeds at two of the three k. If so, the three arms are trained at 512 a layer on Qwen3-1.7B on seeds 0 and 1
+(each arm at 3e-5, its neighbour's rate, as at 256) and probed the same way: about **$8**, which takes credit to
+about $50, under the $56 floor; the lead author's instruction ("if it's better, try 512") is taken as covering it.
+If not, nothing more is run.

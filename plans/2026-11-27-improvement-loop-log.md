@@ -1446,3 +1446,21 @@ required before a machine is destroyed. Each repeat is compared with its first r
 Launched 03:17 to 03:36 UTC. Four of the 26 machines could not be used (transfers to two hosts hung; one never
 became ready): dropped ($0.81), their hosts excluded, four replacements launched. The launch ships to one machine
 after another, so each hung transfer held the rest; I cut a transfer once it had hung for two to three minutes.
+
+## The repeats with checkpoints: result (30 Nov, 06:25 UTC)
+
+All 33 are in with their checkpoints, and **each reproduces its first run exactly** (validation and test KL equal
+to every stored digit, on both models and other machines). With the three checkpoints already held, the three
+arms at 64 and 128 a layer on three seeds now have saved weights on both models (36 models); the 32 and 256
+runs of seeds 0 and 1 have theirs too. 33 short postmortems and index lines written.
+
+Cost: $23.54 by the collectors plus $2.16 for six machines dropped (hung transfers, a failed GPU check, one run
+out of GPU memory as the second on a 22 GB card, run again); the account fell by $27.11, against a planned $21.
+The tracked cut-off trains more slowly than I allowed for, and requiring checkpoints held finished machines while
+one slow host uploaded. Credit **$78.66**, $2.94 above the floor. Nothing is rented until the lead author answers
+on the floor and on the form of the circuit evaluation.
+
+Prepared, not run: sparse probing accepts these runs and has a random-unit control (`scripts/sparse_probe.py
+--ks 1 5 16 --random-seed 0`). MIB was read (hannamw/MIB-circuit-track): for Qwen2.5-0.5B it scores IOI and
+MCQA only, its "neuron" is a dimension of a node's output in the residual stream, not an MLP hidden neuron, and
+a circuit is one fixed set per task; the options this leaves were put to the lead author.

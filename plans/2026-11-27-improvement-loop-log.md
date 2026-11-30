@@ -1526,3 +1526,34 @@ and -10.1% against the cut-off, lower in every seed. The same order as on both Q
 
 The circuit scoring was launched at 09:34 UTC on one machine (label `ilcirc`): a quick full-size check, then IOI
 and MCQA on the public test split with the 12 masks' rankings, attribution, the activation gap and random orders.
+
+## The circuit evaluation: result (30 Nov, 10:05 UTC)
+
+Qwen2.5-0.5B, MIB's public test split, circuits of MLP hidden neurons; the full tables are generated in
+`2026-11-27-improvement-loop-tables.md`. Quick full-size check passed first; scoring cost $0.27. Not comparable
+with MIB's published scores (plan above). CMD, lower is better; masks at 64 a layer, mean of three seeds.
+
+| Ranking of the MLP neurons | IOI (1,000 examples) | MCQA (50 examples) |
+|---|---|---|
+| Attribution, integrated gradients | 0.111 | 0.171 |
+| Attribution | 0.169 | 0.220 |
+| The method's mask | 0.271 | 0.421 |
+| The cut-off baseline's mask | 0.306 | 0.366 |
+| Top-k's mask | 0.367 | 0.346 |
+| Activation gap | 0.544 | 0.302 |
+| Random order | 0.627 | 0.619 |
+
+By the rule fixed before the numbers (lower CMD on all three seeds):
+- **IOI: the method's mask ranks neurons better than the cut-off baseline's and than top-k's** (differences by
+  seed -0.023, -0.026, -0.057 and -0.074, -0.091, -0.122). At 10% of the MLP neurons its circuit restores 35% of
+  the behaviour, against 21% and 9%.
+- **MCQA: the method's mask is worse than top-k's** (+0.047, +0.115, +0.064) and not separated from the
+  cut-off's (+0.065, +0.108, -0.006). 50 test examples; the three random orders alone span 0.575 to 0.681.
+- **Attribution beats every mask ranking on both tasks**, as the plan allowed for: the masks were trained to
+  keep the model's output on general text, not to find a task's circuit. Every mask ranking is far better than
+  random (0.62 to 0.63).
+- All 1,000 and 50 test examples were usable (no pair differed in length). With every MLP neuron patched and
+  attention intact the logit difference is -5.33 (IOI) and -5.92 (MCQA) against 4.81 and 6.77 for the model: the
+  MLP neurons alone carry the whole behaviour to the counterfactual's answer.
+
+Next: a check of our data and metric handling against MIB's own loader (`scripts/mib_check.py`), on one machine.

@@ -1431,3 +1431,14 @@ charges). Test KL, mean of three seeds, K on average for the two mask arms.
 still not met (128 a layer against top-k; everything against the cut-off). The tables and the report are
 regenerated; the tables now also carry the behaviour measures every run recorded (loss increase, top-1
 agreement, per-layer reconstruction error, output shares, the count for a fixed KL).
+
+## The main runs again, with their checkpoints kept (30 Nov, 03:04 UTC)
+
+From the third wave of part B onward I collected runs without their checkpoints (two slow hosts had held finished
+machines), so the frozen form and most baselines at 64 and 128 a layer have no saved weights, and the model-based
+evaluations of `plans/sound-evaluation-methods-2026.md` cannot be run on them. The lead author approved running
+them again. `configs/improve-ck/`: the three arms at 64 and 128 a layer on three seeds, each config identical to
+its first run but for the name (`-ck`); three runs whose checkpoints exist are skipped. Qwen3-0.6B 15 runs
+(label `ilck06`, eight machines), Qwen3-1.7B 18 runs (label `ilck17`, eighteen machines). Checkpoints are
+required before a machine is destroyed. Each repeat is compared with its first run. Planned cost **$7** and
+**$14**; credit $105.77. Sparse probing and the circuit curves follow on these checkpoints.

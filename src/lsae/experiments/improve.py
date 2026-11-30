@@ -865,3 +865,30 @@ def edge_seeds(test: str) -> list[dict]:
                 out += [named(fresh(baseline(test, k_for(test, count), seed, rate)), curve_arm("topk-rcorr", 1, rate)),
                         kept_form(test, count, seed, FROZEN_RATE17, bandwidth=_width(), arm=arm), tracked_cutoff(test, count, seed, rate)]
     return out
+
+
+# ----------------------------------------------------------------------------------- the main runs again, with their checkpoints kept
+
+
+KEPT = {("il06", "topk", 64, 42), ("il06", "topk", 128, 42), ("il06", "cutoff", 64, 42)}     # checkpoints already on the laptop
+
+
+def again_with_checkpoints(test: str) -> list[dict]:
+    """The three arms at 64 and 128 a layer on three seeds, exactly as reported, run again so that their trained
+    weights are kept (the first runs were collected without them). Named with ``-ck``; each is compared with its
+    first run. Nothing in these arms draws random numbers, so only the GPU differs."""
+    out = []
+    for count in (MAIN, 128):
+        for seed in neurons.SEEDS:
+            if test == "il06":
+                arms = {"topk": named(fresh(at_level(baseline(test, k_for(test, count), seed, 1e-4), 1)), curve_arm("topk-rcorr", 1, 1e-4)),
+                        "cutoff": tracked_cutoff(test, count, seed, 3e-5 if count == 128 else 1e-4),
+                        "form": kept_form(test, count, seed, bandwidth=_width())}
+            else:
+                rate = RATE17[count]
+                arms = {"topk": named(fresh(baseline(test, k_for(test, count), seed, rate)), curve_arm("topk-rcorr", 1, rate)),
+                        "cutoff": tracked_cutoff(test, count, seed, rate),
+                        "form": kept_form(test, count, seed, FROZEN_RATE17, bandwidth=_width(),
+                                          arm=f"joint-cut-bw{_width():g}-thr0.005-fresh-b1-corr{FROZEN_RATE17:g}")}
+            out += [named(c, c["run"]["arm"] + "-ck") for key, c in arms.items() if (test, key, count, seed) not in KEPT]
+    return out

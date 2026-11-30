@@ -18,8 +18,8 @@ from lsae.experiments import neurons
 from lsae.experiments.neurons import JOINT, LEARNED, SLOW_RATE
 from lsae.training.probe import snapshot_fractions
 
-SETTINGS = {"il06": neurons.QWEN3_06, "il17": neurons.QWEN3_17, "il8": neurons.QWEN3_8, "il14": neurons.QWEN3_14}
-OLD = {"il06": "nq06", "il17": "nq17", "il8": "nq8", "il14": "nq14"}                  # the test whose finished runs a start or a reference comes from
+SETTINGS = {"il05": neurons.SETTINGS["nq"], "il06": neurons.QWEN3_06, "il17": neurons.QWEN3_17, "il8": neurons.QWEN3_8, "il14": neurons.QWEN3_14}
+OLD = {"il05": "nq", "il06": "nq06", "il17": "nq17", "il8": "nq8", "il14": "nq14"}                  # the test whose finished runs a start or a reference comes from
 PROBE_CONTEXTS = 8
 # Qwen3-1.7B trains on 2 contexts at a time (4 do not fit a 24 GB card with the correction): its probe batch is 4
 # contexts, so that the probe's two half-batch gradients are taken on 2 contexts each
@@ -641,7 +641,7 @@ def edge_baselines(test: str = "il06") -> list[dict]:
 def _placed(c: dict, budget: int = 1) -> dict:
     """``c`` on the model's set-up: 8 contexts an update on Qwen3-0.6B (part B), two half-batches of 2 on Qwen3-1.7B
     (as its top-k set-up runs), fresh contexts read once."""
-    return fresh(at_level(c, 1), budget) if c["run"]["test"] == "il06" else fresh(c, budget)
+    return fresh(at_level(c, 1), budget) if c["run"]["test"] in ("il05", "il06") else fresh(c, budget)
 
 
 def kept_form(test: str, count: int, seed: int, rate: float = 1e-4, bandwidth: float = 0.5, budget: int = 1,
@@ -891,4 +891,19 @@ def again_with_checkpoints(test: str) -> list[dict]:
                         "form": kept_form(test, count, seed, FROZEN_RATE17, bandwidth=_width(),
                                           arm=f"joint-cut-bw{_width():g}-thr0.005-fresh-b1-corr{FROZEN_RATE17:g}")}
             out += [named(c, c["run"]["arm"] + "-ck") for key, c in arms.items() if (test, key, count, seed) not in KEPT]
+    return out
+
+
+# ----------------------------------------------------------------------------------- Qwen2.5-0.5B, for MIB's circuit tasks
+
+
+def mib_model_configs(test: str = "il05") -> list[dict]:
+    """The three arms on Qwen2.5-0.5B (the Qwen model MIB scores), as on Qwen3-0.6B: 40,000 fresh contexts, 8 an
+    update, every arm's correction at 1e-4 (not tuned on this model). 64 a layer on three seeds, 128 on seed 42.
+    Their masks are then read as rankings of the MLP neurons on MIB's tasks (``lsae.experiments.circuits``)."""
+    out = []
+    for count, seeds in ((MAIN, neurons.SEEDS), (128, neurons.SEEDS[:1])):
+        for seed in seeds:
+            out += [named(_placed(baseline(test, k_for(test, count), seed, 1e-4)), curve_arm("topk-rcorr", 1, 1e-4)),
+                    tracked_cutoff(test, count, seed), kept_form(test, count, seed, bandwidth=_width())]
     return out

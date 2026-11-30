@@ -1479,3 +1479,32 @@ drawn at random (one draw, seed 0). Each machine first probes three datasets as 
 What a difference means is fixed before the numbers: the audit's thresholds for one seed are 0.004 at k = 1 and
 0.008 at k = 5; with three seeds an arm is ahead of another only if it is ahead in every seed and by more than
 1.6 standard deviations of the seed-to-seed spread.
+
+## The circuit evaluation: plan fixed before any number (30 Nov, 07:52 UTC)
+
+**Protocol** (`src/lsae/experiments/circuits.py`, `scripts/circuits.py`, unit-tested on the test model), taken
+from MIB's code (hannamw/MIB-circuit-track): Qwen2.5-0.5B; IOI (`mib-bench/ioi`, counterfactual
+`s2_io_flip_counterfactual`, the code's default) and MCQA (`mib-bench/copycolors_mcqa`, `symbol_counterfactual`),
+with the loader's filters; m = logit of the clean answer less the counterfactual's answer at the last token;
+everything outside the circuit takes its activation on the counterfactual prompt at every position;
+f = (m(C) - m(empty)) / (m(full) - m(empty)) on means; sizes 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100%; CPR and
+CMD by MIB's trapezoids; CPR from the ranking by signed score, CMD from the ranking by absolute score. Rankings
+are made on MIB's training rows only (1,000 of IOI's, all of MCQA's) and scored on the public test split.
+
+**What differs from MIB, so the scores do not go in its table:** a circuit is one fixed set of MLP hidden neurons
+(116,736 in all); attention is never ablated; a size is a share of MLP neurons, not of edges. MIB's own "neuron"
+is a dimension of a node's output in the residual stream.
+
+**Rankings:** how often each trained mask keeps a neuron on the task's clean prompts, ties by the activation gap
+(the frozen form, the tracked cut-off, top-k, each at 64 a layer on three seeds and at 128 on seed 42);
+attribution patching on the MLP neurons (gradient at the clean pass; integrated gradients, 5 steps); the mean
+activation gap between clean and counterfactual; three random orders.
+
+**Reading, fixed now:** an arm's ranking is better than another's on a task if its CMD is lower on all three
+seeds at 64 a layer. The masks were trained to keep the model's output on general text per token, not to find a
+task's circuit; if attribution, which is built for this, beats every mask ranking, that is reported as the
+result. No choice is made on the test split; nothing is tuned.
+
+**The masks:** `configs/improve-mib/`, 12 runs on Qwen2.5-0.5B exactly as on Qwen3-0.6B (40,000 fresh contexts,
+the correction at 1e-4 for every arm, not tuned on this model), checkpoints kept; label `ilmib`, six machines.
+Planned cost **$5**, then about **$1** of scoring. Credit $75.05 (floor $56).

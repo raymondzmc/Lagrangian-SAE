@@ -91,3 +91,18 @@ def test_a_masked_models_units_are_the_values_it_uses_kept_or_off():
         assert not torch.allclose(row[kept.flatten()], off[kept.flatten()], atol=2e-3)     # kept: its own activation
     with_correction = P.last_token_units(model, corrected(model), ids, batch_tokens=10 ** 6, device="cpu")
     assert with_correction.shape == units.shape and not torch.allclose(with_correction[:, 32:].float(), units[:, 32:], atol=1e-4)
+
+
+def test_the_random_control_probes_as_many_units_drawn_once_and_scores_near_chance_on_noise():
+    rng = np.random.default_rng(0)
+    y = np.array([0, 1] * 200)
+    units = torch.tensor(rng.normal(size=(400, 64)), dtype=torch.float32)
+    units[:, 7] += torch.tensor(3.0 * y, dtype=torch.float32)                    # one unit carries the label
+    p = P.prepare(units, y, ks=(1, 4), random_seed=5)
+    again = P.prepare(units, y, ks=(1, 4), random_seed=5)
+    assert p["random_order"] == again["random_order"] and len(p["random_order"]) == 4 and 7 not in p["random_order"][:1]
+    rows = P.fit_prepared(p, ks=(1, 4))
+    assert rows[0]["units"] == [7] and rows[0]["test_auc"] > 0.9
+    assert all("random_test_auc" in r for r in rows) and rows[0]["random_test_auc"] < 0.7
+    assert set(P.random_summary({"d": rows})) == {1, 4}
+    assert "random_test_auc" not in P.fit_prepared(P.prepare(units, y, ks=(1,)), ks=(1,))[0]

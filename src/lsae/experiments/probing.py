@@ -139,20 +139,33 @@ def fit_probe(x_train: np.ndarray, y_train: np.ndarray, x_test: np.ndarray, y_te
             "test_acc": float(accuracy_score(y_test, final.predict(x_test))), "val_auc": float(max(scores)), "C": best}
 
 
-def prepare(units: torch.Tensor, y: np.ndarray, ks=KS) -> dict:
+def prepare(units: torch.Tensor, y: np.ndarray, ks=KS, random_seed: int | None = None) -> dict:
     """One dataset's split and its ``max(ks)`` best-ranked units, as arrays a probe can be fitted on without the GPU."""
     train, test = split(y)
     x_train = units[torch.as_tensor(train, device=units.device)]
     order = ranked_units(x_train, y[train], max(ks))
-    return {"order": order.tolist(), "x_train": x_train[:, order].float().cpu().numpy(), "y_train": y[train],
-            "x_test": units[torch.as_tensor(test, device=units.device)][:, order].float().cpu().numpy(), "y_test": y[test]}
+    x_test = units[torch.as_tensor(test, device=units.device)]
+    out = {"order": order.tolist(), "x_train": x_train[:, order].float().cpu().numpy(), "y_train": y[train],
+           "x_test": x_test[:, order].float().cpu().numpy(), "y_test": y[test]}
+    if random_seed is not None:   # the control: as many units drawn at random (the same draw for every model of a size)
+        drawn = torch.as_tensor(np.random.default_rng(random_seed).permutation(units.shape[1])[:max(ks)], device=units.device)
+        out.update({"random_order": drawn.tolist(), "random_train": x_train[:, drawn].float().cpu().numpy(),
+                    "random_test": x_test[:, drawn].float().cpu().numpy()})
+    return out
 
 
 def fit_prepared(p: dict, ks=KS, penalty: str = "l1") -> list[dict]:
     """A probe on the first k ranked units, for each k the dataset has units for."""
-    return [{"k": k, "units": p["order"][:k], "train": len(p["y_train"]), "test": len(p["y_test"]),
-             **fit_probe(p["x_train"][:, :k], p["y_train"], p["x_test"][:, :k], p["y_test"], penalty)}
-            for k in ks if k <= p["x_train"].shape[1]]
+    rows = []
+    for k in ks:
+        if k > p["x_train"].shape[1]:
+            continue
+        row = {"k": k, "units": p["order"][:k], "train": len(p["y_train"]), "test": len(p["y_test"]),
+               **fit_probe(p["x_train"][:, :k], p["y_train"], p["x_test"][:, :k], p["y_test"], penalty)}
+        if "random_train" in p:
+            row["random_test_auc"] = fit_probe(p["random_train"][:, :k], p["y_train"], p["random_test"][:, :k], p["y_test"], penalty)["test_auc"]
+        rows.append(row)
+    return rows
 
 
 def probe_dataset(units: torch.Tensor, y: np.ndarray, ks=KS, penalty: str = "l1") -> list[dict]:
@@ -164,6 +177,12 @@ def summary(by_dataset: dict[str, list[dict]]) -> dict:
     """Mean test AUC over datasets at each k."""
     ks = sorted({r["k"] for rows in by_dataset.values() for r in rows})
     return {k: float(np.mean([r["test_auc"] for rows in by_dataset.values() for r in rows if r["k"] == k])) for k in ks}
+
+
+def random_summary(by_dataset: dict[str, list[dict]]) -> dict:
+    """Mean test AUC of the random-unit control over datasets at each k (empty if the control was not run)."""
+    ks = sorted({r["k"] for rows in by_dataset.values() for r in rows if "random_test_auc" in r})
+    return {k: float(np.mean([r["random_test_auc"] for rows in by_dataset.values() for r in rows if r["k"] == k])) for k in ks}
 
 
 def paired(a: dict[str, list[dict]], b: dict[str, list[dict]], k: int) -> dict:

@@ -21,7 +21,7 @@ import torch
 import yaml
 
 from lsae.evaluation.mask import mask_budget, solve_mask_scale
-from lsae.experiments import neurons
+from lsae.experiments import improve, neurons
 from lsae.experiments import probing as P
 from lsae.run import load_model, load_run
 from lsae.training.runlog import environment
@@ -43,7 +43,7 @@ def cores(limit: int = 32) -> int:
 def probe_model(model, mask, datasets, ids_of: dict, args, device) -> dict:
     from joblib import Parallel, delayed
 
-    ks = (1, 16) if args.quick else P.KS
+    ks = (1, 16) if args.quick else tuple(args.ks)
     prepared, started = {}, time.time()
     for name, path in datasets:
         if name not in ids_of:
@@ -51,7 +51,7 @@ def probe_model(model, mask, datasets, ids_of: dict, args, device) -> dict:
             ids_of[name] = (P.tokenize(model.tokenizer, prompts, MAX_TOKENS), y)
         ids, y = ids_of[name]
         units = P.last_token_units(model, mask, ids, BATCH_TOKENS, device)
-        prepared[name] = P.prepare(units, y, ks)
+        prepared[name] = P.prepare(units, y, ks, random_seed=args.random_seed)
         del units
     forward_seconds, started = time.time() - started, time.time()
 
@@ -62,7 +62,7 @@ def probe_model(model, mask, datasets, ids_of: dict, args, device) -> dict:
     fitted = Parallel(n_jobs=args.jobs)(delayed(fit)(prepared[name]) for name, _ in datasets)
     by_dataset = {name: rows for (name, _), rows in zip(datasets, fitted)}
     return {"datasets": len(datasets), "penalty": args.penalty, "max_tokens": MAX_TOKENS, "ks": list(ks),
-            "mean_test_auc": P.summary(by_dataset), "forward_seconds": forward_seconds, "probe_seconds": time.time() - started,
+            "mean_test_auc": P.summary(by_dataset), "mean_random_test_auc": P.random_summary(by_dataset), "forward_seconds": forward_seconds, "probe_seconds": time.time() - started,
             "jobs": args.jobs, "by_dataset": by_dataset}
 
 
@@ -74,6 +74,8 @@ def main() -> None:
     parser.add_argument("--penalty", choices=["l1", "l2"], default="l1")
     parser.add_argument("--jobs", type=int, default=cores(), help="probes fitted side by side (default: the cores this container may use, at most 32)")
     parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--ks", nargs="+", type=int, default=list(P.KS), help="numbers of units probed")
+    parser.add_argument("--random-seed", type=int, default=None, help="also probe this draw of as many random units (the control)")
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
     os.environ["OMP_NUM_THREADS"] = "1"   # one thread a probe; the probes of a model run side by side
@@ -91,7 +93,7 @@ def main() -> None:
     for test in args.unmasked:
         out = Path("runs") / f"{test}-unmasked-probe"
         try:
-            name = neurons.SETTINGS[test].model
+            name = (neurons.SETTINGS | improve.SETTINGS)[test].model
             result = probe_model(model_of(name), None, datasets, ids_of[name], args, args.device)
             out.mkdir(parents=True, exist_ok=True)
             (out / f"{prefix}probing.json").write_text(json.dumps({"run": out.name, "model": name, "quick": args.quick, **result,
@@ -106,7 +108,7 @@ def main() -> None:
             name = raw["model"]["name"]
             cfg, store, model, mask = load_run(run, model_of(name))
             first = 1 if cfg.data.drop_first_position else 0
-            solve = neurons.SOLVE_CONTEXTS[neurons.SETTINGS[cfg.run.test].test]
+            solve = cfg.eval.matched.contexts if cfg.run.test not in neurons.SETTINGS else neurons.SOLVE_CONTEXTS[neurons.SETTINGS[cfg.run.test].test]
             mask.gate_scale = solve_mask_scale(model, mask, store.rows(cfg.data.val)[:solve], cfg.eval.batch_contexts, first,
                                                mask_budget(cfg))["gate_scale"]
             result = probe_model(model, mask, datasets, ids_of[name], args, args.device)

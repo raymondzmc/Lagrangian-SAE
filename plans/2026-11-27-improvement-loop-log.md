@@ -1557,3 +1557,9 @@ By the rule fixed before the numbers (lower CMD on all three seeds):
   MLP neurons alone carry the whole behaviour to the counterfactual's answer.
 
 Next: a check of our data and metric handling against MIB's own loader (`scripts/mib_check.py`), on one machine.
+
+Check against MIB's own loader (30 Nov, 10:08 UTC; `scripts/mib_check.py` with `MIB_circuit_track/dataset.py` from
+a fresh clone): on both tasks our examples are MIB's one for one (1,000 and 50; no prompt or answer token
+differs) and the model's mean logit difference computed from MIB's examples equals our `m_full` to every digit
+(4.8143 and 6.7673). This checks the data and the metric, not the circuit scoring, whose units differ from MIB's
+by design. Cost $0.04.

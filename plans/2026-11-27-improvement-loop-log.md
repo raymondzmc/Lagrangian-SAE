@@ -1412,3 +1412,22 @@ Nothing is tuned; the readings are "not worse on average" and the pass rule besi
 Launched 22:19 UTC (15 machines) and 22:28 UTC (the last). Two machines of one Dutch host could not receive the
 code: the transfer hung, and because a launch ships to one machine after another, the other machines waited
 about 12 minutes rented and idle (about $1.20). The host is excluded; both machines were destroyed ($0.20).
+
+## 32 and 256 a layer on three seeds: result (30 Nov, 00:40 UTC)
+
+20 runs, 20 postmortems and index lines; every run within its predictions' order (the frozen form lowest, then
+the cut-off, then top-k, on every seed). Checkpoints of all 20 are on the laptop. Cost $14.79 by the collectors
+(planned $13); the account fell by $16.31 over the launch, and by $1.26 before it with nothing running (late
+charges). Test KL, mean of three seeds, K on average for the two mask arms.
+
+| Model | Neurons a layer | Top-k | Cut-off | The method | Against top-k, by seed | Mean | Against the cut-off, by seed | Mean |
+|---|---|---|---|---|---|---|---|---|
+| Qwen3-0.6B | 32 | 0.5455 | 0.5135 | 0.4557 | -16.0%, -15.8%, -17.5% | -16.5% | -11.2%, -10.7%, -11.9% | -11.3% |
+| Qwen3-0.6B | 256 | 0.2539 | 0.2345 | 0.2252 | -12.8%, -9.6%, -11.5% | -11.3% | -5.1%, -1.9%, -4.9% | -4.0% |
+| Qwen3-1.7B | 32 | 0.7188 | 0.6779 | 0.6326 | -11.2%, -11.7%, -13.0% | -12.0% | -6.4%, -7.0%, -6.7% | -6.7% |
+| Qwen3-1.7B | 256 | 0.2956 | 0.2664 | 0.2600 | -12.3%, -10.9%, -12.9% | -12.0% | -2.5%, -2.2%, -2.6% | -2.4% |
+
+"Not worse on average at 32 and 256" holds on both models against both baselines. The definition of done is
+still not met (128 a layer against top-k; everything against the cut-off). The tables and the report are
+regenerated; the tables now also carry the behaviour measures every run recorded (loss increase, top-1
+agreement, per-layer reconstruction error, output shares, the count for a fixed KL).

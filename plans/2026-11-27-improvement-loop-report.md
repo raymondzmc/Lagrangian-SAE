@@ -5,11 +5,11 @@ Brief: [2026-11-27-improvement-loop.md](2026-11-27-improvement-loop.md) with Ame
 [runs/INDEX.md](../runs/INDEX.md). All tables below are generated from `runs/` by `scripts/improve_tables.py`
 ([tables](2026-11-27-improvement-loop-tables.md)) and `scripts/digest.py review`.
 
-Written 29 Nov 2026, 10:20 UTC. The loop is closed: every run Amendments 1 and 2 asked for is in, no machine is live.
+Written 29 Nov 2026, 10:20 UTC; updated 30 Nov, 00:40 UTC with seeds 0 and 1 at 32 and 256 a layer and with the behaviour measures of the last results section. Every run Amendments 1 and 2 asked for is in; no machine is live.
 
 ## Outcome
 
-The method is lower than both baselines in every seed, at every count, on both models. Under the pass rule (lower
+The method is lower than both baselines in every seed, at every count (32, 64, 128, 256 a layer), on both models. Under the pass rule (lower
 in every seed and at least 15% lower on average) it **beats top-k with the trained correction at 64 neurons a
 layer on both models** (15.7% and 16.4% lower) and **falls short at 128 a layer on both** (13.9% and 13.6%
 lower). It **does not beat the second baseline anywhere**: an untrained per-layer cut-off whose count is free to
@@ -77,14 +77,14 @@ Generated; test KL. Mask arms keep K neurons a token on average over tokens; top
 | Qwen3-1.7B | 64 | 0.5632 | 0.5331 | 0.4707 | -13.7%, -17.2%, -18.3% | -16.4% | beats | -9.0%, -11.5%, -14.5% | -11.7% | neither |
 | Qwen3-1.7B | 128 | 0.4093 | 0.3727 | 0.3537 | -13.9%, -14.0%, -12.9% | -13.6% | neither | -5.5%, -4.3%, -5.6% | -5.1% | neither |
 
-At 32 and 256 a layer (not worse on average):
+At 32 and 256 a layer (not worse on average), three seeds:
 
-| Model | Neurons a layer | Seeds | Top-k | Cut-off | The method | Against top-k | Against the cut-off |
-|---|---|---|---|---|---|---|---|
-| Qwen3-0.6B | 32 | 42 | 0.5413 | 0.5119 | 0.4544 | -16.0% | -11.2% |
-| Qwen3-0.6B | 256 | 42 | 0.2565 | 0.2355 | 0.2236 | -12.8% | -5.1% |
-| Qwen3-1.7B | 32 | 42 | 0.7084 | 0.6715 | 0.6288 | -11.2% | -6.4% |
-| Qwen3-1.7B | 256 | 42 | 0.2958 | 0.2659 | 0.2593 | -12.3% | -2.5% |
+| Model | Neurons a layer | Top-k | Cut-off | The method | Against top-k, by seed | Mean | Against the cut-off, by seed | Mean |
+|---|---|---|---|---|---|---|---|---|
+| Qwen3-0.6B | 32 | 0.5455 | 0.5135 | 0.4557 | -16.0%, -15.8%, -17.5% | -16.5% | -11.2%, -10.7%, -11.9% | -11.3% |
+| Qwen3-0.6B | 256 | 0.2539 | 0.2345 | 0.2252 | -12.8%, -9.6%, -11.5% | -11.3% | -5.1%, -1.9%, -4.9% | -4.0% |
+| Qwen3-1.7B | 32 | 0.7188 | 0.6779 | 0.6326 | -11.2%, -11.7%, -13.0% | -12.0% | -6.4%, -7.0%, -6.7% | -6.7% |
+| Qwen3-1.7B | 256 | 0.2956 | 0.2664 | 0.2600 | -12.3%, -10.9%, -12.9% | -12.0% | -2.5%, -2.2%, -2.6% | -2.4% |
 
 ### Every arm at every setting
 
@@ -95,8 +95,8 @@ Test KL, mean over the seeds run (the seeds in brackets). Trained numbers: what 
 | Arm | Trained numbers | 32 a layer (1.04%) | 64 a layer (2.08%) | 128 a layer (4.17%) | 256 a layer (8.33%) |
 |---|---|---|---|---|---|
 | Top-k + trained correction (same count at every token) | 58,748,928 | 0.5455 [42, 0, 1] | 0.4310 [42, 0, 1] | 0.3317 [42, 0, 1] | 0.2539 [42, 0, 1] |
-| Cut-off per layer, untrained, kept calibrated + trained correction | 58,748,928 | 0.5119 [42] | 0.4012 [42, 0, 1] | 0.3060 [42, 0, 1] | 0.2355 [42] |
-| The method: per-neuron thresholds in the layer's cut-off + trained correction | 58,834,944 | 0.4544 [42] | 0.3632 [42, 0, 1] | 0.2856 [42, 0, 1] | 0.2236 [42] |
+| Cut-off per layer, untrained, kept calibrated + trained correction | 58,748,928 | 0.5135 [42, 0, 1] | 0.4012 [42, 0, 1] | 0.3060 [42, 0, 1] | 0.2345 [42, 0, 1] |
+| The method: per-neuron thresholds in the layer's cut-off + trained correction | 58,834,944 | 0.4557 [42, 0, 1] | 0.3632 [42, 0, 1] | 0.2856 [42, 0, 1] | 0.2252 [42, 0, 1] |
 | The method with kernel width 0.2 | 58,834,944 | 0.4586 [42] | 0.3618 [42, 0, 1] | 0.2886 [42, 0, 1] | 0.2252 [42] |
 | Earlier joint arm (thresholds in each neuron's own scale) | 58,834,944 | 0.4676 [42] | 0.3776 [42, 0, 1] | 0.2985 [42] | 0.2455 [42] |
 | Cut-off per layer, calibrated once (count drifts) | 58,748,928 | 0.5307 [42] | 0.4037 [42, 0, 1] | 0.3059 [42, 0, 1] | 0.2402 [42] |
@@ -108,9 +108,9 @@ Test KL, mean over the seeds run (the seeds in brackets). Trained numbers: what 
 
 | Arm | Trained numbers | 32 a layer (0.52%) | 64 a layer (1.04%) | 128 a layer (2.08%) | 256 a layer (4.17%) |
 |---|---|---|---|---|---|
-| Top-k + trained correction (same count at every token) | 234,938,368 | 0.7084 [42] | 0.5632 [42, 0, 1] | 0.4093 [42, 0, 1] | 0.2958 [42] |
-| Cut-off per layer, untrained, kept calibrated + trained correction | 234,938,368 | 0.6715 [42] | 0.5331 [42, 0, 1] | 0.3727 [42, 0, 1] | 0.2659 [42] |
-| The method: per-neuron thresholds in the layer's cut-off + trained correction | 235,110,400 | 0.6288 [42] | 0.4707 [42, 0, 1] | 0.3537 [42, 0, 1] | 0.2593 [42] |
+| Top-k + trained correction (same count at every token) | 234,938,368 | 0.7188 [42, 0, 1] | 0.5632 [42, 0, 1] | 0.4093 [42, 0, 1] | 0.2956 [42, 0, 1] |
+| Cut-off per layer, untrained, kept calibrated + trained correction | 234,938,368 | 0.6779 [42, 0, 1] | 0.5331 [42, 0, 1] | 0.3727 [42, 0, 1] | 0.2664 [42, 0, 1] |
+| The method: per-neuron thresholds in the layer's cut-off + trained correction | 235,110,400 | 0.6326 [42, 0, 1] | 0.4707 [42, 0, 1] | 0.3537 [42, 0, 1] | 0.2600 [42, 0, 1] |
 | The method with the correction at 1e-4 (Qwen3-1.7B) | 235,110,400 | not run | 0.4918 [42] | 0.4095 [42] | not run |
 | Earlier joint arm (thresholds in each neuron's own scale) | 235,110,400 | not run | 0.5359 [42] | 0.3893 [42] | not run |
 | Cut-off per layer, calibrated once (count drifts) | 234,938,368 | not run | 0.5785 [42] | 0.3957 [42] | not run |
@@ -148,6 +148,39 @@ At 64 a layer on Qwen3-0.6B (round 5, kernel width 0.2): the method 0.2929 again
 | Learned split, from the same start, continued | 58,748,956 | 0.3839 |
 | Learned split and a trained scale per neuron, from the same start, continued | 58,834,972 | 0.3740 |
 
+### Behaviour with every MLP replaced at once (the first method of `sound-evaluation-methods-2026.md`)
+
+Test rows 41,000 to 43,000 of the OpenWebText token file (510,000 tokens, contexts of 256, the first position dropped), which no arm trained on; every arm trained on KL on other rows of the same text. Mean over three seeds. Per-layer columns are means over the 28 layers on the probe batch (8 contexts; 4 on Qwen3-1.7B), seed 42: reconstruction error is the fraction of variance unexplained of one layer's output with only that layer replaced; the shares are of the norm of what the replaced layer writes.
+
+| Model | Neurons a layer | Arm | KL (nats) | Loss increase (nats) | Top-1 agreement | Measured count a token | Reconstruction error | Share from kept neurons | from the bypass | from the offset |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Qwen3-0.6B | 64 | Top-k + correction | 0.4310 | 0.2371 | 0.667 | 1792 | 0.469 | 0.596 | 0.166 | 0.238 |
+| Qwen3-0.6B | 64 | Cut-off + correction | 0.4012 | 0.2073 | 0.673 | 1791 | 0.482 | 0.597 | 0.163 | 0.240 |
+| Qwen3-0.6B | 64 | The method | 0.3632 | 0.1684 | 0.689 | 1792 | 0.487 | 0.597 | 0.167 | 0.236 |
+| Qwen3-0.6B | 128 | Top-k + correction | 0.3317 | 0.1446 | 0.704 | 3584 | 0.385 | 0.622 | 0.157 | 0.220 |
+| Qwen3-0.6B | 128 | Cut-off + correction | 0.3060 | 0.1300 | 0.708 | 3581 | 0.298 | 0.640 | 0.098 | 0.262 |
+| Qwen3-0.6B | 128 | The method | 0.2856 | 0.1000 | 0.720 | 3586 | 0.405 | 0.625 | 0.155 | 0.220 |
+| Qwen3-1.7B | 64 | Top-k + correction | 0.5632 | 0.2970 | 0.657 | 1792 | 0.468 | 0.654 | 0.097 | 0.249 |
+| Qwen3-1.7B | 64 | Cut-off + correction | 0.5331 | 0.2738 | 0.663 | 1794 | 0.521 | 0.652 | 0.101 | 0.247 |
+| Qwen3-1.7B | 64 | The method | 0.4707 | 0.2161 | 0.679 | 1793 | 0.422 | 0.647 | 0.067 | 0.285 |
+| Qwen3-1.7B | 128 | Top-k + correction | 0.4093 | 0.1691 | 0.702 | 3584 | 0.324 | 0.675 | 0.059 | 0.265 |
+| Qwen3-1.7B | 128 | Cut-off + correction | 0.3727 | 0.1362 | 0.710 | 3586 | 0.347 | 0.674 | 0.065 | 0.261 |
+| Qwen3-1.7B | 128 | The method | 0.3537 | 0.1158 | 0.718 | 3588 | 0.349 | 0.672 | 0.067 | 0.261 |
+
+The original model's loss on these rows: Qwen3-0.6B 3.5794 nats, Qwen3-1.7B 3.2863 nats.
+
+### The count needed for a fixed KL (seed 42; interpolated on the logarithm of the count between the four counts run)
+
+| Model | KL target | Top-k + correction | Cut-off + correction | The method |
+|---|---|---|---|---|
+| Qwen3-0.6B | 0.3 | 167 a layer | 134 a layer | 107 a layer |
+| Qwen3-0.6B | 0.4 | 77 a layer | 62 a layer | 46 a layer |
+| Qwen3-0.6B | 0.5 | 40 a layer | 34 a layer | outside the counts run |
+| Qwen3-1.7B | 0.4 | 132 a layer | 109 a layer | 94 a layer |
+| Qwen3-1.7B | 0.5 | 79 a layer | 69 a layer | 56 a layer |
+| Qwen3-1.7B | 0.6 | 50 a layer | 43 a layer | 36 a layer |
+
+Not in these tables because no run recorded them: loss recovered (it needs the loss with every MLP ablated, which was not scored), and a second scoring text.
 
 ## Cross-run table (seed 42; validation; columns defined in `runs/SCHEMA.md`)
 
@@ -207,10 +240,12 @@ Generated by `scripts/digest.py review`. Each run links to its postmortem; all a
   trained. Kept calibrated (each layer's cut-off follows the batch; nothing about the selection is trained) it
   holds K within 0.5%. The method is judged against the calibrated one, which is the stronger of the two.
 - **Noise on Qwen3-1.7B.** The data order alone moves a run by up to 4.7% there (1.4% on Qwen3-0.6B), so only
-  three-seed results are read on that model; single-seed cells (32, 256, the ablation, the long runs) are
+  three-seed results are read on that model; single-seed cells (the ablation, the long runs) are
   indications.
-- **32 and 256 a layer** have one seed of the method (three of top-k on Qwen3-0.6B). "Not worse on average" holds
-  on that seed on both models (11% to 16% lower than top-k).
+- **32 and 256 a layer** now have three seeds of every arm on both models (added 30 Nov). The method is lower
+  than both baselines in every seed: 11% to 17% below top-k and 2% to 11% below the cut-off baseline. "Not worse
+  on average" holds. At 32 a layer on Qwen3-0.6B it also passes the 15% rule against top-k (16.5%, every seed).
+  At 256 a layer the trained thresholds add little over the cut-off baseline (4.0% and 2.4%).
 - **The best form with the same count at every token** was only developed on Qwen3-0.6B at 64 a layer (round 3):
   a learned split of K across layers with a trained scale per neuron, started from a trained baseline, is 6.1%
   below that baseline continued for the same tokens. Nothing with an exact count came near the method.
@@ -229,9 +264,10 @@ Generated by `scripts/digest.py review`. Each run links to its postmortem; all a
 | Part | Cost |
 |---|---|
 | Before the cap was set (round 0, round 1 and part of round 2, 27 Nov) | $11.32 |
-| Under the $200 cap (28 Nov 00:51 UTC to 29 Nov 10:16 UTC) | $152.37 |
-| **Total** | **$163.69** |
+| Under the $200 cap, to the first closing (28 Nov 00:51 UTC to 29 Nov 10:16 UTC) | $152.37 |
+| Seeds 0 and 1 at 32 and 256 a layer (29 to 30 Nov) and late charges | $17.57 |
+| **Total** | **$181.26** |
 
-The account held $275.72 when the cap was set and holds $123.35 now; the floor was $75.72. About $7 of the total was lost to my mistakes and to machines that failed.
+The account held $275.72 when the cap was set and holds $105.78 now ($169.94 under the cap; the floor is $75.72). About $8.50 of the total was lost to my mistakes and to machines that failed.
 All machines are destroyed; the account lists none.
 

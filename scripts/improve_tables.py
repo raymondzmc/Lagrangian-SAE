@@ -125,20 +125,21 @@ def pass_rule() -> None:
                 beats = all(e < 0 for e in each) and mean <= -0.15
                 row += [", ".join(f"{100 * e:+.1f}%" for e in each), f"{100 * mean:+.1f}%", "beats" if beats else "neither"]
             print("| " + " | ".join(row) + " |")
-    print("\nAt 32 and 256 a layer (not worse on average):\n")
-    print("| Model | Neurons a layer | Seeds | Top-k | Cut-off | The method | Against top-k | Against the cut-off |")
-    print("|---|---|---|---|---|---|---|---|")
+    print("\nAt 32 and 256 a layer (not worse on average), three seeds:\n")
+    print("| Model | Neurons a layer | Top-k | Cut-off | The method | Against top-k, by seed | Mean | Against the cut-off, by seed | Mean |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for test, (model, _, _) in MODELS.items():
         for count in (32, 256):
             k = COUNTS[count]
-            seeds = [s for s in SEEDS if all(kl(arm, test, k, s) is not None for arm in ("topk", "form"))]
-            if not seeds:
+            v = {arm: [kl(arm, test, k, s) for s in SEEDS] for arm in ("topk", "cutoff", "form")}
+            if any(x is None for values in v.values() for x in values):
+                print(f"| {model} | {count} | not complete |")
                 continue
-            m = {arm: statistics.mean(kl(arm, test, k, s) for s in seeds) for arm in ("topk", "form")}
-            cut = [kl("cutoff", test, k, s) for s in seeds]
-            c = statistics.mean(cut) if all(x is not None for x in cut) else None
-            print(f"| {model} | {count} | {', '.join(map(str, seeds))} | {m['topk']:.4f} | " + ("not run" if c is None else f"{c:.4f}") + f" | {m['form']:.4f} | {pct(m['form'], m['topk'])} | "
-                  + ("not run" if c is None else pct(m['form'], c)) + " |")
+            m = {arm: statistics.mean(values) for arm, values in v.items()}
+            row = [model, str(count), f"{m['topk']:.4f}", f"{m['cutoff']:.4f}", f"{m['form']:.4f}"]
+            for base in ("topk", "cutoff"):
+                row += [", ".join(pct(f, b) for f, b in zip(v["form"], v[base])), pct(m["form"], m[base])]
+            print("| " + " | ".join(row) + " |")
     print()
 
 

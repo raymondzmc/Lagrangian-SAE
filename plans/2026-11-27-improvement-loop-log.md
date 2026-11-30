@@ -1464,3 +1464,18 @@ Prepared, not run: sparse probing accepts these runs and has a random-unit contr
 --ks 1 5 16 --random-seed 0`). MIB was read (hannamw/MIB-circuit-track): for Qwen2.5-0.5B it scores IOI and
 MCQA only, its "neuron" is a dimension of a node's output in the residual stream, not an MLP hidden neuron, and
 a circuit is one fixed set per task; the options this leaves were put to the lead author.
+
+## Sparse probing and the circuit evaluation: go-ahead (30 Nov)
+
+The lead author chose **MIB's data, metric, counterfactual ablation and CPR/CMD on Qwen2.5-0.5B with fixed sets
+of MLP hidden neurons as the circuit**, and lowered the floor by about $20 (to **$56**) for probing and the
+circuit runs.
+
+**Sparse probing, launched now:** the 36 models (three arms, 64 and 128 a layer, three seeds, both models) and
+the two unmasked models; 113 datasets of `sae-probes`, all MLP neurons at the last token, contexts cut to their
+last 256 tokens, k = 1, 5 and 16, L1 logistic regression, test AUC; beside each probe the same number of units
+drawn at random (one draw, seed 0). Each machine first probes three datasets as a full-size check. Nine machines
+(labels `ilp06a` to `c`, `ilp17a` to `f`), checkpoints sent from the laptop. Planned cost **$11**.
+What a difference means is fixed before the numbers: the audit's thresholds for one seed are 0.004 at k = 1 and
+0.008 at k = 5; with three seeds an arm is ahead of another only if it is ahead in every seed and by more than
+1.6 standard deviations of the seed-to-seed spread.

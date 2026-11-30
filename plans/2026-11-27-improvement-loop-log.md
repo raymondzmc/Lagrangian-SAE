@@ -1442,3 +1442,7 @@ its first run but for the name (`-ck`); three runs whose checkpoints exist are s
 (label `ilck06`, eight machines), Qwen3-1.7B 18 runs (label `ilck17`, eighteen machines). Checkpoints are
 required before a machine is destroyed. Each repeat is compared with its first run. Planned cost **$7** and
 **$14**; credit $105.77. Sparse probing and the circuit curves follow on these checkpoints.
+
+Launched 03:17 to 03:36 UTC. Four of the 26 machines could not be used (transfers to two hosts hung; one never
+became ready): dropped ($0.81), their hosts excluded, four replacements launched. The launch ships to one machine
+after another, so each hung transfer held the rest; I cut a transfer once it had hung for two to three minutes.

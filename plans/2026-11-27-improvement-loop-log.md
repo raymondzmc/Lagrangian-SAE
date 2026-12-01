@@ -1645,3 +1645,30 @@ checkpoints, each seed's machine trains its three models and probes them in one 
 **Prediction, before the numbers:** the three arms within 0.005 AUC of one another at every k, the method not
 above both baselines in both seeds at k = 5; on KL the method's lead over the cut-off smaller than at 256.
 The same rule as at 256 decides "better".
+
+## 512 a layer on Qwen3-1.7B: result (1 Dec, 14:50 UTC)
+
+Six models trained and probed (seeds 0 and 1). Mean test AUC over the 113 datasets, and test KL at K on average
+(the two mask arms) or exactly K (top-k). The unmasked model: 0.6381, 0.7516, 0.8319.
+
+| Seed | Arm | k = 1 | k = 5 | k = 16 | Test KL | Scale at scoring |
+|---|---|---|---|---|---|---|
+| 0 | Top-k + correction | 0.6591 | 0.7592 | 0.8242 | 0.2181 | 1.000 |
+| 0 | Cut-off + correction | 0.6575 | 0.7542 | 0.8279 | 0.1944 | 0.997 |
+| 0 | The method | 0.6640 | 0.7564 | 0.8270 | 0.1929 | 0.999 |
+| 1 | Top-k + correction | 0.6601 | 0.7573 | 0.8266 | 0.2180 | 1.000 |
+| 1 | Cut-off + correction | 0.6567 | 0.7618 | 0.8299 | 0.2003 | 1.000 |
+| 1 | The method | 0.6564 | 0.7596 | 0.8288 | 0.1944 | 0.997 |
+
+Method less each baseline, seeds 0 and 1: k = 1: against top-k +0.0049, -0.0037; against the cut-off +0.0065, -0.0003; k = 5: against top-k -0.0028, +0.0024; against the cut-off +0.0022, -0.0021; k = 16: against top-k +0.0028, +0.0021; against the cut-off -0.0009, -0.0012.
+
+**Not better by the rule fixed at 256** (above both baselines in both seeds at k = 5, or at two of the three k).
+The prediction logged before the numbers (the three arms within 0.005 AUC of one another at every k; the method
+not above both in both seeds at k = 5) is **refuted in part**: the largest gap between any two arms in a seed is 0.0065.
+On KL the method is -11.2% against top-k and -1.9% against the cut-off (two-seed means 0.2181, 0.1974, 0.1937); at 256 the lead over
+the cut-off was 2.4%.
+
+Cost: $5.80 for the two jobs and about $0.50 for three machines that did not get through set-up (two dropped by
+the collector's 30-minute limit while building the token file, one unreachable). No postmortems were written for
+these six runs beyond this entry; they have no digests. Credit **$52.45**, under the $56 floor as announced.
+No machine is live.

@@ -58,6 +58,7 @@ WHAT = {"check": ("configs/improve-check", lambda runs: improve.timing_configs()
         "again06": ("configs/improve-ck", lambda runs: improve.again_with_checkpoints("il06")),
         "again17": ("configs/improve-ck", lambda runs: improve.again_with_checkpoints("il17")),
         "mib-model": ("configs/improve-mib", lambda runs: improve.mib_model_configs()),
+        "probing-512": ("configs/improve-p512", lambda runs: improve.probing_512()),
         "tracked06": ("configs/improve-cutoff", lambda runs: improve.tracked06_configs()),
         "tracked17": ("configs/improve-cutoff17", lambda runs: improve.tracked17_configs())}
 

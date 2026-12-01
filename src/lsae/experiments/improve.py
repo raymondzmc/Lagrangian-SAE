@@ -907,3 +907,15 @@ def mib_model_configs(test: str = "il05") -> list[dict]:
             out += [named(_placed(baseline(test, k_for(test, count), seed, 1e-4)), curve_arm("topk-rcorr", 1, 1e-4)),
                     tracked_cutoff(test, count, seed), kept_form(test, count, seed, bandwidth=_width())]
     return out
+
+
+def probing_512(test: str = "il17") -> list[dict]:
+    """The three arms at 512 a layer on Qwen3-1.7B (8.33% of a layer), seeds 0 and 1, each at 3e-5 (256's rate, not
+    tuned here), trained only to be probed: does the method's probing improve with the count?"""
+    count, rate = 512, RATE17[256]
+    arm = f"joint-cut-bw{_width():g}-thr0.005-fresh-b1-corr{FROZEN_RATE17:g}"
+    out = []
+    for seed in neurons.SEEDS[1:]:
+        out += [named(fresh(baseline(test, k_for(test, count), seed, rate)), curve_arm("topk-rcorr", 1, rate)),
+                tracked_cutoff(test, count, seed, rate), kept_form(test, count, seed, FROZEN_RATE17, bandwidth=_width(), arm=arm)]
+    return out

@@ -1635,3 +1635,13 @@ sixteen units against 0.832).
 Cost about $3.60 for five machines, three of which did not get as far as probing (one unreachable, one stuck
 building its token file, one failed its set-up); seed 1's models were probed on the third machine. My watcher
 did not flag the first drop, which cost two hours of waiting. No machine is live. Credit $58.81 (floor $56).
+
+## 512 a layer on Qwen3-1.7B, asked for by the lead author (1 Dec)
+
+The rule at 256 said not to run it; the lead author asked for it anyway. `configs/improve-p512/`: the three arms
+at 512 a layer (8.33% of a layer), seeds 0 and 1, each at 3e-5, then probed as before. To avoid moving 1 GB
+checkpoints, each seed's machine trains its three models and probes them in one job (labels `ilp512a`,
+`ilp512b`). Planned cost **$5**; credit $58.81, so this goes under the $56 floor, to about $54.
+**Prediction, before the numbers:** the three arms within 0.005 AUC of one another at every k, the method not
+above both baselines in both seeds at k = 5; on KL the method's lead over the cut-off smaller than at 256.
+The same rule as at 256 decides "better".

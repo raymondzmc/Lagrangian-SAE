@@ -21,7 +21,8 @@ Beyond KL (added 30 Nov; details in the last three results sections):
 - **Loss increase and top-1 agreement** rank the three arms as KL does at every setting.
 - **Sparse probing** (113 datasets, three seeds) does not separate the arms: the method is ahead of both
   baselines at 128 a layer with five units on both models (by 0.005 to 0.009 AUC), behind top-k at 64 a layer on
-  Qwen3-1.7B (by 0.005 to 0.011), and level elsewhere. Every sparse model is within about 0.03 of the unmasked
+  Qwen3-1.7B (by 0.005 to 0.011), and level elsewhere. At 256 a layer on Qwen3-1.7B (two seeds) it is above top-k in
+  both seeds and below the cut-off baseline in one, so its standing does not improve with the count. Every sparse model is within about 0.03 of the unmasked
   model. Probing gives the method no claim of its own.
 - **Circuits on MIB's tasks** (Qwen2.5-0.5B, fixed sets of MLP neurons; not comparable with MIB's published
   scores): read as a ranking of neurons, the method's mask is better than both baselines' on IOI and worse than

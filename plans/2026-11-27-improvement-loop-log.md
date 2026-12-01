@@ -1610,3 +1610,28 @@ seeds at two of the three k. If so, the three arms are trained at 512 a layer on
 (each arm at 3e-5, its neighbour's rate, as at 256) and probed the same way: about **$8**, which takes credit to
 about $50, under the $56 floor; the lead author's instruction ("if it's better, try 512") is taken as covering it.
 If not, nothing more is run.
+
+## Probing at 256 a layer on Qwen3-1.7B: result (1 Dec, 04:30 UTC)
+
+Mean test AUC over the 113 datasets; the six saved models, seeds 0 and 1.
+
+| Seed | Arm | k = 1 | k = 5 | k = 16 |
+|---|---|---|---|---|
+| 0 | Top-k + correction | 0.6580 | 0.7536 | 0.8174 |
+| 0 | Cut-off + correction | 0.6520 | 0.7538 | 0.8205 |
+| 0 | The method | 0.6611 | 0.7557 | 0.8225 |
+| 1 | Top-k + correction | 0.6527 | 0.7516 | 0.8186 |
+| 1 | Cut-off + correction | 0.6582 | 0.7539 | 0.8245 |
+| 1 | The method | 0.6554 | 0.7521 | 0.8226 |
+
+**Not better, by the rule fixed before the numbers.** The method is above top-k in both seeds at every k (by
+0.0005 to 0.0051), but below the cut-off baseline in seed 1 at every k (by 0.0018 to 0.0028), so at no k is it
+above both baselines in both seeds. The lead at five units seen at 128 a layer (+0.008 to +0.009) is not there
+at 256 (+0.0013 against top-k, +0.0001 against the cut-off, on average). **512 a layer is not run.** The
+method's probing does not improve with the count; the three arms stay within 0.01 AUC of one another at every
+count probed (64, 128, 256), and all are closer to the unmasked model as the count grows (at 256: 0.82 with
+sixteen units against 0.832).
+
+Cost about $3.60 for five machines, three of which did not get as far as probing (one unreachable, one stuck
+building its token file, one failed its set-up); seed 1's models were probed on the third machine. My watcher
+did not flag the first drop, which cost two hours of waiting. No machine is live. Credit $58.81 (floor $56).

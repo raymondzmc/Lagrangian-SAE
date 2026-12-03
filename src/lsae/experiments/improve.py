@@ -979,3 +979,16 @@ def fixed_kl_pilot(target: float, attempt: int = 1, test: str = "il06", count: i
     c = named(c, f"fixedkl-pilot-a{attempt}-t{target:.4f}")      # named by the count its thresholds start from
     c["eval"]["matched"] = None
     return c
+
+
+PILOT_TARGET = 0.4277     # the comparator's validation KL at 64 a layer on Qwen3-0.6B: the published bypass form, seed 42 (step 4)
+
+
+def pilot_configs(attempt: int) -> list[dict]:
+    """One attempt at the controller, with its 100-step full-size check."""
+    run = fixed_kl_pilot(PILOT_TARGET, attempt)
+    check = copy.deepcopy(run)
+    check["eval"]["matched"] = {"target_l0": float(MAIN * 28)}     # only for the name shortened() gives
+    check = shortened(check)
+    check["eval"]["matched"] = None
+    return [check, run]

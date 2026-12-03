@@ -560,6 +560,9 @@ class NeuronMask(nn.Module):
         per_layer = [c[:, self.first:].flatten() for c in counts]
         total = torch.stack(per_layer).sum(0)
         named = {"active": Count(ste=total, hard=total.detach())}
+        # each scored token's KL, for a multiplier that follows it (fixed-KL task of 3 Dec, step 6: the count's
+        # penalty adapted until the KL meets a target); no gradient through it
+        named["kl"] = Count(ste=kl.detach().flatten(), hard=kl.detach().flatten())
         metrics = {"kl": float(kl.mean()), "active": float(total.detach().mean()), **extra}
         for layer, count in enumerate(per_layer):
             named[f"active_l{layer}"] = Count(ste=count, hard=count.detach())

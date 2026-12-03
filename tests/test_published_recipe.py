@@ -114,3 +114,24 @@ def test_a_whole_run_trains_with_muon_and_the_published_loss_and_writes_its_term
     assert all("fvu" in r and "kl_weight" in r for r in rows)
     assert rows[-1]["lr"] == pytest.approx(d["optim"]["lr"])          # no decay after the warm-up
     assert final["eval_matched"]["kl"] > 0
+
+
+def test_the_mask_reports_each_tokens_kl_and_a_multiplier_can_follow_it():
+    from lsae.objectives.controllers import DualAscent
+    from lsae.objectives.objective import Objective, Term
+
+    model = unsettled(tiny_model())
+    section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "calibration_batches": 2, "off_value": "mean",
+                                                "mask": {"kind": "threshold", "bandwidth": 0.2, "initial_active": 16.0}})
+    m = NeuronMask(section, model, first_position=1)
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    out = m.training_step(tokens(seed=2))
+    assert out.counts["kl"].hard.shape == out.counts["active"].hard.shape
+    assert float(out.counts["kl"].hard.mean()) == pytest.approx(out.metrics["kl"], rel=1e-6)
+    assert not out.counts["kl"].ste.requires_grad
+    kl = out.metrics["kl"]
+    for target, rises in ((10 * kl, True), (kl / 10, False)):     # KL under its target: the count's price rises
+        term = Term(count="active", target=target, sense=-1, penalty="linear", driver="kl",
+                    controller=DualAscent(target, -1, step_size=1.0, cap=None, ema_momentum=0.0, initial=0.5))
+        Objective([term]).update(out.counts)
+        assert (term.controller.value > 0.5) == rises

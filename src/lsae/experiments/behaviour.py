@@ -113,12 +113,13 @@ class Transcoders:
         return out
 
 
-def load_transcoders(repo: str, n_layers: int, device: str, dtype=torch.bfloat16) -> list[dict]:
+def load_transcoders(repo: str, n_layers: int, device: str, dtype=torch.bfloat16, layers: list[int] | None = None) -> list[dict]:
+    """Every layer's transcoder (or only ``layers``, in that order)."""
     from huggingface_hub import hf_hub_download
     from safetensors.torch import load_file
 
     weights = []
-    for layer in range(n_layers):
+    for layer in (range(n_layers) if layers is None else layers):
         path = hf_hub_download(repo, f"layer_{layer}.safetensors")
         state = load_file(path, device="cpu")
         if set(state) != {"W_enc", "W_dec", "b_enc", "b_dec"}:

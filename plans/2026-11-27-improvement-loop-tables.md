@@ -166,6 +166,30 @@ The method against each baseline: ahead only if ahead in every seed and by more 
 | 128 | 5 | +0.0085 (+0.0089, +0.0107, +0.0060) | ahead | +0.0075 (+0.0095, +0.0089, +0.0040) | ahead |
 | 128 | 16 | +0.0014 (+0.0003, +0.0018, +0.0021) | level | +0.0005 (-0.0000, +0.0004, +0.0011) | level |
 
+## Does the method probe better with more neurons kept? Qwen3-1.7B at 256 and 512 a layer
+
+Seeds 0 and 1 (two seeds: the three-seed rule cannot be applied). 512 a layer is 8.33% of a layer; every arm is at 3e-5 there, not tuned. "Better" was fixed before the numbers: the method above both baselines in both seeds at k = 5, or at two of the three k. Mean test AUC over the 113 datasets, the two seeds in brackets; test KL beside it.
+
+| Neurons a layer | Arm | k = 1 | k = 5 | k = 16 | Test KL |
+|---|---|---|---|---|---|
+| 256 | Top-k + correction | 0.6553 (0.6580, 0.6527) | 0.7526 (0.7536, 0.7516) | 0.8180 (0.8174, 0.8186) | 0.2955 (0.2934, 0.2976) |
+| 256 | Cut-off + correction | 0.6551 (0.6520, 0.6582) | 0.7539 (0.7538, 0.7539) | 0.8225 (0.8205, 0.8245) | 0.2667 (0.2670, 0.2663) |
+| 256 | The method | 0.6582 (0.6611, 0.6554) | 0.7539 (0.7557, 0.7521) | 0.8226 (0.8225, 0.8226) | 0.2603 (0.2613, 0.2593) |
+| 512 | Top-k + correction | 0.6596 (0.6591, 0.6601) | 0.7582 (0.7592, 0.7573) | 0.8254 (0.8242, 0.8266) | 0.2181 (0.2181, 0.2180) |
+| 512 | Cut-off + correction | 0.6571 (0.6575, 0.6567) | 0.7580 (0.7542, 0.7618) | 0.8289 (0.8279, 0.8299) | 0.1974 (0.1944, 0.2003) |
+| 512 | The method | 0.6602 (0.6640, 0.6564) | 0.7580 (0.7564, 0.7596) | 0.8279 (0.8270, 0.8288) | 0.1937 (0.1929, 0.1944) |
+
+| Neurons a layer | k | The method less top-k (seed 0, seed 1) | Less the cut-off (seed 0, seed 1) | Above both in both seeds |
+|---|---|---|---|---|
+| 256 | 1 | +0.0031, +0.0027 | +0.0091, -0.0028 | no |
+| 256 | 5 | +0.0021, +0.0005 | +0.0019, -0.0018 | no |
+| 256 | 16 | +0.0051, +0.0040 | +0.0020, -0.0018 | no |
+| 512 | 1 | +0.0049, -0.0037 | +0.0065, -0.0003 | no |
+| 512 | 5 | -0.0028, +0.0024 | +0.0022, -0.0021 | no |
+| 512 | 16 | +0.0028, +0.0021 | -0.0009, -0.0012 | no |
+
+Not better at 256 and not better at 512: at neither count is the method above both baselines in both seeds at any k.
+
 ## Circuit faithfulness on MIB's tasks, Qwen2.5-0.5B, circuits of MLP hidden neurons (the third method)
 
 MIB's data, metric (logit of the clean answer less the counterfactual's answer at the last token), ablation (outside the circuit, the activation on the counterfactual prompt at every position), ten sizes and areas, on its public test split; rankings made on its training rows only. **Not comparable with MIB's published scores:** a circuit here is one fixed set of MLP hidden neurons (116,736 in all, attention never ablated, a size is a share of MLP neurons), where MIB's circuits are edges between attention heads and MLPs. CPR: area under the faithfulness curve, read from the ranking by signed score (higher is better). CMD: area between the curve and 1, from the ranking by absolute score (lower is better; 0 is a circuit that restores the model's behaviour exactly at every size). A mask's ranking is how often it keeps a neuron on the task's clean prompts.
@@ -203,4 +227,13 @@ The method's mask at 64 a layer, by the rule fixed before the numbers; against t
 | Random order | 0.380 (0.318 to 0.424) | 0.619 (0.575 to 0.681) | -0.000 (-0.002 to 0.003) | 0.027 (0.020 to 0.040) | 0.289 (0.137 to 0.405) | 3 orders |
 
 The method's mask at 64 a layer, by the rule fixed before the numbers; against the cut-off baseline's mask: CMD differences by seed +0.065, +0.108, -0.006: not separated; against top-k's mask: CMD differences by seed +0.047, +0.115, +0.064: worse (higher CMD on all three seeds).
+
+## Qwen2.5-0.5B: the three arms as trained for the circuit evaluation (test KL; no rate tuned on this model)
+
+| Neurons a layer | Seed | Top-k + correction | Cut-off + correction | The method | Against top-k | Against the cut-off |
+|---|---|---|---|---|---|---|
+| 64 | 42 | 0.6965 | 0.6430 | 0.5699 | -18.2% | -11.4% |
+| 64 | 0 | 0.6773 | 0.6515 | 0.5729 | -15.4% | -12.1% |
+| 64 | 1 | 0.7029 | 0.6384 | 0.5952 | -15.3% | -6.8% |
+| 128 | 42 | 0.5160 | 0.4922 | 0.4426 | -14.2% | -10.1% |
 

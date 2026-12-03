@@ -315,6 +315,64 @@ def probing() -> None:
         print()
 
 
+IL17 = {"topk": "il17-topk-rcorr-fresh-b1-lr3e-05", "cutoff": "il17-cutoff-track-rcorr-fresh-b1-lr3e-05",
+        "form": "il17-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05"}
+LABELS = (("topk", "Top-k + correction"), ("cutoff", "Cut-off + correction"), ("form", "The method"))
+
+
+def larger_counts() -> None:
+    """256 and 512 a layer on Qwen3-1.7B, seeds 0 and 1: probing and KL (asked for on 30 Nov and 1 Dec)."""
+    def read(arm: str, k: int, seed: int, file: str) -> dict | None:
+        path = RUNS / f"{IL17[arm]}-K{k}-s{seed}" / file
+        return json.loads(path.read_text()) if path.exists() else None
+
+    print("## Does the method probe better with more neurons kept? Qwen3-1.7B at 256 and 512 a layer\n")
+    print("Seeds 0 and 1 (two seeds: the three-seed rule cannot be applied). 512 a layer is 8.33% of a layer; every arm is at 3e-5 there, "
+          "not tuned. \"Better\" was fixed before the numbers: the method above both baselines in both seeds at k = 5, or at two of the "
+          "three k. Mean test AUC over the 113 datasets, the two seeds in brackets; test KL beside it.\n")
+    print("| Neurons a layer | Arm | k = 1 | k = 5 | k = 16 | Test KL |")
+    print("|---|---|---|---|---|---|")
+    for count, k in ((256, 7168), (512, 14336)):
+        for arm, label in LABELS:
+            pr = [read(arm, k, s, "probing.json") for s in (0, 1)]
+            fn = [read(arm, k, s, "final.json") for s in (0, 1)]
+            if any(x is None for x in pr + fn):
+                print(f"| {count} | {label} | not run | not run | not run | not run |")
+                continue
+            cells = [f"{statistics.mean(v):.4f} ({v[0]:.4f}, {v[1]:.4f})" for v in ([r["mean_test_auc"][q] for r in pr] for q in ("1", "5", "16"))]
+            kls = [f["eval_matched"]["kl"] for f in fn]
+            print(f"| {count} | {label} | " + " | ".join(cells) + f" | {statistics.mean(kls):.4f} ({kls[0]:.4f}, {kls[1]:.4f}) |")
+    print()
+    print("| Neurons a layer | k | The method less top-k (seed 0, seed 1) | Less the cut-off (seed 0, seed 1) | Above both in both seeds |")
+    print("|---|---|---|---|---|")
+    for count, k in ((256, 7168), (512, 14336)):
+        wins = 0
+        for q in ("1", "5", "16"):
+            v = {arm: [read(arm, k, s, "probing.json") for s in (0, 1)] for arm, _ in LABELS}
+            if any(x is None for values in v.values() for x in values):
+                continue
+            d = {base: [v["form"][i]["mean_test_auc"][q] - v[base][i]["mean_test_auc"][q] for i in (0, 1)] for base in ("topk", "cutoff")}
+            both = all(x > 0 for values in d.values() for x in values)
+            wins += both
+            print(f"| {count} | {q} | {d['topk'][0]:+.4f}, {d['topk'][1]:+.4f} | {d['cutoff'][0]:+.4f}, {d['cutoff'][1]:+.4f} | {'yes' if both else 'no'} |")
+    print("\nNot better at 256 and not better at 512: at neither count is the method above both baselines in both seeds at any k.\n")
+
+
+def qwen25() -> None:
+    print("## Qwen2.5-0.5B: the three arms as trained for the circuit evaluation (test KL; no rate tuned on this model)\n")
+    print("| Neurons a layer | Seed | Top-k + correction | Cut-off + correction | The method | Against top-k | Against the cut-off |")
+    print("|---|---|---|---|---|---|---|")
+    arms = {"topk": "il05-topk-rcorr-fresh-b1-lr0.0001", "cutoff": "il05-cutoff-track-rcorr-fresh-b1-lr0.0001", "form": "il05-joint-cut-bw0.5-thr0.005-fresh-b1"}
+    for count, k, seeds in ((64, 1536, SEEDS), (128, 3072, SEEDS[:1])):
+        for s in seeds:
+            f = {a: final(f"{n}-K{k}-s{s}") for a, n in arms.items()}
+            if any(x is None for x in f.values()):
+                continue
+            v = {a: x["eval_matched"]["kl"] for a, x in f.items()}
+            print(f"| {count} | {s} | {v['topk']:.4f} | {v['cutoff']:.4f} | {v['form']:.4f} | {pct(v['form'], v['topk'])} | {pct(v['form'], v['cutoff'])} |")
+    print()
+
+
 def circuits() -> None:
     """Method 3 of plans/sound-evaluation-methods-2026.md, on MIB's tasks for Qwen2.5-0.5B."""
     folder = RUNS / "circuits-qwen2.5-0.5b"
@@ -382,4 +440,6 @@ if __name__ == "__main__":
     exact_count()
     behaviour()
     probing()
+    larger_counts()
     circuits()
+    qwen25()

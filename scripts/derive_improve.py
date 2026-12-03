@@ -65,6 +65,7 @@ WHAT = {"check": ("configs/improve-check", lambda runs: improve.timing_configs()
         "pilot1": ("configs/fixedkl-pilot", lambda runs: improve.pilot_configs(1)),
         "pilot2": ("configs/fixedkl-pilot", lambda runs: improve.pilot_configs(2)),
         "pilot-followup": ("configs/fixedkl-pilot", lambda runs: improve.pilot_followup()),
+        "pilot17": ("configs/fixedkl-pilot", lambda runs: improve.pilot17()),
         "tracked06": ("configs/improve-cutoff", lambda runs: improve.tracked06_configs()),
         "tracked17": ("configs/improve-cutoff17", lambda runs: improve.tracked17_configs())}
 

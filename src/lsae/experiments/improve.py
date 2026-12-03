@@ -974,7 +974,10 @@ def fixed_kl_pilot(target: float, attempt: int = 1, test: str = "il06", count: i
     thresholds start where the frozen form's do (the layer's cut-off for ``count`` a layer) and everything else is
     the frozen form; only the objective term changes. Scored at the gate it trains with (no scale solved for a
     count): validation KL and count on the validation rows, test KL and count on the test rows."""
-    c = kept_form(test, count, seed, bandwidth=_width())
+    if test == "il17":     # the frozen form on Qwen3-1.7B: the correction at its own rate
+        c = kept_form(test, count, seed, FROZEN_RATE17, bandwidth=_width(), arm=f"joint-cut-bw{_width():g}-thr0.005-fresh-b1-corr{FROZEN_RATE17:g}")
+    else:
+        c = kept_form(test, count, seed, bandwidth=_width())
     ctl = PILOT_CONTROLLERS[attempt]
     ceiling = c["objective"]["terms"] if ctl.get("ceiling") else []     # the frozen form's term: count at most its start
     c["objective"]["terms"] = ceiling + [{"count": "active", "target": float(target), "sense": "lower", "driven_by": "kl",
@@ -999,7 +1002,8 @@ def pilot_configs(attempt: int) -> list[dict]:
     return [check, run]
 
 
-PILOT_TARGETS = {("il06", MAIN): 0.4277, ("il06", 128): 0.3339}   # the comparator's validation KL at each count (step 4)
+PILOT_TARGETS = {("il06", MAIN): 0.4277, ("il06", 128): 0.3339,   # the comparator's validation KL at each count (step 4)
+                 ("il17", MAIN): 0.5480, ("il17", 128): 0.4049}
 
 
 def pilot_followup(test: str = "il06") -> list[dict]:
@@ -1016,3 +1020,13 @@ def pilot_followup(test: str = "il06") -> list[dict]:
         for seed in neurons.SEEDS[1:]:
             out.append(fixed_kl_pilot(PILOT_TARGETS[test, count], 1, test, count, seed))
     return out
+
+
+def pilot17() -> list[dict]:
+    """Step 6 on Qwen3-1.7B: attempt 1's controller at both targets, seed 42, with a 100-step check first."""
+    run64 = fixed_kl_pilot(PILOT_TARGETS["il17", MAIN], 1, "il17", MAIN, SEED)
+    check = copy.deepcopy(run64)
+    check["eval"]["matched"] = {"target_l0": float(MAIN * 28)}
+    check = shortened(check)
+    check["eval"]["matched"] = None
+    return [check, run64, fixed_kl_pilot(PILOT_TARGETS["il17", 128], 1, "il17", 128, SEED)]

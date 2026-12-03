@@ -135,3 +135,17 @@ def test_the_mask_reports_each_tokens_kl_and_a_multiplier_can_follow_it():
                     controller=DualAscent(target, -1, step_size=1.0, cap=None, ema_momentum=0.0, initial=0.5))
         Objective([term]).update(out.counts)
         assert (term.controller.value > 0.5) == rises
+
+
+def test_a_whole_run_with_the_count_priced_by_a_kl_target_trains_and_scores_at_its_own_gate(tmp_path):
+    from lsae.config import RunConfig
+    from lsae.run import execute
+    from test_probe import probed
+
+    d = probed(tmp_path, "pilot", correction="recon_skip", train="both", correction_lr=1e-3).to_dict()
+    d["objective"]["terms"] = [{"count": "active", "target": 0.05, "sense": "lower", "driven_by": "kl", "penalty": {"kind": "linear"},
+                                "controller": {"kind": "dual_ascent", "step_size": 1e-3, "cap": None, "ema_momentum": 0.9, "initial": 1e-3}}]
+    d["eval"]["matched"] = None
+    final = execute(RunConfig.model_validate(d), model=unsettled(tiny_model()))
+    assert "eval_matched" not in final and final["validation_at_k"]["gate_scale"] == 1.0
+    assert final["objective"]["active"]["target"] == 0.05

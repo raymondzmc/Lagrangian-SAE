@@ -952,3 +952,30 @@ def published_check() -> list[dict]:
     """The full-size check of step 4: 100 steps of the published recipe (the bypass form, which holds the most) on
     each model at 128 a layer, with the probe on, scored on a few contexts."""
     return [named(shortened(published_topk(test, 128, SEED, "reconskip")), "topk-pub-reconskip-fresh-b1-check") for test in ("il06", "il17")]
+
+
+# ----------------------------------------------------------------------------------- fixed-KL task (3 Dec), step 6: the constraint turned round
+
+
+PILOT_CONTROLLERS = {
+    # attempt -> the multiplier on the count. A linear price per kept neuron (the frozen form's settles near 0.1 / 1792,
+    # about 5e-5 a neuron), raised while the running average of the batch KL is under the target and lowered while it
+    # is over, never below zero: coef <- max(0, coef + step * (target - average KL)).
+    1: {"step_size": 1.25e-5, "ema_momentum": 0.95, "initial": 5e-5},
+}
+
+
+def fixed_kl_pilot(target: float, attempt: int = 1, test: str = "il06", count: int = MAIN, seed: int = SEED) -> dict:
+    """The frozen form with the constraint turned round: minimise the count subject to KL at or under ``target``. The
+    thresholds start where the frozen form's do (the layer's cut-off for ``count`` a layer) and everything else is
+    the frozen form; only the objective term changes. Scored at the gate it trains with (no scale solved for a
+    count): validation KL and count on the validation rows, test KL and count on the test rows."""
+    c = kept_form(test, count, seed, bandwidth=_width())
+    ctl = PILOT_CONTROLLERS[attempt]
+    c["objective"]["terms"] = [{"count": "active", "target": float(target), "sense": "lower", "driven_by": "kl",
+                                "penalty": {"kind": "linear"},
+                                "controller": {"kind": "dual_ascent", "step_size": ctl["step_size"], "cap": None,
+                                               "ema_momentum": ctl["ema_momentum"], "initial": ctl["initial"]}}]
+    c = named(c, f"fixedkl-pilot-a{attempt}-t{target:.4f}")      # named by the count its thresholds start from
+    c["eval"]["matched"] = None
+    return c

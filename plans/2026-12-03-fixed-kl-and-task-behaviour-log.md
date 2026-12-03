@@ -51,3 +51,16 @@ Step 4 (`fkp06a`, `fkp06b`, `fkp17a`, `fkp17b`, `fkp06l`), the top-k repeats (`f
 (`fkpr`); then the behaviour set (`fkb06`, `fkb17a`-`c`, checkpoints sent from the laptop at 5 to 7 MB/s). `fkp06b`'s
 first machine downloaded at 53 Mb/s and was replaced (host excluded). `fkb17c`'s send passed the launcher's 30-minute
 limit at 8 GB; the two missing run folders were sent by hand and its job started by hand at 21:57.
+
+## Step 4 on Qwen3-0.6B, repeats, behaviour of Qwen3-0.6B (3 Dec, 22:00 to 22:20 UTC)
+
+- Published bypass form: 64 a layer validation 0.4277 (tuned 0.4304, -0.6%), test 0.4267; 128 a layer 0.3404 (tuned
+  0.3339, +1.9%), test 0.3373. Without the bypass: 0.4970 (+15.5%) and 0.3663 (+9.7%). Both published runs lead the
+  tuned baseline through the middle of training and are caught as the tuned rate decays (postmortems). Readings: at
+  64 a layer the comparator is the published bypass form, inside the one-seed noise line (4.3%), so no seeds 0 and 1
+  and the pass-rule table stays as it is; at 128 the tuned baseline stays the comparator.
+- The four top-k repeats (32 and 256 a layer, seeds 0 and 1) reproduce their first runs to every stored digit.
+- Behaviour of all Qwen3-0.6B arms is in (`fkb06`, `fkr06a`, `fkr06b`, `fkp06a`, `fkp06b`). The unmodified Qwen3-1.7B
+  (full rows): ARC-Easy 0.723, HellaSwag 0.613, MMLU 0.547.
+- Step 6 started at 22:24 on Qwen3-0.6B while Qwen3-1.7B's behaviour finishes: its inputs (step 2, the 0.6B behaviour,
+  the comparator's validation KL) are in, and step 5's money is already committed.

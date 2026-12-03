@@ -21,3 +21,33 @@ the two differ by under one neuron a layer at these targets). Targets: tuned top
 128 a layer. The method needs 38 (37 to 40 over seeds) and 85 (81 to 91) a layer on Qwen3-0.6B, 43 (43 to 43) and
 92 (90 to 95) on Qwen3-1.7B: 0.60, 0.66, 0.67 and 0.72 times top-k's count. The lead author's 39, 85, 43, 92 are
 confirmed (39 is 38.5). The tracked cut-off needs 53, 106, 55, 109. Targets from steps 3 and 4 to be added.
+
+## Full-size checks and step 3 (3 Dec, 19:56 to 21:05 UTC)
+
+- `fkc` (RTX 4090, $0.30): 100 steps of the published recipe on each model (`configs/fixedkl-check/`): it trains and fits
+  (Qwen3-1.7B at 23.5 GB of 24); KL falls from 2.87 to 0.91 on Qwen3-0.6B within the warm-up while the reconstruction
+  term stays near 0.33 and the KL weight rises from 0.12 to 0.36. Behaviour --quick passed on one checkpoint of each
+  model; the full measure of one Qwen3-0.6B arm takes 3 minutes (the method at 64 a layer, seed 42: KL 0.357 as its
+  scoring, ARC-Easy agreement 0.71, IOI logit difference kept 0.92, MCQA 0.26).
+- Unmodified models (full rows): Qwen3-0.6B ARC-Easy 0.609, HellaSwag 0.478, MMLU 0.400; Qwen3-1.7B 0.675, 0.475, 0.425
+  on the quick rows (full rows with the behaviour set). Every benchmark is at least 10 points above chance (0.25):
+  none is dropped.
+- `fkt` (A100 80 GB, about $1.70 plus downloads; host chosen for its lower download price): step 3 done. Transcoders
+  with every MLP replaced and no error term: Qwen3-0.6B KL 8.60, loss increase 8.26, top-1 agreement 0.022, 44.6 active
+  features a layer; Qwen3-1.7B KL 11.70, 11.65, 0.031, 20.4 a layer (the paper lists L0 19 for the 1.7B set: the ReLU
+  circuit-tracer applies reproduces it). Benchmarks at chance. Mean single-layer FVU 0.583 and 0.511.
+  Diagnostic (`scripts/transcoder_single_layer.py`, same machine, weights cached): KL with one layer replaced, mean over
+  layers, Qwen3-0.6B 0.524 (layers 0, 1, 2: 2.94, 1.20, 4.13; the other 25 sum to 6.40); Qwen3-1.7B 0.630 (layers 0, 1, 2: 3.36, 4.31, 4.64; the other 25 sum to 5.35). Layers 0 and 2 have FVU near or above 1. Possible cause not tested:
+  our rows have no leading special token. Even without layers 0 to 2 the single-layer KLs sum to 10 to 13 nats, so the
+  conclusion (no count of ours is near; "outside the counts run") does not depend on it.
+- Qwen-Scope SAEs on Qwen3-1.7B-Base, one site, across checkpoints: k = 50: KL 1.57, 1.07, 0.28 at layers 7, 14, 21;
+  k = 100: 1.40, 0.97, 0.18.
+- Mistakes: the contact check expected an RTX 4090 by name (fixed in `fleet.py`); two collectors watched `fkt` for a
+  while and I killed the older; a restarted collector lacked the API key and was restarted with it.
+
+## Launches (3 Dec, 20:14 to 21:57 UTC)
+
+Step 4 (`fkp06a`, `fkp06b`, `fkp17a`, `fkp17b`, `fkp06l`), the top-k repeats (`fkr06a`, `fkr06b`), the probing repeat
+(`fkpr`); then the behaviour set (`fkb06`, `fkb17a`-`c`, checkpoints sent from the laptop at 5 to 7 MB/s). `fkp06b`'s
+first machine downloaded at 53 Mb/s and was replaced (host excluded). `fkb17c`'s send passed the launcher's 30-minute
+limit at 8 GB; the two missing run folders were sent by hand and its job started by hand at 21:57.

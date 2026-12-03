@@ -155,7 +155,7 @@ def cmd_rent(args) -> None:
                      "--label", args.label, "--cancel-unavail")
         if isinstance(reply, dict) and reply.get("success") and reply.get("new_contract"):
             book.add({"id": int(reply["new_contract"]), "machine_id": o["machine_id"], "host_id": o.get("host_id"),
-                      "label": args.label,
+                      "label": args.label, "gpu_expect": "4090" if args.gpu == "RTX_4090" else args.gpu.split()[0].split("_")[0],
                       "dph": o["dph_total"], "geo": o.get("geolocation"), "created": time.time(),
                       "minutes": args.minutes, "state": "created", "configs": [], "commit": None,
                       "host": None, "port": None})
@@ -227,7 +227,7 @@ def cmd_contact(args) -> None:
             problems.append(f"deadline: {deadline[:80] or 'no log'}")
         if "sleep" not in sleeper:
             problems.append("no sleeper process")
-        if "4090" not in gpu:
+        if m.get("gpu_expect", "4090") not in gpu:
             problems.append(f"gpu: {gpu[:60]}")
         if problems:
             print(f"{m['id']}: NOT READY: {'; '.join(problems)}")

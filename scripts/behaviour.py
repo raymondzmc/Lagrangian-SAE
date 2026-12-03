@@ -14,6 +14,7 @@ to 43,000 of the OpenWebText token file).
 import argparse
 import json
 import time
+import traceback
 from pathlib import Path
 
 import torch
@@ -89,23 +90,34 @@ def main() -> None:
                                                      "features_a_layer": int(weights[0]["b_enc"].numel()), **result,
                                                      "load_seconds": loaded, "seconds": time.time() - started,
                                                      "environment": environment(device)})
+    failed = []
     for run in args.runs:
-        started = time.time()
-        cfg, store, _, mask = load_run(run, model)
-        if cfg.model.name != args.model:
-            raise SystemExit(f"{run.name} is a run of {cfg.model.name}, not {args.model}")
-        first = 1 if cfg.data.drop_first_position else 0
-        target = mask_budget(cfg)
-        with torch.no_grad():
-            solved = solve_mask_scale(model, mask, store.rows(cfg.data.val)[:cfg.eval.matched.contexts], cfg.eval.batch_contexts,
-                                      first, target)
-        mask.gate_scale = solved["gate_scale"]
-        rows = store.rows(cfg.data.test)
-        result, _ = B.measure(model, B.MaskArm(mask), rows, args.data, device, first, cfg.eval.batch_contexts, reference, args.quick)
-        write(run / f"{prefix}behaviour.json", {**common, "replacement": "mask", "run": run.name, "gate_scale": solved["gate_scale"],
-                                                "solved_on": {"split": "val", "contexts": cfg.eval.matched.contexts,
-                                                              "active": solved["active"], "target": target},
-                                                **result, "seconds": time.time() - started, "environment": environment(device)})
+        try:
+            score_run(run, model, args, reference, common, prefix, device)
+        except Exception:  # noqa: BLE001 - one run's failure must not cost the others
+            failed.append(run.name)
+            print(f"{run.name}: FAILED\n{traceback.format_exc()}", flush=True)
+    if failed:
+        raise SystemExit(f"failed: {' '.join(failed)}")
+
+
+def score_run(run: Path, model, args, reference: dict, common: dict, prefix: str, device: str) -> None:
+    started = time.time()
+    cfg, store, _, mask = load_run(run, model)
+    if cfg.model.name != args.model:
+        raise SystemExit(f"{run.name} is a run of {cfg.model.name}, not {args.model}")
+    first = 1 if cfg.data.drop_first_position else 0
+    target = mask_budget(cfg)
+    with torch.no_grad():
+        solved = solve_mask_scale(model, mask, store.rows(cfg.data.val)[:cfg.eval.matched.contexts], cfg.eval.batch_contexts,
+                                  first, target)
+    mask.gate_scale = solved["gate_scale"]
+    rows = store.rows(cfg.data.test)
+    result, _ = B.measure(model, B.MaskArm(mask), rows, args.data, device, first, cfg.eval.batch_contexts, reference, args.quick)
+    write(run / f"{prefix}behaviour.json", {**common, "replacement": "mask", "run": run.name, "gate_scale": solved["gate_scale"],
+                                            "solved_on": {"split": "val", "contexts": cfg.eval.matched.contexts,
+                                                          "active": solved["active"], "target": target},
+                                            **result, "seconds": time.time() - started, "environment": environment(device)})
 
 
 if __name__ == "__main__":

@@ -1,26 +1,28 @@
-# Fixed-KL and task behaviour: state (updated 3 Dec 2026, 19:50 UTC)
+# Fixed-KL and task behaviour: state (updated 3 Dec 2026, 19:56 UTC)
 
 Brief: `2026-12-03-fixed-kl-and-task-behaviour.md`. Log: `2026-12-03-fixed-kl-and-task-behaviour-log.md`. Re-read both after any break.
 
 ## Current step
 
-Step 1 done (no spend): our arms use `Qwen/Qwen3-0.6B` and `Qwen/Qwen3-1.7B` (the post-trained checkpoints). The
-transcoders `mwhanna/qwen3-{0.6b,1.7b}-transcoders-lowl0` name the same checkpoints (`config.yaml`). The Qwen-Scope
-SAEs (`Qwen/SAE-Res-Qwen3-1.7B-Base-W32K-L0_{50,100}`) were trained on `Qwen/Qwen3-1.7B-Base`: run on Base, labelled
-"across checkpoints". No new arm is trained because of it.
+Steps 1 and 2 done (log). Code for steps 3 to 5 written and tested (commit ee6e0e5): the published recipe
+(`trainable.loss: fvu_plus_matched_kl`, `optim.matrix_optimizer: muon`, configs in `configs/fixedkl-pub/`, hypotheses
+written), `scripts/behaviour.py`, `scripts/sae_reference.py`, data in `data/behaviour/` (not tracked; made by
+`scripts/prepare_behaviour_data.py`). Launching the full-size checks.
 
 ## Running
 
-Nothing. No machine rented.
+- `fkc` (RTX 4090): full-size check: 100 steps of the published recipe on each model; behaviour --quick on one
+  checkpoint of each model; the full behaviour of one Qwen3-0.6B arm and the unmodified model (timing). ~1.2 h.
+- `fkt` (A100 80 GB): transcoders of both models (quick then full), then the Qwen-Scope SAEs on Base (quick then
+  full). ~2 h.
+- Collectors: `logs/collect-fkc.log`, `logs/collect-fkt.log`; job files in the session scratchpad `jobs/`.
 
 ## Next three actions
 
-1. Step 2: fixed-KL table from the existing three-seed test means (no GPU).
-2. Step 4: read Appendix A of arXiv 2610.24521; implement the published recipe (top-k by |activation|, zero for
-   dropped, two forms, reconstruction + rescaled KL, Muon/Adam, warm-up 200, no decay); unit tests.
-3. Steps 3 and 5: inference scripts (transcoders with every MLP replaced, SAE one site; benchmarks, MIB behaviour,
-   second text, per-token table); one full-size check on one machine, then launch.
+1. When `fkc` passes: launch step 4 (nine runs, behaviour on each after training) and the probing repeat.
+2. Launch the behaviour set on the 60 kept checkpoints (both models; seed 42 has none at 32 and 256 a layer).
+3. Postmortems of step 4; add its targets and the transcoders' to the fixed-KL table.
 
 ## Money
 
-Cap $40 for this task. Spent $0.00. Credit at the start $52.45.
+Cap $40. Spent $0.00 before these launches. Credit $52.45. Planned: `fkc` ~$0.55, `fkt` ~$2.40.

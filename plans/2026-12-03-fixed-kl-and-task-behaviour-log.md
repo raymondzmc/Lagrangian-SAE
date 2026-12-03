@@ -64,3 +64,22 @@ limit at 8 GB; the two missing run folders were sent by hand and its job started
   (full rows): ARC-Easy 0.723, HellaSwag 0.613, MMLU 0.547.
 - Step 6 started at 22:24 on Qwen3-0.6B while Qwen3-1.7B's behaviour finishes: its inputs (step 2, the 0.6B behaviour,
   the comparator's validation KL) are in, and step 5's money is already committed.
+
+## Step 4 done; step 5 done; step 6 attempt 1 (3 Dec, 22:30 to 23:45 UTC)
+
+- Step 4 complete. Qwen3-1.7B, validation at K: 64 a layer tuned 0.5480, published without the bypass 0.5910 (+7.9%),
+  with it 0.6029 (+10.0%); 128 a layer tuned 0.4049, 0.4524 (+11.7%) and 0.4926 (+21.7%). 160,000 contexts, Qwen3-0.6B,
+  64 a layer: the published bypass form 0.3831 against tuned 0.3510 (+9.1%), flat at the end. Reading: the comparator is
+  tuned top-k everywhere except Qwen3-0.6B at 64 a layer (the published bypass form, -0.6%, inside the noise line). No
+  published version is lower by more than the noise line anywhere: no seeds 0 and 1, the pass-rule table stands.
+  In every published run the recipe leads in the middle of training, or stalls (1.7B, 128), and is caught as the tuned
+  baseline's rate decays; it has no decay.
+- Step 5: all behaviour files are in (60 kept checkpoints, the eight published runs, the four repeats, both
+  transcoder sets, both unmodified models). Probing repeat: the method with the correction at 1e-4 on Qwen3-1.7B at
+  64 a layer (seed 42) reproduces exactly (test KL 0.4918) and probes 0.6716, 0.7506, 0.8102 at k = 1, 5, 16, above
+  top-k's seed 42 (0.6547, 0.7433, 0.8074) and the 3e-5 method's (0.6515, 0.7303, 0.8037).
+- Step 6, attempt 1 passes: validation KL 0.4258 (target 0.4277, -0.4%) at 41.5 a layer (step 2: 39.5, +5%). Attempt 2
+  (a ceiling at the starting count), launched in parallel, was stopped unfinished. Follow-ups launched as the brief
+  says: the 128 target and seeds 0 and 1 on Qwen3-0.6B (`fkq3`-`fkq5`), then Qwen3-1.7B at both targets (`fkq6`,
+  `fkq7`; targets 0.5480 and 0.4049, step 2's counts 46.0 and 94.5 a layer).
+- Deadline of `fkpr` extended by 45 minutes on the machine (its sleeper replaced) so its probing could finish.

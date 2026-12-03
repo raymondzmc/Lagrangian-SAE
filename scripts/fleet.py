@@ -138,8 +138,9 @@ def cmd_rent(args) -> None:
     while rented < args.count and attempts < args.count + 4:
         attempts += 1
         days = max(1.0, args.minutes / 1440 * 1.5)  # the host's offer must outlast the deadline
-        offers = vast("search", "offers", f"{fleet.SEARCH} dph_total<={args.max_price} duration>={days:.2f}",
-                      "--storage", "40", "-o", "dph_total", "--limit", "60")
+        search = fleet.SEARCH.replace("gpu_name=RTX_4090", f"gpu_name={args.gpu}").replace("disk_space>=40", f"disk_space>={args.disk}")
+        offers = vast("search", "offers", f"{search} dph_total<={args.max_price} duration>={days:.2f}",
+                      "--storage", str(args.disk), "-o", "dph_total", "--limit", "60")
         if not isinstance(offers, list):
             print("search reply was not a list; stopping")
             break
@@ -149,7 +150,7 @@ def cmd_rent(args) -> None:
             print(f"no offer at or under ${args.max_price}/h on a machine not already used ({len(offers)} offers seen)")
             break
         o = picked[0]
-        reply = vast("create", "instance", str(o["id"]), "--image", fleet.IMAGE, "--disk", "40", "--ssh", "--direct",
+        reply = vast("create", "instance", str(o["id"]), "--image", fleet.IMAGE, "--disk", str(args.disk), "--ssh", "--direct",
                      "--onstart", "scripts/remote/onstart.sh", "--env", f"-e LSAE_MAX_MINUTES={args.minutes}",
                      "--label", args.label, "--cancel-unavail")
         if isinstance(reply, dict) and reply.get("success") and reply.get("new_contract"):
@@ -490,6 +491,8 @@ def main() -> None:
     p.add_argument("--minutes", type=int, required=True)
     p.add_argument("--label", required=True)
     p.add_argument("--max-price", type=float, default=0.55)
+    p.add_argument("--gpu", default="RTX_4090", help="vast.ai gpu_name, e.g. A100_SXM4 or H100_SXM (fixed-KL task: an 80 GB card for the transcoders)")
+    p.add_argument("--disk", type=int, default=40, help="GB of disk")
     p.set_defaults(run=cmd_rent)
     p = sub.add_parser("wait")
     p.add_argument("--seconds", type=int, default=360)

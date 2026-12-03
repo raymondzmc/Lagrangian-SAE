@@ -91,7 +91,12 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
     n_steps = len(source) // optim.accumulate
     if n_steps > 0:  # an untrained baseline has no steps and may have nothing to train
         groups = trainable.param_groups(optim.lr) if hasattr(trainable, "param_groups") else trainable.parameters()
-        optimizer = torch.optim.Adam(groups, lr=optim.lr, betas=tuple(optim.betas), eps=optim.eps)
+        if optim.matrix_optimizer == "muon":
+            from lsae.training import muon
+            optimizer = muon.build(list(groups), tuple(optim.betas), optim.eps,
+                                   matrix_ndim=3 if section.kind == "neuron_mask" else 2)  # one matrix a layer, stacked
+        else:
+            optimizer = torch.optim.Adam(groups, lr=optim.lr, betas=tuple(optim.betas), eps=optim.eps)
     max_norm = optim.max_grad_norm if optim.max_grad_norm is not None else float("inf")
     tail_start = n_steps - max(1, n_steps // 10)
     tail = {term.count: [] for term in objective.terms}

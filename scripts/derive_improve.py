@@ -17,6 +17,7 @@ thresholds at 0.1, as wave 1 chose), and B3's further run of the larger batch ->
 ``frozen17``: the frozen form on Qwen3-1.7B on the four rates of the correction
 ``cutoff06``, ``cutoff17``: Amendment 2's variable-count baseline (untrained cut-off per layer with the trained correction)
 ``check17``, ``setup17``: Qwen3-1.7B, the full-size check and the baseline's set-up (rates at 64 and 128 a layer, the data-order pair)
+``published``: fixed-KL task (3 Dec), step 4: top-k + trained correction as published -> configs/fixedkl-pub/
 Configs already written are left as they are.
 """
 
@@ -59,6 +60,8 @@ WHAT = {"check": ("configs/improve-check", lambda runs: improve.timing_configs()
         "again17": ("configs/improve-ck", lambda runs: improve.again_with_checkpoints("il17")),
         "mib-model": ("configs/improve-mib", lambda runs: improve.mib_model_configs()),
         "probing-512": ("configs/improve-p512", lambda runs: improve.probing_512()),
+        "published": ("configs/fixedkl-pub", lambda runs: improve.published_configs()),
+        "published-check": ("configs/fixedkl-check", lambda runs: improve.published_check()),
         "tracked06": ("configs/improve-cutoff", lambda runs: improve.tracked06_configs()),
         "tracked17": ("configs/improve-cutoff17", lambda runs: improve.tracked17_configs())}
 

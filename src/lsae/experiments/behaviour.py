@@ -1,0 +1,315 @@
+"""Task behaviour and per-token analysis of a model whose MLPs are all replaced (fixed-KL task of 3 Dec, steps 3 and 5).
+
+A "replacement" is anything that gives logits and, per token, the number of active units: a trained neuron mask
+(with its trained correction), a set of public transcoders (``Transcoders``), or the unmodified model itself. Each
+is measured against the unmodified model on
+
+- the test rows of the token file (KL, loss increase, top-1 agreement; per token the 50th, 90th and 99th
+  percentiles of KL and the share of top-1 agreement, overall and by decile of the count the token received);
+- a second text no arm trained on (WikiText-103 test);
+- ARC-Easy, HellaSwag and MMLU: accuracy and agreement with the unmodified model's answers;
+- MIB's IOI and MCQA: the mean logit difference (clean answer less the counterfactual's) as a share of the
+  unmodified model's.
+
+Data come from ``data/behaviour`` (``scripts/prepare_behaviour_data.py``). The first position of each test or
+second-text context is replaced like the rest but not scored, as in training and scoring.
+"""
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from lsae.data.fused import forward
+
+PERCENTILES = (50, 90, 99)
+
+
+# ------------------------------------------------------------------------------------------- replacements
+
+
+class Unmodified:
+    name = "unmodified"
+
+    def __init__(self, model):
+        self.model = model
+
+    @torch.no_grad()
+    def run(self, tokens: torch.Tensor):
+        return forward(self.model, tokens).logits, None
+
+
+class MaskArm:
+    """A trained neuron mask, scored at its budget: ``gate_scale`` solved beforehand (``solve_mask_scale``)."""
+
+    def __init__(self, mask):
+        self.mask = mask
+
+    @torch.no_grad()
+    def run(self, tokens: torch.Tensor):
+        logits, counts = self.mask.masked_logits(tokens)
+        return logits, counts.sum(-1).float()
+
+
+class Transcoders:
+    """Per-layer transcoders replacing every MLP at once, error term off: each layer's MLP output is
+    ``relu(x W_enc^T + b_enc) W_dec + b_dec`` of the MLP's input ``x``. ``x`` is what circuit-tracer feeds them,
+    the block's second norm with its weight applied (circuit-tracer loads the model with ``fold_ln=False``); the
+    model given here must be loaded the same way. ``weights[layer]`` holds W_enc [features, d], W_dec [features, d],
+    b_enc, b_dec; the activation is a ReLU, as circuit-tracer applies to a file with no threshold."""
+
+    chunk = 2048   # tokens a matmul; the features of 2,048 tokens in bfloat16 are 0.7 GB at width 163,840
+
+    def __init__(self, model, weights: list[dict], first: int = 1):
+        self.model, self.weights, self.first = model, weights, first
+        self.n_layers = len(weights)
+        self.reset()
+
+    def reset(self) -> None:
+        """Start the per-layer count over (summed over the scored positions of every pass since)."""
+        self.layer_sum, self.layer_tokens = torch.zeros(self.n_layers, dtype=torch.float64), 0
+
+    def encode_decode(self, layer: int, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        w = self.weights[layer]
+        flat = x.reshape(-1, x.shape[-1]).to(w["W_enc"].dtype)
+        outs, counts = [], []
+        for start in range(0, flat.shape[0], self.chunk):
+            acts = torch.relu(flat[start:start + self.chunk] @ w["W_enc"].T + w["b_enc"])
+            counts.append((acts > 0).sum(-1))
+            outs.append(acts @ w["W_dec"] + w["b_dec"])
+        return torch.cat(outs).float().view(*x.shape[:-1], -1), torch.cat(counts).view(x.shape[:-1])
+
+    def mlp_input(self, layer: int, normalized: torch.Tensor) -> torch.Tensor:
+        return normalized * self.model.blocks[layer].ln2.w.float()
+
+    @torch.no_grad()
+    def run(self, tokens: torch.Tensor):
+        counts = {}
+
+        def replace(layer: int, normalized: torch.Tensor, written: torch.Tensor) -> torch.Tensor:
+            out, count = self.encode_decode(layer, self.mlp_input(layer, normalized))
+            counts[layer] = count
+            return out
+
+        logits = forward(self.model, tokens, mlp_out=replace).logits
+        per_layer = torch.stack([counts[layer] for layer in range(self.n_layers)], dim=-1).float()
+        self.layer_sum += per_layer[:, self.first:].sum((0, 1)).double().cpu()
+        self.layer_tokens += per_layer[:, self.first:].shape[0] * per_layer[:, self.first:].shape[1]
+        return logits, per_layer.sum(-1)
+
+    @torch.no_grad()
+    def single_layer_fvu(self, tokens: torch.Tensor, first: int) -> list[tuple[float, float]]:
+        """Each layer's (squared error, squared deviation from the mean output) with that layer alone replaced, on
+        the unmodified model's MLP input, summed over the scored tokens."""
+        points = {(layer, p) for layer in range(self.n_layers) for p in ("ln2_normalized", "mlp_out")}
+        cap = forward(self.model, tokens, capture=points, logits=False).captured
+        out = []
+        for layer in range(self.n_layers):
+            target = cap[layer, "mlp_out"][:, first:]
+            recon, _ = self.encode_decode(layer, self.mlp_input(layer, cap[layer, "ln2_normalized"]))
+            out.append((float((recon[:, first:] - target).pow(2).sum()), float((target - target.mean((0, 1))).pow(2).sum())))
+        return out
+
+
+def load_transcoders(repo: str, n_layers: int, device: str, dtype=torch.bfloat16) -> list[dict]:
+    from huggingface_hub import hf_hub_download
+    from safetensors.torch import load_file
+
+    weights = []
+    for layer in range(n_layers):
+        path = hf_hub_download(repo, f"layer_{layer}.safetensors")
+        state = load_file(path, device="cpu")
+        if set(state) != {"W_enc", "W_dec", "b_enc", "b_dec"}:
+            raise ValueError(f"{repo} layer {layer} holds {sorted(state)}; expected W_enc, W_dec, b_enc, b_dec only")
+        weights.append({k: v.to(device=device, dtype=dtype) for k, v in state.items()})
+    return weights
+
+
+# ------------------------------------------------------------------------------------------- text: KL, loss, top-1, per token
+
+
+@torch.no_grad()
+def per_token(model, arm, rows: np.ndarray, batch_contexts: int, first: int, device: str) -> dict:
+    """Per scored token: KL, top-1 agreement, count; per token with a next token: both losses."""
+    kl, agree, count, ce_clean, ce_arm = [], [], [], [], []
+    for start in range(0, rows.shape[0] - batch_contexts + 1, batch_contexts):
+        batch = torch.from_numpy(np.array(rows[start:start + batch_contexts], dtype=np.int64)).to(device)
+        clean = forward(model, batch).logits.log_softmax(-1)
+        logits, counts = arm.run(batch)
+        replaced = logits.float().log_softmax(-1)
+        kl.append((clean.exp() * (clean - replaced)).sum(-1)[:, first:].flatten().cpu())
+        agree.append((clean.argmax(-1) == replaced.argmax(-1))[:, first:].flatten().cpu())
+        if counts is not None:
+            count.append(counts[:, first:].flatten().cpu())
+        target = batch[:, 1:].unsqueeze(-1)
+        ce_clean.append(-clean[:, :-1].gather(-1, target).squeeze(-1)[:, first:].flatten().cpu())
+        ce_arm.append(-replaced[:, :-1].gather(-1, target).squeeze(-1)[:, first:].flatten().cpu())
+    return {"kl": torch.cat(kl).double(), "agree": torch.cat(agree), "count": torch.cat(count).double() if count else None,
+            "ce_clean": torch.cat(ce_clean).double(), "ce_arm": torch.cat(ce_arm).double()}
+
+
+def quantiles(x: torch.Tensor) -> dict:
+    q = torch.quantile(x.float(), torch.tensor([p / 100 for p in PERCENTILES]))
+    return {f"p{p}": float(v) for p, v in zip(PERCENTILES, q)}
+
+
+def summarise(t: dict, seed: int = 0) -> dict:
+    """Means, KL percentiles, and the same by decile of the count (tokens ranked by count, ties broken at random
+    with ``seed``, cut into ten groups of equal size). A replacement with one count at every token has one group."""
+    out = {"tokens": int(t["kl"].numel()), "kl": float(t["kl"].mean()), **{f"kl_{k}": v for k, v in quantiles(t["kl"]).items()},
+           "top1_agreement": float(t["agree"].double().mean()), "ce_clean": float(t["ce_clean"].mean()),
+           "ce_replaced": float(t["ce_arm"].mean()), "ce_delta": float(t["ce_arm"].mean() - t["ce_clean"].mean())}
+    count = t["count"]
+    if count is None:
+        return out
+    out.update({"active": float(count.mean()), "active_sd_over_tokens": float(count.std()),
+                **{f"active_{k}": v for k, v in quantiles(count).items()}})
+    if float(count.max() - count.min()) == 0:
+        out["deciles"] = None
+        return out
+    noise = torch.from_numpy(np.random.default_rng(seed).random(count.numel()))
+    order = torch.argsort(count + 1e-6 * noise, stable=True)
+    deciles = []
+    for group in torch.tensor_split(order, 10):
+        k = t["kl"][group]
+        deciles.append({"count_mean": float(count[group].mean()), "count_min": float(count[group].min()),
+                        "count_max": float(count[group].max()), "kl": float(k.mean()),
+                        **{f"kl_{name}": v for name, v in quantiles(k).items()},
+                        "top1_agreement": float(t["agree"][group].double().mean())})
+    out["deciles"] = deciles
+    return out
+
+
+# ------------------------------------------------------------------------------------------- benchmarks
+
+
+def _batches(sequences: list[list[int]], max_tokens: int):
+    """Indices of ``sequences`` in batches of similar length, at most ``max_tokens`` padded tokens each."""
+    order = sorted(range(len(sequences)), key=lambda i: len(sequences[i]))
+    batch, longest = [], 0
+    for i in order:
+        n = len(sequences[i])
+        if batch and max(longest, n) * (len(batch) + 1) > max_tokens:
+            yield batch
+            batch, longest = [], 0
+        batch.append(i)
+        longest = max(longest, n)
+    if batch:
+        yield batch
+
+
+@torch.no_grad()
+def continuation_logprobs(arm, items: list[tuple[list[int], list[int]]], device: str, max_tokens: int = 8192) -> list[float]:
+    """Summed log-probability of each continuation after its context (right-padded batches: a causal model's
+    padding after a sequence changes nothing before it)."""
+    sequences = [c + x for c, x in items]
+    out = [0.0] * len(items)
+    for batch in _batches(sequences, max_tokens):
+        longest = max(len(sequences[i]) for i in batch)
+        tokens = torch.zeros(len(batch), longest, dtype=torch.long)
+        for row, i in enumerate(batch):
+            tokens[row, :len(sequences[i])] = torch.tensor(sequences[i])
+        logp = arm.run(tokens.to(device))[0].float().log_softmax(-1)
+        for row, i in enumerate(batch):
+            c, x = items[i]
+            positions = torch.arange(len(c) - 1, len(c) + len(x) - 1, device=device)
+            out[i] = float(logp[row, positions, torch.tensor(x, device=device)].sum())
+    return out
+
+
+@torch.no_grad()
+def last_position_logprobs(arm, contexts: list[list[int]], ids: list[int], device: str, max_tokens: int = 8192) -> list[list[float]]:
+    out = [None] * len(contexts)
+    for batch in _batches(contexts, max_tokens):
+        longest = max(len(contexts[i]) for i in batch)
+        tokens = torch.zeros(len(batch), longest, dtype=torch.long)
+        for row, i in enumerate(batch):
+            tokens[row, :len(contexts[i])] = torch.tensor(contexts[i])
+        logp = arm.run(tokens.to(device))[0].float().log_softmax(-1)
+        for row, i in enumerate(batch):
+            out[i] = logp[row, len(contexts[i]) - 1, torch.tensor(ids, device=device)].tolist()
+    return out
+
+
+def answers(arm, data: Path, device: str, quick: bool) -> dict:
+    """Each benchmark's chosen answer per row, and its labels."""
+    out = {}
+    for name, norm in (("arc_easy", False), ("hellaswag", True)):
+        rows = json.loads((data / f"{name}.json").read_text())[:40 if quick else None]
+        items = [(r["context"], c) for r in rows for c in r["choices"]]
+        scores = continuation_logprobs(arm, items, device)
+        chosen, at = [], 0
+        for r in rows:
+            s = scores[at:at + len(r["choices"])]
+            at += len(r["choices"])
+            if norm:
+                s = [v / n for v, n in zip(s, r["chars"])]
+            chosen.append(int(np.argmax(s)))
+        out[name] = {"chosen": chosen, "labels": [r["label"] for r in rows]}
+    mmlu = json.loads((data / "mmlu.json").read_text())
+    rows = mmlu["rows"][:40 if quick else None]
+    scores = last_position_logprobs(arm, [r["context"] for r in rows], mmlu["letters"], device)
+    out["mmlu"] = {"chosen": [int(np.argmax(s)) for s in scores], "labels": [r["label"] for r in rows]}
+    return out
+
+
+def benchmark_scores(chosen: dict, reference: dict | None) -> dict:
+    out = {}
+    for name, c in chosen.items():
+        right = [a == b for a, b in zip(c["chosen"], c["labels"])]
+        row = {"rows": len(right), "accuracy": float(np.mean(right))}
+        if reference is not None:
+            row["agreement_with_unmodified"] = float(np.mean([a == b for a, b in zip(c["chosen"], reference[name]["chosen"])]))
+        out[name] = row
+    return out
+
+
+# ------------------------------------------------------------------------------------------- MIB behaviour
+
+
+@torch.no_grad()
+def logit_differences(model, arm, data: Path, device: str, quick: bool) -> dict:
+    """Per task, the logit difference at the last token (MIB's metric) of the unmodified model and of the
+    replacement, on the clean prompts (MIB's batches: a leading BOS, right padding)."""
+    from lsae.experiments import circuits
+
+    out = {}
+    for task in ("ioi", "mcqa"):
+        rows = [tuple(r) for r in json.loads((data / f"{task}.json").read_text())][:20 if quick else None]
+        base, replaced = [], []
+        for clean, _, last, answers_ in circuits.batches(model, rows, 10, device):
+            base.append(circuits.logit_difference(forward(model, clean).logits.float(), last, answers_).cpu())
+            replaced.append(circuits.logit_difference(arm.run(clean)[0].float(), last, answers_).cpu())
+        b, r = torch.cat(base).double(), torch.cat(replaced).double()
+        out[task] = {"examples": int(b.numel()), "logit_difference_unmodified": float(b.mean()),
+                     "logit_difference_replaced": float(r.mean()), "share_kept": float(r.mean() / b.mean()),
+                     "share_right_sign_unmodified": float((b > 0).double().mean()),
+                     "share_right_sign_replaced": float((r > 0).double().mean())}
+    return out
+
+
+# ------------------------------------------------------------------------------------------- everything for one replacement
+
+
+def measure(model, arm, test_rows: np.ndarray, data: Path, device: str, first: int, batch_contexts: int,
+            reference_answers: dict | None, quick: bool) -> tuple[dict, dict]:
+    """Every measure for one replacement; returns (result, its benchmark answers)."""
+    second = np.load(data / "wikitext103-test-c256.npy")
+    if quick:
+        test_rows, second = test_rows[:batch_contexts * 2], second[:batch_contexts * 2]
+    if isinstance(arm, Transcoders):
+        arm.reset()
+    result = {"test_rows": summarise(per_token(model, arm, test_rows, batch_contexts, first, device))}
+    if isinstance(arm, Transcoders):
+        result["test_rows"]["active_per_layer"] = (arm.layer_sum / arm.layer_tokens).tolist()
+    result["second_text"] = summarise(per_token(model, arm, second, batch_contexts, first, device))
+    chosen = answers(arm, data, device, quick)
+    result["benchmarks"] = benchmark_scores(chosen, reference_answers)
+    result["mib"] = logit_differences(model, arm, data, device, quick)
+    return result, chosen
+
+
+def finite(x) -> bool:
+    return isinstance(x, (int, float)) and math.isfinite(x)

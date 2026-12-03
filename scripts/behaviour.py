@@ -1,0 +1,112 @@
+"""Task behaviour and per-token analysis with every MLP replaced (``lsae.experiments.behaviour``; fixed-KL task, 3 Dec):
+
+    python scripts/behaviour.py --model Qwen/Qwen3-0.6B --unmodified runs/fixedkl-unmodified-qwen3-0.6b runs/<run> ...
+    python scripts/behaviour.py --model Qwen/Qwen3-1.7B --transcoders mwhanna/qwen3-1.7b-transcoders-lowl0 --out runs/fixedkl-transcoders-qwen3-1.7b
+    add --quick for a few rows of everything (the full-size check)
+
+A trained mask is scored at its budget: the common scale on its thresholds solved on the first validation rows its
+matched scoring used, as in ``eval_matched``. Each run gets ``behaviour.json`` (``quick-behaviour.json`` with
+--quick) in its folder. The unmodified model's benchmark answers are computed first in every call; agreement is
+measured against them. Test rows: the run's own test split, or for references the improvement loop's (rows 41,000
+to 43,000 of the OpenWebText token file).
+"""
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import torch
+
+from lsae.data.tokens import TokenStore
+from lsae.evaluation.mask import mask_budget, solve_mask_scale
+from lsae.experiments import behaviour as B
+from lsae.run import load_model, load_run
+from lsae.training.runlog import environment
+
+TOKEN_FILE = "data/tokens/openwebtext-qwen2.5-c256-s42-300k.npy"
+TEST_ROWS = (41000, 43000)
+
+
+def write(path: Path, result: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(result) + "\n")
+    print(f"written {path}", flush=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("runs", nargs="*", type=Path)
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--data", type=Path, default=Path("data/behaviour"))
+    parser.add_argument("--unmodified", type=Path, help="also write the unmodified model's own numbers to this folder")
+    parser.add_argument("--transcoders", help="a Hugging Face repository of per-layer transcoders (circuit-tracer's format)")
+    parser.add_argument("--out", type=Path, help="the folder for the transcoders' result")
+    parser.add_argument("--batch", type=int, default=8, help="contexts a batch for the references' text passes")
+    parser.add_argument("--fvu-contexts", type=int, default=64)
+    parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--device", default="cuda")
+    args = parser.parse_args()
+    device, prefix = args.device, "quick-" if args.quick else ""
+    if args.transcoders and args.runs:
+        raise SystemExit("transcoders need the model loaded without folded norms: score them in a call of their own")
+    if args.transcoders:
+        from transformer_lens import HookedTransformer
+        model = HookedTransformer.from_pretrained(args.model, device=device, fold_ln=False, center_writing_weights=False,
+                                                  center_unembed=False)
+        model.eval()
+        for p in model.parameters():
+            p.requires_grad_(False)
+    else:
+        model = load_model(args.model, device)
+    test_rows = TokenStore(TOKEN_FILE).rows(TEST_ROWS)
+    unmodified = B.Unmodified(model)
+    started = time.time()
+    reference = B.answers(unmodified, args.data, device, args.quick)
+    print(f"unmodified answers in {time.time() - started:.0f} s: " + ", ".join(
+        f"{k} {B.benchmark_scores({k: v}, None)[k]['accuracy']:.3f}" for k, v in reference.items()), flush=True)
+    common = {"model": args.model, "data_manifest": json.loads((args.data / "manifest.json").read_text()), "quick": args.quick}
+    if args.unmodified:
+        started = time.time()
+        result, _ = B.measure(model, unmodified, test_rows, args.data, device, 1, args.batch, reference, args.quick)
+        write(args.unmodified / f"{prefix}behaviour.json", {**common, "replacement": "unmodified", **result,
+                                                            "seconds": time.time() - started, "environment": environment(device)})
+    if args.transcoders:
+        started = time.time()
+        weights = B.load_transcoders(args.transcoders, model.cfg.n_layers, device)
+        arm = B.Transcoders(model, weights)
+        loaded = time.time() - started
+        result, _ = B.measure(model, arm, test_rows, args.data, device, 1, args.batch, reference, args.quick)
+        sums = None
+        n_fvu = args.batch if args.quick else args.fvu_contexts
+        for start in range(0, n_fvu, args.batch):
+            batch = torch.from_numpy(test_rows[start:start + args.batch].astype("int64")).to(device)
+            part = arm.single_layer_fvu(batch, 1)
+            sums = part if sums is None else [(a + c, b + d) for (a, b), (c, d) in zip(sums, part)]
+        result["test_rows"]["single_layer_fvu"] = [e / v for e, v in sums]
+        result["test_rows"]["single_layer_fvu_contexts"] = n_fvu
+        write(args.out / f"{prefix}behaviour.json", {**common, "replacement": "transcoders", "repository": args.transcoders,
+                                                     "features_a_layer": int(weights[0]["b_enc"].numel()), **result,
+                                                     "load_seconds": loaded, "seconds": time.time() - started,
+                                                     "environment": environment(device)})
+    for run in args.runs:
+        started = time.time()
+        cfg, store, _, mask = load_run(run, model)
+        if cfg.model.name != args.model:
+            raise SystemExit(f"{run.name} is a run of {cfg.model.name}, not {args.model}")
+        first = 1 if cfg.data.drop_first_position else 0
+        target = mask_budget(cfg)
+        with torch.no_grad():
+            solved = solve_mask_scale(model, mask, store.rows(cfg.data.val)[:cfg.eval.matched.contexts], cfg.eval.batch_contexts,
+                                      first, target)
+        mask.gate_scale = solved["gate_scale"]
+        rows = store.rows(cfg.data.test)
+        result, _ = B.measure(model, B.MaskArm(mask), rows, args.data, device, first, cfg.eval.batch_contexts, reference, args.quick)
+        write(run / f"{prefix}behaviour.json", {**common, "replacement": "mask", "run": run.name, "gate_scale": solved["gate_scale"],
+                                                "solved_on": {"split": "val", "contexts": cfg.eval.matched.contexts,
+                                                              "active": solved["active"], "target": target},
+                                                **result, "seconds": time.time() - started, "environment": environment(device)})
+
+
+if __name__ == "__main__":
+    main()

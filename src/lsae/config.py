@@ -502,6 +502,11 @@ class NeuronMaskSection(Strict):
     # the batch's per-token KLs; the logged KL is the true one. None: no cap.
     kl_clip_quantile: float | None = Field(None, gt=0, le=1)
     correction_lr: float | None = None
+    # fixed-KL task of 3 Dec (step 4), the recipe of Shabalin and Piotrowski (arXiv 2610.24521, appendix A.1):
+    # "fvu_plus_matched_kl" trains on the mean over layers of each layer's FVU (the corrected sparse MLP on the
+    # unmodified model's MLP input, against that MLP's output) plus the KL, the KL multiplied at every step by
+    # FVU / KL of that step (both detached), so that the two terms are equal in size. Absent: the KL alone.
+    loss: Literal["kl", "fvu_plus_matched_kl"] = "kl"
 
     @model_validator(mode="after")
     def _correction_to_train(self):
@@ -509,6 +514,8 @@ class NeuronMaskSection(Strict):
             raise ValueError(f"train: {self.train} needs a correction")
         if self.correction_lr is not None and self.train != "both":
             raise ValueError("correction_lr is the correction's own rate when both are trained (train: both)")
+        if self.loss != "kl" and self.correction is None:
+            raise ValueError("a reconstruction loss needs a correction to train")
         return self
 
 
@@ -592,6 +599,9 @@ class OptimSection(Strict):
     # a candidate fix of the plan of 23 Nov (cause 1): each parameter's Adam step is multiplied by how consistently
     # its gradient points one way, |first moment| / sqrt(second moment), bias-corrected, in [0, 1]
     consistency_scaled: bool = False
+    # fixed-KL task of 3 Dec: "muon" updates every parameter with two or more dimensions by Muon (each trailing
+    # matrix on its own; ``lsae.training.muon``) and the rest by Adam, both at the scheduled rate. Absent: Adam.
+    matrix_optimizer: Literal["adam", "muon"] = "adam"
 
 
 class ProbeSection(Strict):

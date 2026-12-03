@@ -919,3 +919,36 @@ def probing_512(test: str = "il17") -> list[dict]:
         out += [named(fresh(baseline(test, k_for(test, count), seed, rate)), curve_arm("topk-rcorr", 1, rate)),
                 tracked_cutoff(test, count, seed, rate), kept_form(test, count, seed, FROZEN_RATE17, bandwidth=_width(), arm=arm)]
     return out
+
+
+# ----------------------------------------------------------------------------------- fixed-KL task (3 Dec), step 4: top-k as published
+
+
+PUBLISHED_FORMS = {"recon": "recon", "reconskip": "recon_skip"}
+
+
+def published_topk(test: str, count: int, seed: int, form: str, budget: int = 1) -> dict:
+    """Top-k + trained correction as Shabalin and Piotrowski describe it (arXiv 2610.24521, appendix A.1), on our
+    text, contexts and contexts an update: top-k by |activation| per token and layer, dropped neurons at zero; the
+    correction ``recon`` (y R + b) or ``reconskip`` (y R + x S + b), R from the identity; per-layer FVU plus the KL
+    matched to it in size at every step; Muon for the matrices and Adam for the biases at 1e-4, 200 warm-up steps
+    and no decay. Everything else is our tuned top-k baseline's."""
+    c = _placed(baseline(test, k_for(test, count), seed, 1e-4), budget)
+    c["trainable"].update({"off_value": "zero", "correction": PUBLISHED_FORMS[form], "loss": "fvu_plus_matched_kl"})
+    c["trainable"]["mask"]["score"] = "absolute"
+    c["optim"].update({"lr": 1e-4, "warmup_steps": 200, "schedule": "cosine", "min_lr_factor": 1.0, "matrix_optimizer": "muon"})
+    return named(c, f"topk-pub-{form}-fresh-b{budget}")
+
+
+def published_configs() -> list[dict]:
+    """Step 4: both forms at 64 and 128 a layer, seed 42, on both models; the bypass form at 160,000 contexts at 64
+    a layer on Qwen3-0.6B."""
+    out = [published_topk(test, count, SEED, form) for test in ("il06", "il17") for count in (MAIN, 128) for form in PUBLISHED_FORMS]
+    out.append(published_topk("il06", MAIN, SEED, "reconskip", budget=LONG["il06"]))
+    return out
+
+
+def published_check() -> list[dict]:
+    """The full-size check of step 4: 100 steps of the published recipe (the bypass form, which holds the most) on
+    each model at 128 a layer, with the probe on, scored on a few contexts."""
+    return [named(shortened(published_topk(test, 128, SEED, "reconskip")), "topk-pub-reconskip-fresh-b1-check") for test in ("il06", "il17")]

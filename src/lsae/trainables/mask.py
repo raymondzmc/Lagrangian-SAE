@@ -534,8 +534,14 @@ class NeuronMask(nn.Module):
                       positions: slice | None = None) -> StepOutput:
         """``counterfactual``: dropped neurons take their activations on these tokens. ``positions``: the positions
         whose KL is the loss (every scored one if not given; the last one, for a task read at its answer)."""
+        reconstruct = self.cfg.loss == "fvu_plus_matched_kl"
         with torch.no_grad():
-            clean = forward(self.model, tokens).logits.log_softmax(-1)
+            if reconstruct:
+                points = {(layer, point) for layer in range(self.n_layers) for point in ("mlp_post", "ln2_normalized", "mlp_out")}
+                unmodified = forward(self.model, tokens, capture=points)
+                clean = unmodified.logits.log_softmax(-1)
+            else:
+                clean = forward(self.model, tokens).logits.log_softmax(-1)
             if self.cfg.mask.kind == "threshold" and self.cfg.instrument:
                 self.before_step.copy_(self.threshold)
         logits, counts, _ = self._run(tokens, training=True, counterfactual=counterfactual)
@@ -545,16 +551,40 @@ class NeuronMask(nn.Module):
         if self.cfg.kl_clip_quantile is not None and self.cfg.kl_clip_quantile < 1.0:
             cap = torch.quantile(kl.detach().flatten().float(), self.cfg.kl_clip_quantile)
             loss = kl.clamp(max=cap)
+        extra = {}
+        if reconstruct:
+            fvu = self._reconstruction(unmodified.captured)
+            weight = fvu.detach() / kl.detach().mean().clamp_min(1e-12)
+            loss = fvu + weight * loss.mean()
+            extra = {"fvu": float(fvu), "kl_weight": float(weight)}
         per_layer = [c[:, self.first:].flatten() for c in counts]
         total = torch.stack(per_layer).sum(0)
         named = {"active": Count(ste=total, hard=total.detach())}
-        metrics = {"kl": float(kl.mean()), "active": float(total.detach().mean())}
+        metrics = {"kl": float(kl.mean()), "active": float(total.detach().mean()), **extra}
         for layer, count in enumerate(per_layer):
             named[f"active_l{layer}"] = Count(ste=count, hard=count.detach())
             metrics[f"active_l{layer}"] = float(count.detach().mean())
         zero = torch.zeros((), device=kl.device, dtype=kl.dtype)
         return StepOutput(task_loss=loss.mean(), aux_loss=zero, counts=named, acts=None, metrics=metrics,
                           n_tokens=kl.numel())
+
+    def _reconstruction(self, captured: dict) -> torch.Tensor:
+        """Mean over layers of each layer's FVU with that layer alone replaced: the mask applied to the unmodified
+        model's activations, the output projection, the correction on the unmodified MLP input, against the
+        unmodified MLP output, over the scored positions. FVU = squared error / squared deviation from the batch's
+        mean output (both summed over tokens and dimensions)."""
+        fvus = []
+        scored = slice(self.first, None)
+        for layer in range(self.n_layers):
+            with torch.no_grad():
+                sparse = self._mask_layer(layer, captured[layer, "mlp_post"], None, training=False)[0]
+                mlp = self.model.blocks[layer].mlp
+                written = sparse @ mlp.W_out.float() + mlp.b_out.float()
+                target = captured[layer, "mlp_out"][:, scored]
+                variance = (target - target.mean((0, 1))).pow(2).sum()
+            out = self._correct(layer, captured[layer, "ln2_normalized"], written)[:, scored]
+            fvus.append((out - target).pow(2).sum() / variance.clamp_min(1e-12))
+        return torch.stack(fvus).mean()
 
     # ------------------------------------------------------- around the optimiser
 

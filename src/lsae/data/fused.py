@@ -123,9 +123,11 @@ def hooked_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
     positions). Slower, and only ``mlp_post`` can be captured: on a gated MLP that is the
     gate's activation times the linear branch, the value the output projection multiplies.
     """
-    unknown = {point for _, point in capture} - {"mlp_post"}
+    unknown = {point for _, point in capture} - {"mlp_post", "ln2_normalized", "mlp_out"}
     if unknown:
-        raise ValueError(f"the hooked pass can capture mlp_post only, not {sorted(unknown)}")
+        raise ValueError(f"the hooked pass can capture mlp_post, ln2_normalized and mlp_out only, not {sorted(unknown)}")
+    if mlp_out is not None and any(point == "mlp_out" for _, point in capture):
+        raise ValueError("the hooked pass captures mlp_out only when it is not replaced")
     out = Forward(logits=None)
 
     def at(layer: int):
@@ -144,6 +146,15 @@ def hooked_forward(model, tokens: torch.Tensor, *, capture=frozenset(),
     stop = None if logits else max(layer for layer, _ in capture) + 1
     blocks = model.cfg.n_layers if stop is None else stop
     hooks = [(f"blocks.{layer}.mlp.hook_post", at(layer)) for layer in range(blocks)]
+
+    def keep(layer: int, point: str):
+        def hook(value, hook):
+            out.captured[layer, point] = value.float()
+            return value
+        return hook
+
+    hooks += [(f"blocks.{layer}.{HOOKS[point]}", keep(layer, point)) for layer, point in capture
+              if point in ("ln2_normalized", "mlp_out")]
     if mlp_out is not None:
         inputs = {}
 

@@ -1,4 +1,4 @@
-# Fixed-KL and task behaviour: state (updated 3 Dec 2026, 19:56 UTC)
+# Fixed-KL and task behaviour: state (updated 3 Dec 2026, 20:15 UTC)
 
 Brief: `2026-12-03-fixed-kl-and-task-behaviour.md`. Log: `2026-12-03-fixed-kl-and-task-behaviour-log.md`. Re-read both after any break.
 
@@ -15,6 +15,10 @@ written), `scripts/behaviour.py`, `scripts/sae_reference.py`, data in `data/beha
   checkpoint of each model; the full behaviour of one Qwen3-0.6B arm and the unmodified model (timing). ~1.2 h.
 - `fkt` (A100 80 GB): transcoders of both models (quick then full), then the Qwen-Scope SAEs on Base (quick then
   full). ~2 h.
+- Step 4 (launched 20:15 after the training check passed on both models): `fkp06a` (0.6B, 64, both forms), `fkp06b`
+  (0.6B, 128), `fkp17a` (1.7B, 64), `fkp17b` (1.7B, 128), `fkp06l` (0.6B, bypass form, 160,000 contexts); behaviour on
+  each after training. `fkr06a`, `fkr06b`: repeats of top-k at 32 and 256 a layer (0.6B, seeds 0 and 1) with weights
+  kept, then behaviour. `fkpr`: the probing repeat of the method at 1e-4 on 1.7B at 64. Planned ~$8.40.
 - Collectors: `logs/collect-fkc.log`, `logs/collect-fkt.log`; job files in the session scratchpad `jobs/`.
 
 ## Next three actions

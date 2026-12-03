@@ -997,3 +997,22 @@ def pilot_configs(attempt: int) -> list[dict]:
     check = shortened(check)
     check["eval"]["matched"] = None
     return [check, run]
+
+
+PILOT_TARGETS = {("il06", MAIN): 0.4277, ("il06", 128): 0.3339}   # the comparator's validation KL at each count (step 4)
+
+
+def pilot_followup(test: str = "il06") -> list[dict]:
+    """Attempt 1 passed (log): the 128 target with its 100-step check, and seeds 0 and 1 at both targets, each run
+    starting its thresholds from the comparator's own count."""
+    out = []
+    check = copy.deepcopy(fixed_kl_pilot(PILOT_TARGETS[test, 128], 1, test, 128, SEED))
+    check["eval"]["matched"] = {"target_l0": float(128 * 28)}
+    check = shortened(check)
+    check["eval"]["matched"] = None
+    out.append(check)
+    out.append(fixed_kl_pilot(PILOT_TARGETS[test, 128], 1, test, 128, SEED))
+    for count in (MAIN, 128):
+        for seed in neurons.SEEDS[1:]:
+            out.append(fixed_kl_pilot(PILOT_TARGETS[test, count], 1, test, count, seed))
+    return out

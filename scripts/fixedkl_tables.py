@@ -341,6 +341,26 @@ def per_token() -> None:
     print()
 
 
+def probing_at_1e4() -> None:
+    print("## Sparse probing of the method with the correction at 1e-4 (Qwen3-1.7B, 64 a layer, seed 42)\n")
+    print("Same settings as the earlier probing (113 datasets, all MLP neurons at the last token, k units by class-mean gap, L1 "
+          "logistic regression, test AUC). Seed 42 only: an indication. Mask arms keep K neurons a token on average.\n")
+    print("| Arm (seed 42) | Test KL | k = 1 | k = 5 | k = 16 |")
+    print("|---|---|---|---|---|")
+    rows = (("The method, correction at 1e-4", "il17-joint-cut-bw0.5-thr0.005-fresh-b1-ck-K1792-s42"),
+            ("The method, correction at 3e-5 (as reported)", "il17-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-ck-K1792-s42"),
+            ("Top-k + correction", "il17-topk-rcorr-fresh-b1-lr0.0001-ck-K1792-s42"),
+            ("Cut-off + correction", "il17-cutoff-track-rcorr-fresh-b1-lr0.0001-ck-K1792-s42"))
+    for label, run in rows:
+        p, f = jload(RUNS / run / "probing.json"), final(run)
+        if p is None:
+            print(f"| {label} | not run | | | |")
+            continue
+        a = p["mean_test_auc"]
+        print(f"| {label} | {f['eval_matched']['kl']:.4f} | {a['1']:.4f} | {a['5']:.4f} | {a['16']:.4f} |")
+    print()
+
+
 if __name__ == "__main__":
     fixed_kl()
     published()
@@ -348,3 +368,4 @@ if __name__ == "__main__":
     at_equal_count()
     at_equal_kl()
     per_token()
+    probing_at_1e4()

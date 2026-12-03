@@ -99,7 +99,7 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
             optimizer = torch.optim.Adam(groups, lr=optim.lr, betas=tuple(optim.betas), eps=optim.eps)
     max_norm = optim.max_grad_norm if optim.max_grad_norm is not None else float("inf")
     tail_start = n_steps - max(1, n_steps // 10)
-    tail = {term.count: [] for term in objective.terms}
+    tail = {term.name: [] for term in objective.terms}
     tokens_seen = 0
     started = time.time()
     validate_after = {max(1, round(f * n_steps)) for f in cfg.log.validate_at} if n_steps > 0 else set()
@@ -156,7 +156,7 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
         tokens_seen += out.n_tokens or batch.x_in.shape[0]
         if step >= tail_start:
             for term in objective.terms:
-                tail[term.count].append(term.controller.value)
+                tail[term.name].append(term.controller.value)
         if logged:
             row = {
                 "step": step,

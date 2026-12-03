@@ -90,6 +90,11 @@ class Term:
 class Objective:
     def __init__(self, terms: list[Term]):
         self.terms = list(terms)
+        # a term's name in the log: its count, unless another term prices the same count (fixed-KL task, step 6), when
+        # a term whose multiplier follows another count is named after both
+        counts = [t.count for t in self.terms]
+        for t in self.terms:
+            t.name = t.count if counts.count(t.count) == 1 or t.driver is None else f"{t.count}_by_{t.driver}"
 
     def _named(self, name: str, counts: dict[str, Count]) -> Count:
         if name not in counts:
@@ -109,10 +114,10 @@ class Objective:
             term.update(self._count(term, counts), driver)
 
     def log(self) -> dict:
-        return {f"{term.count}/{key}": value for term in self.terms for key, value in term.log().items()}
+        return {f"{term.name}/{key}": value for term in self.terms for key, value in term.log().items()}
 
     def summary(self) -> dict:
-        return {term.count: {"target": term.target, **term.controller.stats()} for term in self.terms}
+        return {term.name: {"target": term.target, **term.controller.stats()} for term in self.terms}
 
     def state(self) -> list[dict]:
         return [term.controller.state() for term in self.terms]

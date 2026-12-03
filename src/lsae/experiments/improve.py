@@ -962,6 +962,10 @@ PILOT_CONTROLLERS = {
     # about 5e-5 a neuron), raised while the running average of the batch KL is under the target and lowered while it
     # is over, never below zero: coef <- max(0, coef + step * (target - average KL)).
     1: {"step_size": 1.25e-5, "ema_momentum": 0.95, "initial": 5e-5},
+    # attempt 1 (log): the KL starts far above the target, the price sits at 0 for 600 steps and the count balloons to
+    # 3 times its start before the price brings it down. Attempt 2 keeps attempt 1's price and adds the frozen form's
+    # own one-sided multiplier as a ceiling at the starting count, so the count can only fall from its start.
+    2: {"step_size": 1.25e-5, "ema_momentum": 0.95, "initial": 5e-5, "ceiling": True},
 }
 
 
@@ -972,7 +976,8 @@ def fixed_kl_pilot(target: float, attempt: int = 1, test: str = "il06", count: i
     count): validation KL and count on the validation rows, test KL and count on the test rows."""
     c = kept_form(test, count, seed, bandwidth=_width())
     ctl = PILOT_CONTROLLERS[attempt]
-    c["objective"]["terms"] = [{"count": "active", "target": float(target), "sense": "lower", "driven_by": "kl",
+    ceiling = c["objective"]["terms"] if ctl.get("ceiling") else []     # the frozen form's term: count at most its start
+    c["objective"]["terms"] = ceiling + [{"count": "active", "target": float(target), "sense": "lower", "driven_by": "kl",
                                 "penalty": {"kind": "linear"},
                                 "controller": {"kind": "dual_ascent", "step_size": ctl["step_size"], "cap": None,
                                                "ema_momentum": ctl["ema_momentum"], "initial": ctl["initial"]}}]

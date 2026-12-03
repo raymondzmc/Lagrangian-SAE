@@ -149,3 +149,17 @@ def test_a_whole_run_with_the_count_priced_by_a_kl_target_trains_and_scores_at_i
     final = execute(RunConfig.model_validate(d), model=unsettled(tiny_model()))
     assert "eval_matched" not in final and final["validation_at_k"]["gate_scale"] == 1.0
     assert final["objective"]["active"]["target"] == 0.05
+
+
+def test_two_terms_on_one_count_are_logged_apart_and_a_lone_term_keeps_its_count_name():
+    from lsae.objectives.controllers import DualAscent, PI
+    from lsae.objectives.objective import Objective, Term
+
+    ceiling = Term(count="active", target=1792.0, sense=1, penalty="hinge", controller=PI(1792.0, 1, 0.1, 1.0))
+    price = Term(count="active", target=0.43, sense=-1, penalty="linear", driver="kl",
+                 controller=DualAscent(0.43, -1, step_size=1e-5, cap=None, ema_momentum=0.95, initial=5e-5))
+    both = Objective([ceiling, price])
+    assert [t.name for t in both.terms] == ["active", "active_by_kl"]
+    assert set(both.summary()) == {"active", "active_by_kl"}
+    lone = Objective([Term(count="l0", target=1.0, sense=1, penalty="linear", driver="fvu", controller=PI(1.0, 1, 0.1, 0.0))])
+    assert lone.terms[0].name == "l0"

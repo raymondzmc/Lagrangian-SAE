@@ -96,3 +96,12 @@ def test_every_measure_runs_end_to_end_on_tiny_data(tmp_path):
     reference = B.answers(B.Unmodified(model), data, "cpu", quick=False)
     scores = B.benchmark_scores(reference, reference)
     assert all(v["agreement_with_unmodified"] == 1.0 and v["rows"] == 6 for v in scores.values())
+
+
+def test_a_leading_token_scores_the_same_original_tokens():
+    model = unsettled(tiny_gated_model())
+    rows = tiny_tokens(8)[:, :11]
+    plain = B.per_token(model, B.Unmodified(model), rows, 4, 1, "cpu")
+    lead = B.per_token(model, B.Unmodified(model), B.with_bos(rows, 3), 4, 2, "cpu")
+    assert plain["kl"].numel() == lead["kl"].numel() == 8 * 10
+    assert B.with_bos(rows, 3)[:, 0].tolist() == [3] * 8 and B.with_bos(rows, None) is rows

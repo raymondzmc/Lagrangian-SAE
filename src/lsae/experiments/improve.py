@@ -1030,3 +1030,11 @@ def pilot17() -> list[dict]:
     check = shortened(check)
     check["eval"]["matched"] = None
     return [check, run64, fixed_kl_pilot(PILOT_TARGETS["il17", 128], 1, "il17", 128, SEED)]
+
+
+def fixedkl_extra() -> list[dict]:
+    """The open items after the first close (4 Dec): the method with the correction at 1e-4 on Qwen3-1.7B at 64 a layer,
+    seeds 0 and 1, to be probed; step 6 on Qwen3-1.7B, seeds 0 and 1 at both targets."""
+    out = [kept_form("il17", MAIN, seed, 1e-4, bandwidth=_width()) for seed in neurons.SEEDS[1:]]
+    out += [fixed_kl_pilot(PILOT_TARGETS["il17", count], 1, "il17", count, seed) for count in (MAIN, 128) for seed in neurons.SEEDS[1:]]
+    return out

@@ -234,12 +234,13 @@ def last_position_logprobs(arm, contexts: list[list[int]], ids: list[int], devic
     return out
 
 
-def answers(arm, data: Path, device: str, quick: bool) -> dict:
-    """Each benchmark's chosen answer per row, and its labels."""
+def answers(arm, data: Path, device: str, quick: bool, bos: int | None = None) -> dict:
+    """Each benchmark's chosen answer per row, and its labels. ``bos``: a token put before every prompt."""
+    lead = [] if bos is None else [bos]
     out = {}
     for name, norm in (("arc_easy", False), ("hellaswag", True)):
         rows = json.loads((data / f"{name}.json").read_text())[:40 if quick else None]
-        items = [(r["context"], c) for r in rows for c in r["choices"]]
+        items = [(lead + r["context"], c) for r in rows for c in r["choices"]]
         scores = continuation_logprobs(arm, items, device)
         chosen, at = [], 0
         for r in rows:
@@ -251,7 +252,7 @@ def answers(arm, data: Path, device: str, quick: bool) -> dict:
         out[name] = {"chosen": chosen, "labels": [r["label"] for r in rows]}
     mmlu = json.loads((data / "mmlu.json").read_text())
     rows = mmlu["rows"][:40 if quick else None]
-    scores = last_position_logprobs(arm, [r["context"] for r in rows], mmlu["letters"], device)
+    scores = last_position_logprobs(arm, [lead + r["context"] for r in rows], mmlu["letters"], device)
     out["mmlu"] = {"chosen": [int(np.argmax(s)) for s in scores], "labels": [r["label"] for r in rows]}
     return out
 
@@ -294,19 +295,29 @@ def logit_differences(model, arm, data: Path, device: str, quick: bool) -> dict:
 # ------------------------------------------------------------------------------------------- everything for one replacement
 
 
+def with_bos(rows: np.ndarray, bos: int | None) -> np.ndarray:
+    """``rows`` with ``bos`` put before every context (one more position), or as they are."""
+    if bos is None:
+        return rows
+    return np.concatenate([np.full((rows.shape[0], 1), bos, dtype=np.int64), np.asarray(rows, dtype=np.int64)], axis=1)
+
+
 def measure(model, arm, test_rows: np.ndarray, data: Path, device: str, first: int, batch_contexts: int,
-            reference_answers: dict | None, quick: bool) -> tuple[dict, dict]:
-    """Every measure for one replacement; returns (result, its benchmark answers)."""
+            reference_answers: dict | None, quick: bool, bos: int | None = None) -> tuple[dict, dict]:
+    """Every measure for one replacement; returns (result, its benchmark answers). With ``bos`` a token is put before
+    every context and prompt, and the same original tokens are scored (one more leading position left out)."""
     second = np.load(data / "wikitext103-test-c256.npy")
     if quick:
         test_rows, second = test_rows[:batch_contexts * 2], second[:batch_contexts * 2]
+    test_rows, second = with_bos(test_rows, bos), with_bos(second, bos)
+    first = first + (bos is not None)
     if isinstance(arm, Transcoders):
         arm.reset()
     result = {"test_rows": summarise(per_token(model, arm, test_rows, batch_contexts, first, device))}
     if isinstance(arm, Transcoders):
         result["test_rows"]["active_per_layer"] = (arm.layer_sum / arm.layer_tokens).tolist()
     result["second_text"] = summarise(per_token(model, arm, second, batch_contexts, first, device))
-    chosen = answers(arm, data, device, quick)
+    chosen = answers(arm, data, device, quick, bos)
     result["benchmarks"] = benchmark_scores(chosen, reference_answers)
     result["mib"] = logit_differences(model, arm, data, device, quick)
     return result, chosen

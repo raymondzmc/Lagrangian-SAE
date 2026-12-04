@@ -45,10 +45,14 @@ def main() -> None:
     parser.add_argument("--out", type=Path, help="the folder for the transcoders' result")
     parser.add_argument("--batch", type=int, default=8, help="contexts a batch for the references' text passes")
     parser.add_argument("--fvu-contexts", type=int, default=64)
+    parser.add_argument("--prepend-bos", action="store_true", help="put <|endoftext|> (151643, TransformerLens's BOS for Qwen) before every context and prompt; the same original tokens are scored")
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
-    device, prefix = args.device, "quick-" if args.quick else ""
+    device, prefix = args.device, ("quick-" if args.quick else "") + ("bos-" if args.prepend_bos else "")
+    bos = 151643 if args.prepend_bos else None
+    if bos is not None and args.runs:
+        raise SystemExit("--prepend-bos is a sensitivity check for references; trained masks are scored as they trained")
     if args.transcoders and args.runs:
         raise SystemExit("transcoders need the model loaded without folded norms: score them in a call of their own")
     if args.transcoders:
@@ -63,13 +67,13 @@ def main() -> None:
     test_rows = TokenStore(TOKEN_FILE).rows(TEST_ROWS)
     unmodified = B.Unmodified(model)
     started = time.time()
-    reference = B.answers(unmodified, args.data, device, args.quick)
+    reference = B.answers(unmodified, args.data, device, args.quick, bos)
     print(f"unmodified answers in {time.time() - started:.0f} s: " + ", ".join(
         f"{k} {B.benchmark_scores({k: v}, None)[k]['accuracy']:.3f}" for k, v in reference.items()), flush=True)
     common = {"model": args.model, "data_manifest": json.loads((args.data / "manifest.json").read_text()), "quick": args.quick}
     if args.unmodified:
         started = time.time()
-        result, _ = B.measure(model, unmodified, test_rows, args.data, device, 1, args.batch, reference, args.quick)
+        result, _ = B.measure(model, unmodified, test_rows, args.data, device, 1, args.batch, reference, args.quick, bos)
         write(args.unmodified / f"{prefix}behaviour.json", {**common, "replacement": "unmodified", **result,
                                                             "seconds": time.time() - started, "environment": environment(device)})
     if args.transcoders:
@@ -77,16 +81,17 @@ def main() -> None:
         weights = B.load_transcoders(args.transcoders, model.cfg.n_layers, device)
         arm = B.Transcoders(model, weights)
         loaded = time.time() - started
-        result, _ = B.measure(model, arm, test_rows, args.data, device, 1, args.batch, reference, args.quick)
+        arm.first = 1 + (bos is not None)
+        result, _ = B.measure(model, arm, test_rows, args.data, device, 1, args.batch, reference, args.quick, bos)
         sums = None
         n_fvu = args.batch if args.quick else args.fvu_contexts
         for start in range(0, n_fvu, args.batch):
-            batch = torch.from_numpy(test_rows[start:start + args.batch].astype("int64")).to(device)
-            part = arm.single_layer_fvu(batch, 1)
+            batch = torch.from_numpy(B.with_bos(test_rows[start:start + args.batch], bos).astype("int64")).to(device)
+            part = arm.single_layer_fvu(batch, 1 + (bos is not None))
             sums = part if sums is None else [(a + c, b + d) for (a, b), (c, d) in zip(sums, part)]
         result["test_rows"]["single_layer_fvu"] = [e / v for e, v in sums]
         result["test_rows"]["single_layer_fvu_contexts"] = n_fvu
-        write(args.out / f"{prefix}behaviour.json", {**common, "replacement": "transcoders", "repository": args.transcoders,
+        write(args.out / f"{prefix}behaviour.json", {**common, "replacement": "transcoders", "repository": args.transcoders, "bos": bos,
                                                      "features_a_layer": int(weights[0]["b_enc"].numel()), **result,
                                                      "load_seconds": loaded, "seconds": time.time() - started,
                                                      "environment": environment(device)})

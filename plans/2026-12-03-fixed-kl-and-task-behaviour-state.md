@@ -1,4 +1,4 @@
-# Fixed-KL and task behaviour: state (updated 4 Dec 2026, 02:00 UTC)
+# Fixed-KL and task behaviour: state (updated 4 Dec 2026, 04:15 UTC)
 
 Brief: `2026-12-03-fixed-kl-and-task-behaviour.md`. Log: `2026-12-03-fixed-kl-and-task-behaviour-log.md`.
 
@@ -13,7 +13,8 @@ Before them: Report section "Fixed-KL comparison and task behaviour (3 Dec 2026)
 
 ## Running
 
-The seven machines above, one collector each.
+The seven machines above are done and destroyed. Running: `fkxr` (A100 80 GB), the first transcoder evaluation
+again, its files having been deleted by a fetch (log). Planned ~$2.50.
 
 ## Next three actions
 

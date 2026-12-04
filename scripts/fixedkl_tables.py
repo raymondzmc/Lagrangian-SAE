@@ -160,6 +160,26 @@ def published() -> None:
                 f"{best[0]} is the comparator" + (" (lower by more than the noise line: seeds 0 and 1 to run)" if lower > NOISE[test][0] else
                                                   " (lower, but within the one-seed noise line)"))
             print(f"| {model} | {count} | Reading | {reading} | | | | |")
+    best = {("il06", 64): "reconskip", ("il06", 128): "reconskip", ("il17", 64): "recon", ("il17", 128): "recon"}
+    print("\nThree seeds of the published form that did better on seed 42, against tuned top-k on the same seed (validation KL "
+          "at K). Read against the brief's three-seed noise lines (2.9% on Qwen3-0.6B, 9.4% on Qwen3-1.7B).\n")
+    print("| Model | Neurons a layer | Published form | Published, by seed (42, 0, 1) | Tuned top-k, by seed | Difference, by seed | Mean difference | Reading |")
+    print("|---|---|---|---|---|---|---|---|")
+    for (test, count), form in best.items():
+        pub = [final(published_name(test, count, form, seed=sd)) for sd in SEEDS]
+        tun = [final(name("topk", test, COUNTS[count], sd)) for sd in SEEDS]
+        if any(f is None for f in pub + tun):
+            print(f"| {MODELS[test][0]} | {count} | {form} | not complete | | | | |")
+            continue
+        pv = [f["validation_at_k"]["kl"] for f in pub]; tv = [f["validation_at_k"]["kl"] for f in tun]
+        d = [(a - b) / b for a, b in zip(pv, tv)]
+        mean = (statistics.mean(pv) - statistics.mean(tv)) / statistics.mean(tv)
+        line = NOISE[test][1]
+        reading = ("published stronger (lower by more than the noise line)" if mean < -line else
+                   "tuned stronger (higher by more than the noise line)" if mean > line else "level (inside the noise line)")
+        label = dict(PUBLISHED)[form]
+        print(f"| {MODELS[test][0]} | {count} | {label} | " + ", ".join(f"{x:.4f}" for x in pv) + " | " + ", ".join(f"{x:.4f}" for x in tv)
+              + " | " + ", ".join(f"{100 * x:+.1f}%" for x in d) + f" | {100 * mean:+.1f}% | {reading} |")
     long = final(published_name("il06", 64, "reconskip", budget=4))
     tuned_long = final("il06-topk-rcorr-fresh-b4-lr0.0001-K1792-s42")
     if long is not None:

@@ -1038,3 +1038,12 @@ def fixedkl_extra() -> list[dict]:
     out = [kept_form("il17", MAIN, seed, 1e-4, bandwidth=_width()) for seed in neurons.SEEDS[1:]]
     out += [fixed_kl_pilot(PILOT_TARGETS["il17", count], 1, "il17", count, seed) for count in (MAIN, 128) for seed in neurons.SEEDS[1:]]
     return out
+
+
+PUBLISHED_BEST = {("il06", MAIN): "reconskip", ("il06", 128): "reconskip", ("il17", MAIN): "recon", ("il17", 128): "recon"}
+
+
+def published_seeds() -> list[dict]:
+    """Seeds 0 and 1 of the published recipe at each model and count, in the form with the lower validation KL on seed 42
+    (step 4), so that its comparison with tuned top-k has three seeds."""
+    return [published_topk(test, count, seed, PUBLISHED_BEST[test, count]) for (test, count) in PUBLISHED_BEST for seed in neurons.SEEDS[1:]]

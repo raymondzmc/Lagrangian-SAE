@@ -108,3 +108,18 @@ limit at 8 GB; the two missing run folders were sent by hand and its job started
   of both transcoder sets (their numbers survive in the committed tables, report and this log). Fixed: a folder with
   no `final.json` and no `metrics.jsonl` on either side now only gains files (test added). The first evaluation is
   run again so that the tables stay generated from `runs/`.
+
+## Open items: results (4 Dec, 04:00 to 05:10 UTC)
+
+- The method at 1e-4 on Qwen3-1.7B at 64 a layer, seeds 0 and 1: test KL 0.5029 and 0.5046 (seed 42 0.4918); probing
+  k = 1, 5, 16: 0.6606, 0.7473, 0.8050 and 0.6626, 0.7490, 0.8075. Over three seeds: above the 3e-5 method in every
+  seed at every k; above top-k in every seed at k = 1 and 5 (k = 5 margins +0.0073, +0.0040, +0.0003), level at 16;
+  level against the cut-off at 5 and 16.
+- Step 6 on Qwen3-1.7B, seeds 0 and 1: 64 target seed 0 passes (0.5464 at 46.8 a layer), seed 1 misses on KL (-2.4%);
+  128 target seed 0 misses on KL (+2.1%), seed 1 passes (0.3990 at 93.1). Over all twelve runs 8 pass; 11 of 12 land
+  within 10% of step 2's count.
+- Transcoders with <|endoftext|> before every context: KL 8.86 (Qwen3-0.6B) and 12.23 (Qwen3-1.7B), against 8.60 and
+  11.70 without; layer 0's FVU worse. The missing leading token is not the cause.
+- The first transcoder evaluation, run again after the fetch deleted it (`fkxr`): every printed number reproduces.
+- Report section, summary, tables, caveats and cost updated. Total $27.13 of the $40 cap. Nothing is running; the
+  account lists no instance.

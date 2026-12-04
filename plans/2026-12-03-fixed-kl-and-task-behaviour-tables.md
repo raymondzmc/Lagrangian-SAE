@@ -62,14 +62,18 @@ Our test rows (41,000 to 43,000 of the OpenWebText token file, the first positio
 | Model | Transcoders | Features a layer | Active features a token (all layers) | a layer, mean (lowest to highest layer) | KL | Loss increase | Top-1 agreement | Reconstruction error, mean (lowest to highest layer) |
 |---|---|---|---|---|---|---|---|---|
 | Qwen3-0.6B | mwhanna/qwen3-0.6b-transcoders-lowl0 | 163,840 | 1248 | 44.6 (3.3 to 160.1) | 8.5959 | 8.2568 | 0.022 | 0.583 (0.320 to 1.242) |
+| Qwen3-0.6B | the same, with <\|endoftext\|> before every context | 163,840 | 2447 | 87.4 (5.7 to 882.8) | 8.8572 | 8.4755 | 0.009 | 0.813 (0.319 to 7.502) |
 | Qwen3-1.7B | mwhanna/qwen3-1.7b-transcoders-lowl0 | 163,840 | 570 | 20.4 (0.9 to 80.8) | 11.7012 | 11.6546 | 0.031 | 0.511 (0.278 to 1.227) |
+| Qwen3-1.7B | the same, with <\|endoftext\|> before every context | 163,840 | 849 | 30.3 (0.9 to 307.9) | 12.2346 | 12.2445 | 0.026 | 0.544 (0.286 to 2.264) |
 
 Diagnostic: KL with one layer's MLP replaced by its transcoder and the others left as they are (first 64 test contexts), `scripts/transcoder_single_layer.py`.
 
 | Model | Mean over layers | Layer 0 | Layer 1 | Layer 2 | Sum over layers 3 to 27 | Highest of layers 3 to 27 |
 |---|---|---|---|---|---|---|
 | Qwen3-0.6B | 0.524 | 2.938 | 1.197 | 4.126 | 6.40 | 1.070 |
+| Qwen3-0.6B, with <\|endoftext\|> first | 0.688 | 4.251 | 3.934 | 4.092 | 6.98 | 1.145 |
 | Qwen3-1.7B | 0.630 | 3.356 | 4.306 | 4.635 | 5.35 | 1.301 |
+| Qwen3-1.7B, with <\|endoftext\|> first | 0.726 | 5.119 | 4.620 | 4.828 | 5.77 | 1.364 |
 
 Qwen-Scope SAEs on Qwen3-1.7B-Base, **a reference only, across checkpoints**: they were trained on the Base checkpoint and are measured against it; each replaces the residual stream after one layer (no error term), where our arms replace every MLP of the post-trained checkpoint.
 
@@ -413,16 +417,30 @@ Test rows, every scored token. The count is the token's number of kept neurons s
 | | | | 9 | 4333 | 0.2421 | 1.0007 | 3.0128 | 0.705 |
 | | | | 10 | 5098 | 0.2825 | 1.5484 | 4.4204 | 0.698 |
 
-## Sparse probing of the method with the correction at 1e-4 (Qwen3-1.7B, 64 a layer, seed 42)
+## Sparse probing of the method with the correction at 1e-4 (Qwen3-1.7B, 64 a layer)
 
-Same settings as the earlier probing (113 datasets, all MLP neurons at the last token, k units by class-mean gap, L1 logistic regression, test AUC). Seed 42 only: an indication. Mask arms keep K neurons a token on average.
+Same settings as the earlier probing (113 datasets, all MLP neurons at the last token, k units by class-mean gap, L1 logistic regression, test AUC). Mask arms keep K neurons a token on average. The method at 1e-4 is the brief's frozen rate; the reported Qwen3-1.7B arm used 3e-5, chosen on validation KL.
 
-| Arm (seed 42) | Test KL | k = 1 | k = 5 | k = 16 |
-|---|---|---|---|---|
-| The method, correction at 1e-4 | 0.4918 | 0.6716 | 0.7506 | 0.8102 |
-| The method, correction at 3e-5 (as reported) | 0.4726 | 0.6515 | 0.7303 | 0.8037 |
-| Top-k + correction | 0.5475 | 0.6547 | 0.7433 | 0.8074 |
-| Cut-off + correction | 0.5191 | 0.6520 | 0.7403 | 0.8076 |
+| Arm | Seed | Test KL | k = 1 | k = 5 | k = 16 |
+|---|---|---|---|---|---|
+| The method, correction at 1e-4 | 42 | 0.4918 | 0.6716 | 0.7506 | 0.8102 |
+| The method, correction at 1e-4 | 0 | 0.5029 | 0.6606 | 0.7473 | 0.8050 |
+| The method, correction at 1e-4 | 1 | 0.5046 | 0.6626 | 0.7490 | 0.8075 |
+| The method, correction at 3e-5 (as reported) | 42 | 0.4726 | 0.6515 | 0.7303 | 0.8037 |
+| The method, correction at 3e-5 (as reported) | 0 | 0.4761 | 0.6489 | 0.7336 | 0.8033 |
+| The method, correction at 3e-5 (as reported) | 1 | 0.4635 | 0.6465 | 0.7379 | 0.8014 |
+| Top-k + correction | 42 | 0.5475 | 0.6547 | 0.7433 | 0.8074 |
+| Top-k + correction | 0 | 0.5748 | 0.6578 | 0.7433 | 0.8089 |
+| Top-k + correction | 1 | 0.5672 | 0.6570 | 0.7487 | 0.8065 |
+| Cut-off + correction | 42 | 0.5191 | 0.6520 | 0.7403 | 0.8076 |
+| Cut-off + correction | 0 | 0.5380 | 0.6502 | 0.7513 | 0.8086 |
+| Cut-off + correction | 1 | 0.5423 | 0.6561 | 0.7422 | 0.8078 |
+
+| k | 1e-4 method less top-k, by seed | Reading | 1e-4 method less the cut-off, by seed | Reading | 1e-4 method less the 3e-5 method, by seed | Reading |
+|---|---|---|---|---|---|---|
+| 1 | +0.0169, +0.0028, +0.0056 | ahead (3) | +0.0196, +0.0104, +0.0066 | ahead (3) | +0.0201, +0.0117, +0.0161 | ahead (3) |
+| 5 | +0.0073, +0.0040, +0.0003 | ahead (3) | +0.0103, -0.0040, +0.0068 | level (3) | +0.0203, +0.0137, +0.0110 | ahead (3) |
+| 16 | +0.0029, -0.0040, +0.0009 | level (3) | +0.0027, -0.0037, -0.0003 | level (3) | +0.0065, +0.0016, +0.0060 | ahead (3) |
 
 ## The constraint turned round: minimise the count subject to KL at or under a target (step 6)
 
@@ -437,5 +455,9 @@ The frozen form with no count target: each kept neuron costs a price per token t
 | Qwen3-0.6B | 0.3339 (128 a layer) | 0 | 0.3413 | +2.2% | 91.1 | 83.2 | +9.5% | no | 0.3409 | 90.8 |
 | Qwen3-0.6B | 0.3339 (128 a layer) | 1 | 0.3257 | -2.5% | 95.6 | 83.2 | +15.0% | no | 0.3243 | 95.4 |
 | Qwen3-1.7B | 0.5480 (64 a layer) | 42 | 0.5471 | -0.2% | 45.2 | 46.0 | -1.7% | yes | 0.5477 | 45.0 |
+| Qwen3-1.7B | 0.5480 (64 a layer) | 0 | 0.5464 | -0.3% | 46.8 | 46.0 | +1.8% | yes | 0.5450 | 46.7 |
+| Qwen3-1.7B | 0.5480 (64 a layer) | 1 | 0.5347 | -2.4% | 45.1 | 46.0 | -1.8% | no | 0.5401 | 44.9 |
 | Qwen3-1.7B | 0.4049 (128 a layer) | 42 | 0.4085 | +0.9% | 89.1 | 94.5 | -5.8% | yes | 0.4084 | 88.8 |
+| Qwen3-1.7B | 0.4049 (128 a layer) | 0 | 0.4135 | +2.1% | 93.5 | 94.5 | -1.1% | no | 0.4142 | 93.3 |
+| Qwen3-1.7B | 0.4049 (128 a layer) | 1 | 0.3990 | -1.5% | 93.1 | 94.5 | -1.5% | yes | 0.4013 | 92.8 |
 

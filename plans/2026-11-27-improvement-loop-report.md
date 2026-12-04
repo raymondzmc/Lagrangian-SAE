@@ -338,7 +338,8 @@ against 0.4304, inside the noise line; the method needs 40 a layer to reach it),
 settings (seed 42). Trained four times longer it is 9% worse, because it has no learning-rate decay. Against the
 public dictionaries no count of ours is close. The circuit-tracer transcoders with every MLP replaced give KL 8.6
 (Qwen3-0.6B) and 11.7 nats (Qwen3-1.7B) at 45 and 20 active features a layer, with benchmarks at chance; our arms at
-32 a layer give 0.46 to 0.72. Their first three layers dominate (single-layer FVU near or above 1). The Qwen-Scope
+32 a layer give 0.46 to 0.72. Their first three layers dominate (single-layer FVU near or above 1); putting <|endoftext|> before every context, as
+circuit-tracer's tokenisation does, makes them slightly worse (8.9 and 12.2). The Qwen-Scope
 SAEs, one site at a time on the Base checkpoint, are a reference only (KL 0.18 to 1.57).
 
 **Equal KL does not give equal task behaviour.** At equal count the method is ahead of both baselines on every text
@@ -355,16 +356,19 @@ therefore no stronger for the method than the equal-count one, and its task beha
 the count is 1.4 (cut-off) to 2.1 (the method) times that of the bottom decile.
 
 **The constraint turned round works.** The frozen form, told to minimise its count subject to KL at or under the
-comparator's, with one controller design and no tuning, met the target on 7 of 9 runs. It found the count step 2
-interpolates from separately trained runs within 10%: Qwen3-0.6B at the 64 target on all three seeds (41.5 to 43.2 a
-layer against 39.5), at the 128 target on seed 42 (90.8 against 83.2), and Qwen3-1.7B at both targets (45.2 against
-46.0, 89.1 against 94.5). Seeds 0 and 1 at the 128 target on Qwen3-0.6B missed narrowly (KL +2.2%; count +15%).
+comparator's, with one controller design and no tuning, met the target on 8 of 12 runs (both models, both targets,
+three seeds each). Its count landed within 10% of the count step 2 interpolates from separately trained runs in 11 of
+12: on Qwen3-0.6B 41.5 to 43.2 a layer against 39.5 at the 64 target and 90.8 to 95.6 against 83.2 at the 128 target;
+on Qwen3-1.7B 45.1 to 46.8 against 46.0 and 89.1 to 93.5 against 94.5. The four misses are on the validation KL by
+2.1% to 2.5% (one also on the count, +15%).
 
 **Probing.** With the correction at 1e-4 (the brief's frozen rate) instead of 3e-5, the method on Qwen3-1.7B at 64 a
-layer probes above top-k on seed 42 at every probe size (0.672, 0.751, 0.810 against 0.655, 0.743, 0.807). The earlier
-deficit there went with the slower correction (one seed).
+layer probes above the 3e-5 method in every seed at every probe size, and above top-k in every seed at k = 1 and 5
+(level at k = 16; level against the cut-off at k = 5 and 16). The margins over top-k at k = 5 are small (+0.007,
++0.004, +0.000; under the earlier probing rule's 1.6 seed SDs). The earlier deficit at 64 a layer on Qwen3-1.7B went
+with the slower correction.
 
-Cost: $18.96 of the $40 cap. Nothing is running.
+Cost: $27.13 of the $40 cap. Nothing is running.
 
 ### Checkpoints
 
@@ -439,14 +443,18 @@ Our test rows (41,000 to 43,000 of the OpenWebText token file, the first positio
 | Model | Transcoders | Features a layer | Active features a token (all layers) | a layer, mean (lowest to highest layer) | KL | Loss increase | Top-1 agreement | Reconstruction error, mean (lowest to highest layer) |
 |---|---|---|---|---|---|---|---|---|
 | Qwen3-0.6B | mwhanna/qwen3-0.6b-transcoders-lowl0 | 163,840 | 1248 | 44.6 (3.3 to 160.1) | 8.5959 | 8.2568 | 0.022 | 0.583 (0.320 to 1.242) |
+| Qwen3-0.6B | the same, with <\|endoftext\|> before every context | 163,840 | 2447 | 87.4 (5.7 to 882.8) | 8.8572 | 8.4755 | 0.009 | 0.813 (0.319 to 7.502) |
 | Qwen3-1.7B | mwhanna/qwen3-1.7b-transcoders-lowl0 | 163,840 | 570 | 20.4 (0.9 to 80.8) | 11.7012 | 11.6546 | 0.031 | 0.511 (0.278 to 1.227) |
+| Qwen3-1.7B | the same, with <\|endoftext\|> before every context | 163,840 | 849 | 30.3 (0.9 to 307.9) | 12.2346 | 12.2445 | 0.026 | 0.544 (0.286 to 2.264) |
 
 Diagnostic: KL with one layer's MLP replaced by its transcoder and the others left as they are (first 64 test contexts), `scripts/transcoder_single_layer.py`.
 
 | Model | Mean over layers | Layer 0 | Layer 1 | Layer 2 | Sum over layers 3 to 27 | Highest of layers 3 to 27 |
 |---|---|---|---|---|---|---|
 | Qwen3-0.6B | 0.524 | 2.938 | 1.197 | 4.126 | 6.40 | 1.070 |
+| Qwen3-0.6B, with <\|endoftext\|> first | 0.688 | 4.251 | 3.934 | 4.092 | 6.98 | 1.145 |
 | Qwen3-1.7B | 0.630 | 3.356 | 4.306 | 4.635 | 5.35 | 1.301 |
+| Qwen3-1.7B, with <\|endoftext\|> first | 0.726 | 5.119 | 4.620 | 4.828 | 5.77 | 1.364 |
 
 Qwen-Scope SAEs on Qwen3-1.7B-Base, **a reference only, across checkpoints**: they were trained on the Base checkpoint and are measured against it; each replaces the residual stream after one layer (no error term), where our arms replace every MLP of the post-trained checkpoint.
 
@@ -790,16 +798,30 @@ Test rows, every scored token. The count is the token's number of kept neurons s
 | | | | 9 | 4333 | 0.2421 | 1.0007 | 3.0128 | 0.705 |
 | | | | 10 | 5098 | 0.2825 | 1.5484 | 4.4204 | 0.698 |
 
-### Sparse probing of the method with the correction at 1e-4 (Qwen3-1.7B, 64 a layer, seed 42)
+### Sparse probing of the method with the correction at 1e-4 (Qwen3-1.7B, 64 a layer)
 
-Same settings as the earlier probing (113 datasets, all MLP neurons at the last token, k units by class-mean gap, L1 logistic regression, test AUC). Seed 42 only: an indication. Mask arms keep K neurons a token on average.
+Same settings as the earlier probing (113 datasets, all MLP neurons at the last token, k units by class-mean gap, L1 logistic regression, test AUC). Mask arms keep K neurons a token on average. The method at 1e-4 is the brief's frozen rate; the reported Qwen3-1.7B arm used 3e-5, chosen on validation KL.
 
-| Arm (seed 42) | Test KL | k = 1 | k = 5 | k = 16 |
-|---|---|---|---|---|
-| The method, correction at 1e-4 | 0.4918 | 0.6716 | 0.7506 | 0.8102 |
-| The method, correction at 3e-5 (as reported) | 0.4726 | 0.6515 | 0.7303 | 0.8037 |
-| Top-k + correction | 0.5475 | 0.6547 | 0.7433 | 0.8074 |
-| Cut-off + correction | 0.5191 | 0.6520 | 0.7403 | 0.8076 |
+| Arm | Seed | Test KL | k = 1 | k = 5 | k = 16 |
+|---|---|---|---|---|---|
+| The method, correction at 1e-4 | 42 | 0.4918 | 0.6716 | 0.7506 | 0.8102 |
+| The method, correction at 1e-4 | 0 | 0.5029 | 0.6606 | 0.7473 | 0.8050 |
+| The method, correction at 1e-4 | 1 | 0.5046 | 0.6626 | 0.7490 | 0.8075 |
+| The method, correction at 3e-5 (as reported) | 42 | 0.4726 | 0.6515 | 0.7303 | 0.8037 |
+| The method, correction at 3e-5 (as reported) | 0 | 0.4761 | 0.6489 | 0.7336 | 0.8033 |
+| The method, correction at 3e-5 (as reported) | 1 | 0.4635 | 0.6465 | 0.7379 | 0.8014 |
+| Top-k + correction | 42 | 0.5475 | 0.6547 | 0.7433 | 0.8074 |
+| Top-k + correction | 0 | 0.5748 | 0.6578 | 0.7433 | 0.8089 |
+| Top-k + correction | 1 | 0.5672 | 0.6570 | 0.7487 | 0.8065 |
+| Cut-off + correction | 42 | 0.5191 | 0.6520 | 0.7403 | 0.8076 |
+| Cut-off + correction | 0 | 0.5380 | 0.6502 | 0.7513 | 0.8086 |
+| Cut-off + correction | 1 | 0.5423 | 0.6561 | 0.7422 | 0.8078 |
+
+| k | 1e-4 method less top-k, by seed | Reading | 1e-4 method less the cut-off, by seed | Reading | 1e-4 method less the 3e-5 method, by seed | Reading |
+|---|---|---|---|---|---|---|
+| 1 | +0.0169, +0.0028, +0.0056 | ahead (3) | +0.0196, +0.0104, +0.0066 | ahead (3) | +0.0201, +0.0117, +0.0161 | ahead (3) |
+| 5 | +0.0073, +0.0040, +0.0003 | ahead (3) | +0.0103, -0.0040, +0.0068 | level (3) | +0.0203, +0.0137, +0.0110 | ahead (3) |
+| 16 | +0.0029, -0.0040, +0.0009 | level (3) | +0.0027, -0.0037, -0.0003 | level (3) | +0.0065, +0.0016, +0.0060 | ahead (3) |
 
 ### The constraint turned round: minimise the count subject to KL at or under a target (step 6)
 
@@ -814,7 +836,11 @@ The frozen form with no count target: each kept neuron costs a price per token t
 | Qwen3-0.6B | 0.3339 (128 a layer) | 0 | 0.3413 | +2.2% | 91.1 | 83.2 | +9.5% | no | 0.3409 | 90.8 |
 | Qwen3-0.6B | 0.3339 (128 a layer) | 1 | 0.3257 | -2.5% | 95.6 | 83.2 | +15.0% | no | 0.3243 | 95.4 |
 | Qwen3-1.7B | 0.5480 (64 a layer) | 42 | 0.5471 | -0.2% | 45.2 | 46.0 | -1.7% | yes | 0.5477 | 45.0 |
+| Qwen3-1.7B | 0.5480 (64 a layer) | 0 | 0.5464 | -0.3% | 46.8 | 46.0 | +1.8% | yes | 0.5450 | 46.7 |
+| Qwen3-1.7B | 0.5480 (64 a layer) | 1 | 0.5347 | -2.4% | 45.1 | 46.0 | -1.8% | no | 0.5401 | 44.9 |
 | Qwen3-1.7B | 0.4049 (128 a layer) | 42 | 0.4085 | +0.9% | 89.1 | 94.5 | -5.8% | yes | 0.4084 | 88.8 |
+| Qwen3-1.7B | 0.4049 (128 a layer) | 0 | 0.4135 | +2.1% | 93.5 | 94.5 | -1.1% | no | 0.4142 | 93.3 |
+| Qwen3-1.7B | 0.4049 (128 a layer) | 1 | 0.3990 | -1.5% | 93.1 | 94.5 | -1.5% | yes | 0.4013 | 92.8 |
 
 <!-- generated by scripts/fixedkl_tables.py: end -->
 
@@ -848,19 +874,22 @@ fvu_plus_matched_kl`, `optim.matrix_optimizer: muon`, configs in `configs/fixedk
 
 ### Caveats
 
-- **One seed for step 4, step 3's references and the probing repeat.** The published runs are seed 42 only; none was
-  lower than our tuned baseline by more than the one-seed noise line, so the brief's seeds 0 and 1 were not run.
+- **One seed for step 4 and step 3's references.** The published runs are seed 42 only; none was lower than our
+  tuned baseline by more than the one-seed noise line, so the brief's seeds 0 and 1 were not run.
 - **Equal-KL readings rest on two or three seeds** and on interpolation between counts a factor of 2 apart. Seed 42 has
   kept weights only at 64 and 128 a layer, so cells that need 32 or 256 a layer have two seeds.
 - **Benchmark differences are small against sampling error.** With 1,000 rows (2,376 for ARC-Easy) one evaluation's
   standard error is about 1.4 points of accuracy or agreement; most differences between arms at equal count or equal KL
   are 0.5 to 2 points. "Ahead in every seed" with two or three seeds is the brief's rule, not a significance test.
   MCQA's logit-difference share is noisy (210 rows, a small unmodified logit difference of 2.7 to 3.7).
-- **The transcoders' all-layers KL is dominated by layers 0 to 2**, whose single-layer FVU is near or above 1; our rows
-  have no leading special token, which these transcoders may expect (not tested). Without layers 0 to 2 the
-  single-layer KLs still sum to 5.4 and 6.4 nats, so no count of ours comes near.
-- **Step 6** passed with one controller design and no tuning; its counts end still falling and near the top of the
-  10% window at 128 a layer.
+- **The transcoders' all-layers KL is dominated by layers 0 to 2**, whose single-layer FVU is near or above 1. A
+  leading <|endoftext|> does not help (it makes them slightly worse). Without layers 0 to 2 the single-layer KLs still
+  sum to 5.4 and 6.4 nats, so no count of ours comes near.
+- **Step 6** used one controller design with no tuning. On Qwen3-0.6B its counts end still falling and 5% to 15% above
+  step 2's; on Qwen3-1.7B they land within 6% of it. Its misses are on the validation KL, which the controller holds
+  only through the running training KL.
+- **A fetch deleted the first transcoder results** (a folder without `final.json` was treated as an unfinished run);
+  they were run again and reproduce to every printed digit; `merge_runs.sh` was fixed.
 
 ### Cost
 
@@ -875,7 +904,10 @@ fvu_plus_matched_kl`, `optim.matrix_optimizer: muon`, configs in `configs/fixedk
 | Probing repeat | $0.90 |
 | Step 6: nine pilot runs | $3.70 |
 | Downloads and uploads billed per GB, two machines dropped before use | $2.22 |
-| **Total (account balance, $52.45 to $33.49)** | **$18.96** |
+| Open items (4 Dec): the 1e-4 method seeds 0 and 1 with probing; step 6 on Qwen3-1.7B seeds 0 and 1 | $4.41 |
+| Open items: transcoders with a leading token (A100); the first transcoder evaluation run again after the fetch | $2.41 |
+| Downloads and uploads of the open items, billed per GB | $1.35 |
+| **Total (account balance, $52.45 to $25.32)** | **$27.13** |
 
 The cap was $40. Machine costs are the collectors' estimates; the last row is the balance's remainder. Nothing is
 running and no machine is rented.

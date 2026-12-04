@@ -177,3 +177,16 @@ def test_a_folder_the_machine_only_has_a_shipped_hypothesis_for_is_not_a_run_of_
     result = merge(staging, dest)
     assert result.returncode == 0, result.stderr
     assert (local / "final.json").exists() and "new finished runs: 1 (il06-joint-K4312-s42)" in result.stdout
+
+
+def test_a_folder_of_evaluation_results_only_gains_files(tmp_path):
+    """Fixed-KL task, 4 Dec: a second evaluation written into the same folder must not delete the first's files."""
+    staging, dest = tmp_path / "staging", tmp_path / "runs"
+    (dest / "refs").mkdir(parents=True)
+    (dest / "refs" / "behaviour.json").write_text("{\"first\": 1}\n")
+    (staging / "refs").mkdir(parents=True)
+    (staging / "refs" / "bos-behaviour.json").write_text("{\"second\": 2}\n")
+    result = merge(staging, dest)
+    assert result.returncode == 0, result.stderr
+    assert (dest / "refs" / "behaviour.json").read_text() == "{\"first\": 1}\n"
+    assert (dest / "refs" / "bos-behaviour.json").read_text() == "{\"second\": 2}\n"

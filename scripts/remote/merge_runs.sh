@@ -29,6 +29,13 @@ for dir in "$staging"/*/; do
     conflicts=$((conflicts + 1))
     continue
   fi
+  # a folder of results with no training run in it (an evaluation's json files: no final.json, no metrics.jsonl on
+  # either side) only gains files: fixed-KL task, 4 Dec, a second evaluation into the same folder deleted the first's
+  if [ ! -f "$dir/final.json" ] && [ ! -f "$dir/metrics.jsonl" ] && [ ! -f "$dest/$name/metrics.jsonl" ]; then
+    mkdir -p "$dest/$name"
+    cp -R "$dir". "$dest/$name/"
+    continue
+  fi
   # what is written by hand on the laptop (the improvement loop's hypothesis, digest, postmortem and plots)
   # stays; everything else in an unfinished run is replaced by the machine's
   mkdir -p "$dest/$name"

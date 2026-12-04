@@ -97,3 +97,14 @@ limit at 8 GB; the two missing run folders were sent by hand and its job started
   not 10 to 13 as first written above.
 - Total spend $18.96 of the $40 cap (account balance $52.45 to $33.49). Nothing is running; the account lists no
   instance.
+
+## Open items run (4 Dec, 01:28 to 03:45 UTC); a fetch deleted the first transcoder files
+
+- Run: the method at 1e-4 on Qwen3-1.7B at 64 a layer, seeds 0 and 1, probed; step 6 on Qwen3-1.7B, seeds 0 and 1 at
+  both targets; the transcoders with <|endoftext|> before every context (behaviour and single-layer). All files back.
+- **Mistake: data lost and rerun.** `merge_runs.sh` treats a folder without `final.json` as an unfinished training
+  run and replaces everything in it but the hand-written files. The BOS evaluation wrote into the same folders as the
+  first transcoder evaluation, so its fetch deleted `behaviour.json`, `quick-behaviour.json` and `single-layer.json`
+  of both transcoder sets (their numbers survive in the committed tables, report and this log). Fixed: a folder with
+  no `final.json` and no `metrics.jsonl` on either side now only gains files (test added). The first evaluation is
+  run again so that the tables stay generated from `runs/`.

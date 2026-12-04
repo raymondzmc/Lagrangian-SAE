@@ -123,3 +123,15 @@ limit at 8 GB; the two missing run folders were sent by hand and its job started
 - The first transcoder evaluation, run again after the fetch deleted it (`fkxr`): every printed number reproduces.
 - Report section, summary, tables, caveats and cost updated. Total $27.13 of the $40 cap. Nothing is running; the
   account lists no instance.
+
+## Step 4 on three seeds (4 Dec, 05:10 to 07:05 UTC)
+
+- Seeds 0 and 1 of the published recipe in its better form at each setting (the bypass form on Qwen3-0.6B, the form
+  without it on Qwen3-1.7B), each with its behaviour. Validation KL against tuned top-k, three-seed mean: Qwen3-0.6B
+  64 a layer -1.0% (-0.6, -1.0, -1.4: lower in every seed, inside the 2.9% line), 128 +2.0%; Qwen3-1.7B 64 +4.8%, 128
+  +10.7% (beyond the 9.4% line: tuned stronger). No setting where the published recipe is lower by more than the
+  noise line, so the pass-rule table stands; against the published bypass form at 64 a layer on Qwen3-0.6B the method
+  is 15.1% lower on test (16.3, 12.7, 16.3: still "beats").
+- One machine downloaded at 27 Mb/s and was replaced (host excluded). Postmortems first judged the Qwen3-1.7B seeds
+  against Qwen3-0.6B's one-seed line by mistake; corrected to 14%.
+- Total $31.94 of the $40 cap. Nothing is running.

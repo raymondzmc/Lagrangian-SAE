@@ -53,6 +53,15 @@ Validation KL at exactly K (what is chosen on) and test KL; both arms keep the s
 | Qwen3-1.7B | 128 | Published top-k, re-mixing, bypass and offset | 0.4926 | 0.4920 | +21.7% | 0.247 | 0.514 |
 | Qwen3-1.7B | 128 | Reading | tuned top-k stays the comparator | | | | |
 
+Three seeds of the published form that did better on seed 42, against tuned top-k on the same seed (validation KL at K). Read against the brief's three-seed noise lines (2.9% on Qwen3-0.6B, 9.4% on Qwen3-1.7B).
+
+| Model | Neurons a layer | Published form | Published, by seed (42, 0, 1) | Tuned top-k, by seed | Difference, by seed | Mean difference | Reading |
+|---|---|---|---|---|---|---|---|
+| Qwen3-0.6B | 64 | Published top-k, re-mixing, bypass and offset | 0.4277, 0.4294, 0.4297 | 0.4304, 0.4337, 0.4357 | -0.6%, -1.0%, -1.4% | -1.0% | level (inside the noise line) |
+| Qwen3-0.6B | 128 | Published top-k, re-mixing, bypass and offset | 0.3404, 0.3400, 0.3415 | 0.3339, 0.3379, 0.3302 | +1.9%, +0.6%, +3.4% | +2.0% | level (inside the noise line) |
+| Qwen3-1.7B | 64 | Published top-k, re-mixing and offset | 0.5910, 0.5902, 0.5914 | 0.5480, 0.5739, 0.5688 | +7.9%, +2.8%, +4.0% | +4.8% | level (inside the noise line) |
+| Qwen3-1.7B | 128 | Published top-k, re-mixing and offset | 0.4524, 0.4528, 0.4543 | 0.4049, 0.4209, 0.4026 | +11.7%, +7.6%, +12.9% | +10.7% | tuned stronger (higher by more than the noise line) |
+
 At 160,000 contexts, Qwen3-0.6B, 64 a layer: the published bypass form 0.3831 validation, 0.3831 test; tuned top-k 0.3510 and 0.3491.
 
 ## The public dictionaries as released (step 3)

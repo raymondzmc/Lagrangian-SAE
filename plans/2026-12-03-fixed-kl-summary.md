@@ -5,9 +5,10 @@ The full section, with every table, is in [2026-11-27-improvement-loop-report.md
 **Active neurons to reach a reference's KL.** To match tuned top-k + trained correction, the method needs 38 and 85
 neurons a layer on Qwen3-0.6B (where top-k uses 64 and 128) and 43 and 92 on Qwen3-1.7B: 0.60, 0.66, 0.67 and 0.72
 times the count (on average over tokens; ranges over seeds in the table). Top-k + trained correction run as its paper
-describes is not a stronger comparator: level with our tuned version at 64 a layer on Qwen3-0.6B (validation KL 0.4277
-against 0.4304, inside the noise line; the method needs 40 a layer to reach it), and 2% to 22% worse at the other three
-settings (seed 42). Trained four times longer it is 9% worse, because it has no learning-rate decay. Against the
+describes is not a stronger comparator (three seeds, its better form at each setting): 1.0% below our tuned version at
+64 a layer on Qwen3-0.6B (lower in every seed, inside the 2.9% noise line; against it the method is still 15.1% lower,
+every seed lower), level at 128 (+2.0%) and on Qwen3-1.7B at 64 (+4.8%), and worse at 128 on Qwen3-1.7B (+10.7%).
+Trained four times longer it is 9% worse (one seed), because it has no learning-rate decay. Against the
 public dictionaries no count of ours is close. The circuit-tracer transcoders with every MLP replaced give KL 8.6
 (Qwen3-0.6B) and 11.7 nats (Qwen3-1.7B) at 45 and 20 active features a layer, with benchmarks at chance; our arms at
 32 a layer give 0.46 to 0.72. Their first three layers dominate (single-layer FVU near or above 1); putting <|endoftext|> before every context, as
@@ -40,4 +41,4 @@ layer probes above the 3e-5 method in every seed at every probe size, and above 
 +0.004, +0.000; under the earlier probing rule's 1.6 seed SDs). The earlier deficit at 64 a layer on Qwen3-1.7B went
 with the slower correction.
 
-Cost: $27.13 of the $40 cap. Nothing is running.
+Cost: $31.94 of the $40 cap. Nothing is running.

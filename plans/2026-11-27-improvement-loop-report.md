@@ -333,9 +333,10 @@ on average over tokens; top-k keeps the same count at every token.
 **Active neurons to reach a reference's KL.** To match tuned top-k + trained correction, the method needs 38 and 85
 neurons a layer on Qwen3-0.6B (where top-k uses 64 and 128) and 43 and 92 on Qwen3-1.7B: 0.60, 0.66, 0.67 and 0.72
 times the count (on average over tokens; ranges over seeds in the table). Top-k + trained correction run as its paper
-describes is not a stronger comparator: level with our tuned version at 64 a layer on Qwen3-0.6B (validation KL 0.4277
-against 0.4304, inside the noise line; the method needs 40 a layer to reach it), and 2% to 22% worse at the other three
-settings (seed 42). Trained four times longer it is 9% worse, because it has no learning-rate decay. Against the
+describes is not a stronger comparator (three seeds, its better form at each setting): 1.0% below our tuned version at
+64 a layer on Qwen3-0.6B (lower in every seed, inside the 2.9% noise line; against it the method is still 15.1% lower,
+every seed lower), level at 128 (+2.0%) and on Qwen3-1.7B at 64 (+4.8%), and worse at 128 on Qwen3-1.7B (+10.7%).
+Trained four times longer it is 9% worse (one seed), because it has no learning-rate decay. Against the
 public dictionaries no count of ours is close. The circuit-tracer transcoders with every MLP replaced give KL 8.6
 (Qwen3-0.6B) and 11.7 nats (Qwen3-1.7B) at 45 and 20 active features a layer, with benchmarks at chance; our arms at
 32 a layer give 0.46 to 0.72. Their first three layers dominate (single-layer FVU near or above 1); putting <|endoftext|> before every context, as
@@ -368,7 +369,7 @@ layer probes above the 3e-5 method in every seed at every probe size, and above 
 +0.004, +0.000; under the earlier probing rule's 1.6 seed SDs). The earlier deficit at 64 a layer on Qwen3-1.7B went
 with the slower correction.
 
-Cost: $27.13 of the $40 cap. Nothing is running.
+Cost: $31.94 of the $40 cap. Nothing is running.
 
 ### Checkpoints
 
@@ -433,6 +434,15 @@ Validation KL at exactly K (what is chosen on) and test KL; both arms keep the s
 | Qwen3-1.7B | 128 | Published top-k, re-mixing and offset | 0.4524 | 0.4535 | +11.7% | 0.310 | 0.703 |
 | Qwen3-1.7B | 128 | Published top-k, re-mixing, bypass and offset | 0.4926 | 0.4920 | +21.7% | 0.247 | 0.514 |
 | Qwen3-1.7B | 128 | Reading | tuned top-k stays the comparator | | | | |
+
+Three seeds of the published form that did better on seed 42, against tuned top-k on the same seed (validation KL at K). Read against the brief's three-seed noise lines (2.9% on Qwen3-0.6B, 9.4% on Qwen3-1.7B).
+
+| Model | Neurons a layer | Published form | Published, by seed (42, 0, 1) | Tuned top-k, by seed | Difference, by seed | Mean difference | Reading |
+|---|---|---|---|---|---|---|---|
+| Qwen3-0.6B | 64 | Published top-k, re-mixing, bypass and offset | 0.4277, 0.4294, 0.4297 | 0.4304, 0.4337, 0.4357 | -0.6%, -1.0%, -1.4% | -1.0% | level (inside the noise line) |
+| Qwen3-0.6B | 128 | Published top-k, re-mixing, bypass and offset | 0.3404, 0.3400, 0.3415 | 0.3339, 0.3379, 0.3302 | +1.9%, +0.6%, +3.4% | +2.0% | level (inside the noise line) |
+| Qwen3-1.7B | 64 | Published top-k, re-mixing and offset | 0.5910, 0.5902, 0.5914 | 0.5480, 0.5739, 0.5688 | +7.9%, +2.8%, +4.0% | +4.8% | level (inside the noise line) |
+| Qwen3-1.7B | 128 | Published top-k, re-mixing and offset | 0.4524, 0.4528, 0.4543 | 0.4049, 0.4209, 0.4026 | +11.7%, +7.6%, +12.9% | +10.7% | tuned stronger (higher by more than the noise line) |
 
 At 160,000 contexts, Qwen3-0.6B, 64 a layer: the published bypass form 0.3831 validation, 0.3831 test; tuned top-k 0.3510 and 0.3491.
 
@@ -874,8 +884,8 @@ fvu_plus_matched_kl`, `optim.matrix_optimizer: muon`, configs in `configs/fixedk
 
 ### Caveats
 
-- **One seed for step 4 and step 3's references.** The published runs are seed 42 only; none was lower than our
-  tuned baseline by more than the one-seed noise line, so the brief's seeds 0 and 1 were not run.
+- **Step 4 has three seeds of the better published form at each setting**, one seed of the other form and of the
+  160,000-context run. Step 3's references are deterministic evaluations (no seed).
 - **Equal-KL readings rest on two or three seeds** and on interpolation between counts a factor of 2 apart. Seed 42 has
   kept weights only at 64 and 128 a layer, so cells that need 32 or 256 a layer have two seeds.
 - **Benchmark differences are small against sampling error.** With 1,000 rows (2,376 for ARC-Easy) one evaluation's
@@ -907,7 +917,8 @@ fvu_plus_matched_kl`, `optim.matrix_optimizer: muon`, configs in `configs/fixedk
 | Open items (4 Dec): the 1e-4 method seeds 0 and 1 with probing; step 6 on Qwen3-1.7B seeds 0 and 1 | $4.41 |
 | Open items: transcoders with a leading token (A100); the first transcoder evaluation run again after the fetch | $2.41 |
 | Downloads and uploads of the open items, billed per GB | $1.35 |
-| **Total (account balance, $52.45 to $25.32)** | **$27.13** |
+| Step 4: seeds 0 and 1 of the published recipe (8 runs with their behaviour; one slow machine dropped) | $4.81 |
+| **Total (account balance, $52.45 to $20.51)** | **$31.94** |
 
 The cap was $40. Machine costs are the collectors' estimates; the last row is the balance's remainder. Nothing is
 running and no machine is rented.

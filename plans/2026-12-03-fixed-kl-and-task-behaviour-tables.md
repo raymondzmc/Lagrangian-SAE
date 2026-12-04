@@ -64,6 +64,13 @@ Our test rows (41,000 to 43,000 of the OpenWebText token file, the first positio
 | Qwen3-0.6B | mwhanna/qwen3-0.6b-transcoders-lowl0 | 163,840 | 1248 | 44.6 (3.3 to 160.1) | 8.5959 | 8.2568 | 0.022 | 0.583 (0.320 to 1.242) |
 | Qwen3-1.7B | mwhanna/qwen3-1.7b-transcoders-lowl0 | 163,840 | 570 | 20.4 (0.9 to 80.8) | 11.7012 | 11.6546 | 0.031 | 0.511 (0.278 to 1.227) |
 
+Diagnostic: KL with one layer's MLP replaced by its transcoder and the others left as they are (first 64 test contexts), `scripts/transcoder_single_layer.py`.
+
+| Model | Mean over layers | Layer 0 | Layer 1 | Layer 2 | Sum over layers 3 to 27 | Highest of layers 3 to 27 |
+|---|---|---|---|---|---|---|
+| Qwen3-0.6B | 0.524 | 2.938 | 1.197 | 4.126 | 6.40 | 1.070 |
+| Qwen3-1.7B | 0.630 | 3.356 | 4.306 | 4.635 | 5.35 | 1.301 |
+
 Qwen-Scope SAEs on Qwen3-1.7B-Base, **a reference only, across checkpoints**: they were trained on the Base checkpoint and are measured against it; each replaces the residual stream after one layer (no error term), where our arms replace every MLP of the post-trained checkpoint.
 
 | SAE | Layer (depth) | Active features a token | KL | Loss increase | Top-1 agreement |
@@ -416,4 +423,19 @@ Same settings as the earlier probing (113 datasets, all MLP neurons at the last 
 | The method, correction at 3e-5 (as reported) | 0.4726 | 0.6515 | 0.7303 | 0.8037 |
 | Top-k + correction | 0.5475 | 0.6547 | 0.7433 | 0.8074 |
 | Cut-off + correction | 0.5191 | 0.6520 | 0.7403 | 0.8076 |
+
+## The constraint turned round: minimise the count subject to KL at or under a target (step 6)
+
+The frozen form with no count target: each kept neuron costs a price per token that a multiplier raises while the running average of the batch KL (momentum 0.95) is under the target and lowers while over (attempt 1's controller; thresholds start at the comparator's count). Target: the comparator's validation KL at that count. Scored at the gate it trains with. Pass: validation KL within 2% of the target and the count within 10% of step 2's interpolated count (the three-seed test curve at the target). The count is on average over tokens.
+
+| Model | Target (comparator at) | Seed | Validation KL | Against the target | Neurons a layer (validation) | Step 2's count | Against it | Pass | Test KL | Neurons a layer (test) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Qwen3-0.6B | 0.4277 (64 a layer) | 42 | 0.4258 | -0.4% | 41.5 | 39.5 | +5.3% | yes | 0.4245 | 41.4 |
+| Qwen3-0.6B | 0.4277 (64 a layer) | 0 | 0.4315 | +0.9% | 43.2 | 39.5 | +9.4% | yes | 0.4294 | 43.0 |
+| Qwen3-0.6B | 0.4277 (64 a layer) | 1 | 0.4227 | -1.2% | 42.4 | 39.5 | +7.5% | yes | 0.4215 | 42.3 |
+| Qwen3-0.6B | 0.3339 (128 a layer) | 42 | 0.3312 | -0.8% | 90.8 | 83.2 | +9.2% | yes | 0.3295 | 90.6 |
+| Qwen3-0.6B | 0.3339 (128 a layer) | 0 | 0.3413 | +2.2% | 91.1 | 83.2 | +9.5% | no | 0.3409 | 90.8 |
+| Qwen3-0.6B | 0.3339 (128 a layer) | 1 | 0.3257 | -2.5% | 95.6 | 83.2 | +15.0% | no | 0.3243 | 95.4 |
+| Qwen3-1.7B | 0.5480 (64 a layer) | 42 | 0.5471 | -0.2% | 45.2 | 46.0 | -1.7% | yes | 0.5477 | 45.0 |
+| Qwen3-1.7B | 0.4049 (128 a layer) | 42 | 0.4085 | +0.9% | 89.1 | 94.5 | -5.8% | yes | 0.4084 | 88.8 |
 

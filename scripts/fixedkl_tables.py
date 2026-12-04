@@ -190,6 +190,16 @@ def references() -> None:
         print(f"| {model} | {TRANSCODERS[test]} | {t['features_a_layer']:,} | {r['active']:.0f} | {statistics.mean(per):.1f} "
               f"({min(per):.1f} to {max(per):.1f}) | {r['kl']:.4f} | {r['ce_delta']:.4f} | {r['top1_agreement']:.3f} | "
               f"{statistics.mean(fvu):.3f} ({min(fvu):.3f} to {max(fvu):.3f}) |")
+    print("\nDiagnostic: KL with one layer's MLP replaced by its transcoder and the others left as they are (first 64 test "
+          "contexts), `scripts/transcoder_single_layer.py`.\n")
+    print("| Model | Mean over layers | Layer 0 | Layer 1 | Layer 2 | Sum over layers 3 to 27 | Highest of layers 3 to 27 |")
+    print("|---|---|---|---|---|---|---|")
+    for test, (model, _, _) in MODELS.items():
+        d = jload(RUNS / f"fixedkl-transcoders-qwen3-{SHORT[test]}" / "single-layer.json")
+        if d is None:
+            continue
+        k = [x["kl"] for x in d["layers"]]
+        print(f"| {model} | {statistics.mean(k):.3f} | {k[0]:.3f} | {k[1]:.3f} | {k[2]:.3f} | {sum(k[3:]):.2f} | {max(k[3:]):.3f} |")
     s = jload(RUNS / "fixedkl-qwenscope-qwen3-1.7b-base" / "sae.json")
     print("\nQwen-Scope SAEs on Qwen3-1.7B-Base, **a reference only, across checkpoints**: they were trained on the Base "
           "checkpoint and are measured against it; each replaces the residual stream after one layer (no error term), "

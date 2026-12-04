@@ -1,0 +1,39 @@
+# Fixed-KL comparison and task behaviour: summary (3 Dec 2026)
+
+The full section, with every table, is in [2026-11-27-improvement-loop-report.md](2026-11-27-improvement-loop-report.md) ("Fixed-KL comparison and task behaviour"). Mask arms keep K neurons a token on average over tokens.
+
+**Active neurons to reach a reference's KL.** To match tuned top-k + trained correction, the method needs 38 and 85
+neurons a layer on Qwen3-0.6B (where top-k uses 64 and 128) and 43 and 92 on Qwen3-1.7B: 0.60, 0.66, 0.67 and 0.72
+times the count (on average over tokens; ranges over seeds in the table). Top-k + trained correction run as its paper
+describes is not a stronger comparator: level with our tuned version at 64 a layer on Qwen3-0.6B (validation KL 0.4277
+against 0.4304, inside the noise line; the method needs 40 a layer to reach it), and 2% to 22% worse at the other three
+settings (seed 42). Trained four times longer it is 9% worse, because it has no learning-rate decay. Against the
+public dictionaries no count of ours is close. The circuit-tracer transcoders with every MLP replaced give KL 8.6
+(Qwen3-0.6B) and 11.7 nats (Qwen3-1.7B) at 45 and 20 active features a layer, with benchmarks at chance; our arms at
+32 a layer give 0.46 to 0.72. Their first three layers dominate (single-layer FVU near or above 1). The Qwen-Scope
+SAEs, one site at a time on the Base checkpoint, are a reference only (KL 0.18 to 1.57).
+
+**Equal KL does not give equal task behaviour.** At equal count the method is ahead of both baselines on every text
+measure in every seed (KL, loss increase, top-1 agreement, on the test rows and on WikiText-103), and ahead or level on
+most task measures. At equal KL the order turns: against top-k, the method is slightly behind in every seed on most
+task-agreement measures (ARC-Easy, HellaSwag and MMLU agreement with the unmodified model; IOI's logit difference; top-1
+agreement; the median per-token KL). It is ahead on the 99th percentile of per-token KL, and on Qwen3-1.7B on the second text's KL and loss. Most of these differences are
+0.5 to 2 points, about one sampling error of a single evaluation. MCQA's is larger (the method keeps 0.25 to 0.57 of
+the logit difference against top-k's 0.61 to 1.11) but MCQA is noisy. The method lowers the KL mostly by shrinking the
+worst tokens' divergence; at equal KL that leaves the typical token slightly worse off. A KL-matched comparison is
+therefore no stronger for the method than the equal-count one, and its task behaviour is at best level with top-k's.
+
+**Per token.** For both mask arms the tokens given the most neurons are the hardest: the median KL in the top decile of
+the count is 1.4 (cut-off) to 2.1 (the method) times that of the bottom decile.
+
+**The constraint turned round works.** The frozen form, told to minimise its count subject to KL at or under the
+comparator's, with one controller design and no tuning, met the target on 7 of 9 runs. It found the count step 2
+interpolates from separately trained runs within 10%: Qwen3-0.6B at the 64 target on all three seeds (41.5 to 43.2 a
+layer against 39.5), at the 128 target on seed 42 (90.8 against 83.2), and Qwen3-1.7B at both targets (45.2 against
+46.0, 89.1 against 94.5). Seeds 0 and 1 at the 128 target on Qwen3-0.6B missed narrowly (KL +2.2%; count +15%).
+
+**Probing.** With the correction at 1e-4 (the brief's frozen rate) instead of 3e-5, the method on Qwen3-1.7B at 64 a
+layer probes above top-k on seed 42 at every probe size (0.672, 0.751, 0.810 against 0.655, 0.743, 0.807). The earlier
+deficit there went with the slower correction (one seed).
+
+Cost: $18.96 of the $40 cap. Nothing is running.

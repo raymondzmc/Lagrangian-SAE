@@ -190,6 +190,12 @@ def references() -> None:
         print(f"| {model} | {TRANSCODERS[test]} | {t['features_a_layer']:,} | {r['active']:.0f} | {statistics.mean(per):.1f} "
               f"({min(per):.1f} to {max(per):.1f}) | {r['kl']:.4f} | {r['ce_delta']:.4f} | {r['top1_agreement']:.3f} | "
               f"{statistics.mean(fvu):.3f} ({min(fvu):.3f} to {max(fvu):.3f}) |")
+        tb = jload(RUNS / f"fixedkl-transcoders-qwen3-{SHORT[test]}" / "bos-behaviour.json")
+        if tb is not None:
+            r, per, fvu = tb["test_rows"], tb["test_rows"]["active_per_layer"], tb["test_rows"]["single_layer_fvu"]
+            print(f"| {model} | the same, with <\\|endoftext\\|> before every context | {tb['features_a_layer']:,} | {r['active']:.0f} | {statistics.mean(per):.1f} "
+                  f"({min(per):.1f} to {max(per):.1f}) | {r['kl']:.4f} | {r['ce_delta']:.4f} | {r['top1_agreement']:.3f} | "
+                  f"{statistics.mean(fvu):.3f} ({min(fvu):.3f} to {max(fvu):.3f}) |")
     print("\nDiagnostic: KL with one layer's MLP replaced by its transcoder and the others left as they are (first 64 test "
           "contexts), `scripts/transcoder_single_layer.py`.\n")
     print("| Model | Mean over layers | Layer 0 | Layer 1 | Layer 2 | Sum over layers 3 to 27 | Highest of layers 3 to 27 |")
@@ -200,6 +206,10 @@ def references() -> None:
             continue
         k = [x["kl"] for x in d["layers"]]
         print(f"| {model} | {statistics.mean(k):.3f} | {k[0]:.3f} | {k[1]:.3f} | {k[2]:.3f} | {sum(k[3:]):.2f} | {max(k[3:]):.3f} |")
+        d = jload(RUNS / f"fixedkl-transcoders-qwen3-{SHORT[test]}" / "bos-single-layer.json")
+        if d is not None:
+            k = [x["kl"] for x in d["layers"]]
+            print(f"| {model}, with <\\|endoftext\\|> first | {statistics.mean(k):.3f} | {k[0]:.3f} | {k[1]:.3f} | {k[2]:.3f} | {sum(k[3:]):.2f} | {max(k[3:]):.3f} |")
     s = jload(RUNS / "fixedkl-qwenscope-qwen3-1.7b-base" / "sae.json")
     print("\nQwen-Scope SAEs on Qwen3-1.7B-Base, **a reference only, across checkpoints**: they were trained on the Base "
           "checkpoint and are measured against it; each replaces the residual stream after one layer (no error term), "
@@ -352,22 +362,36 @@ def per_token() -> None:
 
 
 def probing_at_1e4() -> None:
-    print("## Sparse probing of the method with the correction at 1e-4 (Qwen3-1.7B, 64 a layer, seed 42)\n")
+    print("## Sparse probing of the method with the correction at 1e-4 (Qwen3-1.7B, 64 a layer)\n")
     print("Same settings as the earlier probing (113 datasets, all MLP neurons at the last token, k units by class-mean gap, L1 "
-          "logistic regression, test AUC). Seed 42 only: an indication. Mask arms keep K neurons a token on average.\n")
-    print("| Arm (seed 42) | Test KL | k = 1 | k = 5 | k = 16 |")
-    print("|---|---|---|---|---|")
-    rows = (("The method, correction at 1e-4", "il17-joint-cut-bw0.5-thr0.005-fresh-b1-ck-K1792-s42"),
-            ("The method, correction at 3e-5 (as reported)", "il17-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-ck-K1792-s42"),
-            ("Top-k + correction", "il17-topk-rcorr-fresh-b1-lr0.0001-ck-K1792-s42"),
-            ("Cut-off + correction", "il17-cutoff-track-rcorr-fresh-b1-lr0.0001-ck-K1792-s42"))
-    for label, run in rows:
-        p, f = jload(RUNS / run / "probing.json"), final(run)
-        if p is None:
-            print(f"| {label} | not run | | | |")
-            continue
-        a = p["mean_test_auc"]
-        print(f"| {label} | {f['eval_matched']['kl']:.4f} | {a['1']:.4f} | {a['5']:.4f} | {a['16']:.4f} |")
+          "logistic regression, test AUC). Mask arms keep K neurons a token on average. The method at 1e-4 is the brief's "
+          "frozen rate; the reported Qwen3-1.7B arm used 3e-5, chosen on validation KL.\n")
+    arms = (("The method, correction at 1e-4", lambda s: f"il17-joint-cut-bw0.5-thr0.005-fresh-b1{'-ck' if s == 42 else ''}-K1792-s{s}"),
+            ("The method, correction at 3e-5 (as reported)", lambda s: with_checkpoint("form", "il17", 1792, s)),
+            ("Top-k + correction", lambda s: with_checkpoint("topk", "il17", 1792, s)),
+            ("Cut-off + correction", lambda s: with_checkpoint("cutoff", "il17", 1792, s)))
+    print("| Arm | Seed | Test KL | k = 1 | k = 5 | k = 16 |")
+    print("|---|---|---|---|---|---|")
+    got = {}
+    for label, run in arms:
+        for seed in SEEDS:
+            p, f = jload(RUNS / run(seed) / "probing.json"), final(run(seed))
+            if p is None:
+                print(f"| {label} | {seed} | not run | | | |")
+                continue
+            a = p["mean_test_auc"]
+            got[label, seed] = a
+            print(f"| {label} | {seed} | {f['eval_matched']['kl']:.4f} | {a['1']:.4f} | {a['5']:.4f} | {a['16']:.4f} |")
+    print("\n| k | 1e-4 method less top-k, by seed | Reading | 1e-4 method less the cut-off, by seed | Reading | 1e-4 method less the 3e-5 method, by seed | Reading |")
+    print("|---|---|---|---|---|---|---|")
+    m = "The method, correction at 1e-4"
+    for k in ("1", "5", "16"):
+        cells = []
+        for other in ("Top-k + correction", "Cut-off + correction", "The method, correction at 3e-5 (as reported)"):
+            d = [got[m, s][k] - got[other, s][k] for s in SEEDS if (m, s) in got and (other, s) in got]
+            reading = ("ahead" if d and all(x > 0 for x in d) else "behind" if d and all(x < 0 for x in d) else "level") + f" ({len(d)})"
+            cells += [", ".join(f"{x:+.4f}" for x in d), reading]
+        print(f"| {k} | " + " | ".join(cells) + " |")
     print()
 
 

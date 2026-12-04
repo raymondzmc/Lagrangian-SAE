@@ -361,6 +361,34 @@ def probing_at_1e4() -> None:
     print()
 
 
+PILOTS = (("il06", 64, 0.4277), ("il06", 128, 0.3339), ("il17", 64, 0.5480), ("il17", 128, 0.4049))
+
+
+def pilot() -> None:
+    print("## The constraint turned round: minimise the count subject to KL at or under a target (step 6)\n")
+    print("The frozen form with no count target: each kept neuron costs a price per token that a multiplier raises while the "
+          "running average of the batch KL (momentum 0.95) is under the target and lowers while over (attempt 1's controller; "
+          "thresholds start at the comparator's count). Target: the comparator's validation KL at that count. Scored at the "
+          "gate it trains with. Pass: validation KL within 2% of the target and the count within 10% of step 2's interpolated "
+          "count (the three-seed test curve at the target). The count is on average over tokens.\n")
+    print("| Model | Target (comparator at) | Seed | Validation KL | Against the target | Neurons a layer (validation) | Step 2's count | Against it | Pass | Test KL | Neurons a layer (test) |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    for test, count, target in PILOTS:
+        c2 = needed(curve("form", test, None), target)
+        for seed in SEEDS:
+            run = f"{test}-fixedkl-pilot-a1-t{target:.4f}-K{COUNTS[count]}-s{seed}"
+            f = final(run)
+            model = MODELS[test][0]
+            if f is None:
+                continue
+            v = f["validation_at_k"]
+            a = v["active"] / 28
+            ok = abs(v["kl"] - target) <= 0.02 * target and abs(a - c2) <= 0.1 * c2
+            print(f"| {model} | {target:.4f} ({count} a layer) | {seed} | {v['kl']:.4f} | {100 * (v['kl'] - target) / target:+.1f}% | {a:.1f} | "
+                  f"{c2:.1f} | {100 * (a - c2) / c2:+.1f}% | {'yes' if ok else 'no'} | {f['eval']['kl']:.4f} | {f['eval']['active'] / 28:.1f} |")
+    print()
+
+
 if __name__ == "__main__":
     fixed_kl()
     published()
@@ -369,3 +397,4 @@ if __name__ == "__main__":
     at_equal_kl()
     per_token()
     probing_at_1e4()
+    pilot()

@@ -1,4 +1,4 @@
-# Fixed-KL and task behaviour: state (updated 4 Dec 2026, 05:15 UTC)
+# Fixed-KL and task behaviour: state (updated 4 Dec 2026, 05:25 UTC)
 
 Brief: `2026-12-03-fixed-kl-and-task-behaviour.md`. Log: `2026-12-03-fixed-kl-and-task-behaviour-log.md`.
 
@@ -11,12 +11,12 @@ summary in `2026-12-03-fixed-kl-summary.md`; tables in `2026-12-03-fixed-kl-and-
 
 ## Running
 
-Nothing. The account lists no instance; no collector is running.
+Seeds 0 and 1 of the published recipe (its better form at each model and count), with behaviour: `fks06a`, `fks06b`
+(Qwen3-0.6B, two runs each), `fks17a`-`d` (Qwen3-1.7B, one run each). Planned ~$5.50.
 
 ## Next three actions
 
-None. Not run, by the brief's own rule: seeds 0 and 1 of step 4's published runs (no published run was lower than
-the tuned baseline by more than the noise line).
+1. Fetch, verify, postmortems. 2. Step 4's table by seed, report and summary updated. 3. Close.
 
 ## Money
 

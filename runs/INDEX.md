@@ -327,3 +327,27 @@ run's hypothesis.md (negative: this run is lower).
 | il17-topk-pub-recon-fresh-b1-K1792-s1 | il17-topk-pub-recon-fresh-b1-K1792-s42 | seed 1 (data order 1) in place of 42; the published recipe in the form that did better on seed 42 | 0.591 | +4.0% | reference | [postmortem](il17-topk-pub-recon-fresh-b1-K1792-s1/postmortem.md) |
 | il17-topk-pub-recon-fresh-b1-K3584-s0 | il17-topk-pub-recon-fresh-b1-K3584-s42 | seed 0 (data order 0) in place of 42; the published recipe in the form that did better on seed 42 | 0.453 | +7.6% | reference | [postmortem](il17-topk-pub-recon-fresh-b1-K3584-s0/postmortem.md) |
 | il17-topk-pub-recon-fresh-b1-K3584-s1 | il17-topk-pub-recon-fresh-b1-K3584-s42 | seed 1 (data order 1) in place of 42; the published recipe in the form that did better on seed 42 | 0.454 | +12.9% | reference | [postmortem](il17-topk-pub-recon-fresh-b1-K3584-s1/postmortem.md) |
+| il8-topk-rcorr-fresh-b1-lr3e-05-K2304-s42 | none | - | 0.719 | is the baseline | baseline | [postmortem](il8-topk-rcorr-fresh-b1-lr3e-05-K2304-s42/postmortem.md) |
+| il8-topk-rcorr-fresh-b1-lr3e-05-K1152-s42 | none | - | 0.904 | is the baseline | baseline | [postmortem](il8-topk-rcorr-fresh-b1-lr3e-05-K1152-s42/postmortem.md) |
+| il8-topk-rcorr-fresh-b1-lr3e-05-K2304-s0 | none | - | 0.731 | is the baseline | baseline | [postmortem](il8-topk-rcorr-fresh-b1-lr3e-05-K2304-s0/postmortem.md) |
+| il8-topk-rcorr-fresh-b1-lr3e-05-K2304-s1 | none | - | 0.725 | is the baseline | baseline | [postmortem](il8-topk-rcorr-fresh-b1-lr3e-05-K2304-s1/postmortem.md) |
+| il8-topk-rcorr-fresh-b1-lr3e-05-K4608-s0 | none | - | 0.584 | is the baseline | baseline | [postmortem](il8-topk-rcorr-fresh-b1-lr3e-05-K4608-s0/postmortem.md) |
+| il8-topk-rcorr-fresh-b1-lr3e-05-K4608-s1 | none | - | 0.615 | is the baseline | baseline | [postmortem](il8-topk-rcorr-fresh-b1-lr3e-05-K4608-s1/postmortem.md) |
+| il8-topk-rcorr-fresh-b1-lr3e-05-K4608-s42 | none | - | 0.614 | is the baseline | baseline | [postmortem](il8-topk-rcorr-fresh-b1-lr3e-05-K4608-s42/postmortem.md) |
+| il8-topk-rcorr-fresh-b1-lr3e-05-K9216-s42 | none | - | 0.481 | is the baseline | baseline | [postmortem](il8-topk-rcorr-fresh-b1-lr3e-05-K9216-s42/postmortem.md) |
+| il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K1152-s42 | none | - | 0.834 | - | reference | [postmortem](il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K1152-s42/postmortem.md) |
+| il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K2304-s0 | none | - | 0.695 | - | reference | [postmortem](il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K2304-s0/postmortem.md) |
+| il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K2304-s1 | none | - | 0.696 | - | reference | [postmortem](il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K2304-s1/postmortem.md) |
+| il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K2304-s42 | none | - | 0.686 | - | reference | [postmortem](il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K2304-s42/postmortem.md) |
+| il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K4608-s0 | none | - | 0.571 | - | reference | [postmortem](il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K4608-s0/postmortem.md) |
+| il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K4608-s1 | none | - | 0.556 | - | reference | [postmortem](il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K4608-s1/postmortem.md) |
+| il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K4608-s42 | none | - | 0.556 | - | reference | [postmortem](il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K4608-s42/postmortem.md) |
+| il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K9216-s42 | none | - | 0.446 | - | reference | [postmortem](il8-cutoff-track-rcorr-fresh-b1-lr3e-05-K9216-s42/postmortem.md) |
+| il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K1152-s42 | none | - | 0.906 | - | inconclusive | [postmortem](il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K1152-s42/postmortem.md) |
+| il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s0 | none | - | 1.13 | - | inconclusive | [postmortem](il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s0/postmortem.md) |
+| il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s1 | none | - | 0.663 | - | inconclusive | [postmortem](il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s1/postmortem.md) |
+| il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s42 | none | - | 0.711 | - | inconclusive | [postmortem](il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s42/postmortem.md) |
+| il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K4608-s0 | none | - | 0.565 | - | inconclusive | [postmortem](il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K4608-s0/postmortem.md) |
+| il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K4608-s1 | none | - | 0.565 | - | inconclusive | [postmortem](il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K4608-s1/postmortem.md) |
+| il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K4608-s42 | none | - | 0.568 | - | inconclusive | [postmortem](il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K4608-s42/postmortem.md) |
+| il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K9216-s42 | none | - | 0.468 | - | inconclusive | [postmortem](il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K9216-s42/postmortem.md) |

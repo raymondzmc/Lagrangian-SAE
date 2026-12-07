@@ -45,7 +45,7 @@ Test KL, mean over the seeds run (the seeds in brackets). Trained numbers: what 
 | Top-k + trained correction (same count at every token) | 234,938,368 | 0.7188 [42, 0, 1] | 0.5632 [42, 0, 1] | 0.4093 [42, 0, 1] | 0.2956 [42, 0, 1] |
 | Cut-off per layer, untrained, kept calibrated + trained correction | 234,938,368 | 0.6779 [42, 0, 1] | 0.5331 [42, 0, 1] | 0.3727 [42, 0, 1] | 0.2664 [42, 0, 1] |
 | The method: per-neuron thresholds in the layer's cut-off + trained correction | 235,110,400 | 0.6326 [42, 0, 1] | 0.4707 [42, 0, 1] | 0.3537 [42, 0, 1] | 0.2600 [42, 0, 1] |
-| The method with the correction at 1e-4 (Qwen3-1.7B) | 235,110,400 | not run | 0.4918 [42] | 0.4095 [42] | not run |
+| The method with the correction at 1e-4 (Qwen3-1.7B) | 235,110,400 | not run | 0.4997 [42, 0, 1] | 0.4095 [42] | not run |
 | Earlier joint arm (thresholds in each neuron's own scale) | 235,110,400 | not run | 0.5359 [42] | 0.3893 [42] | not run |
 | Cut-off per layer, calibrated once (count drifts) | 234,938,368 | not run | 0.5785 [42] | 0.3957 [42] | not run |
 | The method without the correction | 172,032 | not run | 1.2174 [42] | 0.8119 [42] | not run |
@@ -236,4 +236,47 @@ The method's mask at 64 a layer, by the rule fixed before the numbers; against t
 | 64 | 0 | 0.6773 | 0.6515 | 0.5729 | -15.4% | -12.1% |
 | 64 | 1 | 0.7029 | 0.6384 | 0.5952 | -15.3% | -6.8% |
 | 128 | 42 | 0.5160 | 0.4922 | 0.4426 | -14.2% | -10.1% |
+
+## Qwen3-8B (36 layers of 12,288 neurons; 20,000 contexts, 4 an update; every arm's correction at 3e-5, not tuned)
+
+Run by the co-author on a cluster of 80 GB GPUs with `scripts/cluster/start_here.sh` (commit 3864c4c, 5 to 7 Dec); results from the private dataset `lsae-cluster`. Test KL at exactly K (the same test rows as the other models). Mask arms keep K neurons a token on average over tokens; top-k keeps the same count at every token.
+
+| Neurons a layer | Top-k, by seed (42, 0, 1) | Cut-off, by seed | The method, by seed | Method against top-k, by seed | Mean | Method against the cut-off, by seed | Mean | Cut-off against top-k, mean |
+|---|---|---|---|---|---|---|---|---|
+| 32 | 0.9018 | 0.8310 | 0.9017 | -0.0% | -0.0% | +8.5% | +8.5% | -7.8% |
+| 64 | 0.7162, 0.7197, 0.7210 | 0.6815, 0.6878, 0.6904 | 0.7088, 1.1149, 0.6586 | -1.0%, +54.9%, -8.7% | +15.1% | +4.0%, +62.1%, -4.6% | +20.5% | -4.5% |
+| 128 | 0.6150, 0.5846, 0.6062 | 0.5505, 0.5641, 0.5516 | 0.5642, 0.5645, 0.5679 | -8.3%, -3.4%, -6.3% | -6.0% | +2.5%, +0.1%, +2.9% | +1.8% | -7.7% |
+| 256 | 0.4819 | 0.4428 | 0.4662 | -3.3% | -3.3% | +5.3% | +5.3% | -8.1% |
+
+Pass rule (lower in every seed and at least 15% lower on average) at 64 and 128 a layer: the method does not beat top-k and is not lower than the cut-off baseline. At 32 and 256 a layer there is one seed.
+
+### Where the method's runs trained (Qwen3-8B)
+
+The method's multiplier holds the count from above only. Columns: the highest mean count over a window of 50 steps, and the highest multiplier, in the first 1,000 steps; the mean threshold at the end (in units of the layer's cut-off; it starts at 1); the mean count over the last 500 steps, as a share of K; the multiplier at the end; the common scale on the thresholds that scoring solved to reach exactly K (1 means the mask is scored as it trained); validation KL at the count the mask trained at (gate 1, step 5,000) beside its count. For comparison, the same columns on the smaller models (seed 42).
+
+| Run | Highest count in the first 1,000 steps (times K) | Highest multiplier there | Mean threshold at the end | Count over the last 500 steps (share of K) | Multiplier at the end | Scale solved at scoring | Validation KL at its own count | Its own count (share of K) |
+|---|---|---|---|---|---|---|---|---|
+| Qwen3-8B, 32 a layer, seed 42 | 3.20 | 48.7 | 2.57 | 0.75 | 0.00 | 0.875 | 0.9559 | 0.74 |
+| Qwen3-8B, 64 a layer, seed 42 | 2.76 | 31.8 | 2.57 | 0.79 | 0.00 | 0.886 | 0.7436 | 0.78 |
+| Qwen3-8B, 64 a layer, seed 0 | 6.41 | 191.8 | 3.64 | 0.46 | 114.13 | 0.707 | 1.1231 | 0.46 |
+| Qwen3-8B, 64 a layer, seed 1 | 2.72 | 34.4 | 2.46 | 0.80 | 0.00 | 0.888 | 0.6931 | 0.79 |
+| Qwen3-8B, 128 a layer, seed 42 | 2.36 | 22.2 | 2.37 | 0.83 | 0.00 | 0.891 | 0.5912 | 0.82 |
+| Qwen3-8B, 128 a layer, seed 0 | 2.37 | 23.2 | 2.38 | 0.83 | 0.00 | 0.896 | 0.5936 | 0.83 |
+| Qwen3-8B, 128 a layer, seed 1 | 2.32 | 23.4 | 2.36 | 0.83 | 0.00 | 0.893 | 0.5935 | 0.82 |
+| Qwen3-8B, 256 a layer, seed 42 | 1.95 | 14.1 | 1.99 | 0.89 | 0.00 | 0.922 | 0.4793 | 0.88 |
+| Qwen3-1.7B, 64 a layer, seed 42 | 1.73 | 8.6 | 1.37 | 0.99 | 0.08 | 0.998 | 0.4724 | 1.00 |
+| Qwen3-1.7B, 128 a layer, seed 42 | 1.48 | 5.7 | 1.31 | 1.00 | 0.03 | 0.997 | 0.3475 | 0.99 |
+| Qwen3-0.6B, 64 a layer, seed 42 | 1.32 | 3.2 | 1.26 | 1.00 | 0.06 | 1.001 | 0.3576 | 1.00 |
+| Qwen3-0.6B, 128 a layer, seed 42 | 1.19 | 2.0 | 1.21 | 1.00 | 0.06 | 1.003 | 0.2827 | 1.00 |
+
+### The method at the count it trained at, against the baselines at that count (Qwen3-8B, seed 42, validation)
+
+The baselines' validation KL at the gate they train with (the same 400 validation rows as the method's number), interpolated linearly in KL against the logarithm of the count between the four counts run, at the method's own count. One seed; the baselines' curves are of runs each trained at its own K.
+
+| Method trained for | Its own count a layer | Its validation KL there | Top-k at that count | Cut-off at that count | Against top-k | Against the cut-off |
+|---|---|---|---|---|---|---|
+| 32 a layer | 23.5 | 0.9559 | outside the counts run | outside the counts run | - | - |
+| 64 a layer | 50.2 | 0.7436 | 0.7805 | 0.7332 | -4.7% | +1.4% |
+| 128 a layer | 105.2 | 0.5912 | 0.6412 | 0.5925 | -7.8% | -0.2% |
+| 256 a layer | 225.4 | 0.4793 | 0.5074 | 0.4632 | -5.5% | +3.5% |
 

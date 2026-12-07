@@ -428,7 +428,104 @@ def circuits() -> None:
             print("The method's mask at 64 a layer, by the rule fixed before the numbers; " + "; ".join(reads) + ".\n")
 
 
+# ----------------------------------------------------------------------------------- Qwen3-8B (the co-author's cluster, 5 to 7 Dec)
+
+
+LAYERS8 = 36
+ARMS8 = (("topk", "Top-k + correction", "il8-topk-rcorr-fresh-b1-lr3e-05"), ("cutoff", "Cut-off + correction", "il8-cutoff-track-rcorr-fresh-b1-lr3e-05"),
+         ("form", "The method", "il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05"))
+
+
+def run8(arm: str, count: int, seed: int) -> str:
+    return f"{dict((a, stem) for a, _, stem in ARMS8)[arm]}-K{count * LAYERS8}-s{seed}"
+
+
+def cluster8() -> None:
+    import math
+    print("## Qwen3-8B (36 layers of 12,288 neurons; 20,000 contexts, 4 an update; every arm's correction at 3e-5, not tuned)\n")
+    print("Run by the co-author on a cluster of 80 GB GPUs with `scripts/cluster/start_here.sh` (commit 3864c4c, 5 to 7 Dec); "
+          "results from the private dataset `lsae-cluster`. Test KL at exactly K (the same test rows as the other models). Mask "
+          "arms keep K neurons a token on average over tokens; top-k keeps the same count at every token.\n")
+    print("| Neurons a layer | Top-k, by seed (42, 0, 1) | Cut-off, by seed | The method, by seed | Method against top-k, by seed | Mean | Method against the cut-off, by seed | Mean | Cut-off against top-k, mean |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for count in (32, 64, 128, 256):
+        v = {arm: [(s, final(run8(arm, count, s))) for s in SEEDS] for arm, _, _ in ARMS8}
+        v = {arm: [(s, f["eval_matched"]["kl"]) for s, f in got if f is not None] for arm, got in v.items()}
+        if not all(v.values()):
+            continue
+        m = {arm: statistics.mean(x for _, x in vals) for arm, vals in v.items()}
+        cells = [", ".join(f"{x:.4f}" for _, x in v[arm]) for arm, _, _ in ARMS8]
+        row = [str(count)] + cells
+        for base in ("topk", "cutoff"):
+            row += [", ".join(pct(f, b) for (_, f), (_, b) in zip(v["form"], v[base])), pct(m["form"], m[base])]
+        row.append(pct(m["cutoff"], m["topk"]))
+        print("| " + " | ".join(row) + " |")
+    print("\nPass rule (lower in every seed and at least 15% lower on average) at 64 and 128 a layer: the method does not beat "
+          "top-k and is not lower than the cut-off baseline. At 32 and 256 a layer there is one seed.\n")
+    print("### Where the method's runs trained (Qwen3-8B)\n")
+    print("The method's multiplier holds the count from above only. Columns: the highest mean count over a window of 50 steps, "
+          "and the highest multiplier, in the first 1,000 steps; the mean threshold at the end (in units of the layer's cut-off; "
+          "it starts at 1); the mean count over the last 500 steps, as a share of K; the multiplier at the end; the common scale "
+          "on the thresholds that scoring solved to reach exactly K (1 means the mask is scored as it trained); validation KL at "
+          "the count the mask trained at (gate 1, step 5,000) beside its count. For comparison, the same columns on the smaller models (seed 42).\n")
+    print("| Run | Highest count in the first 1,000 steps (times K) | Highest multiplier there | Mean threshold at the end | Count over the last 500 steps (share of K) | Multiplier at the end | Scale solved at scoring | Validation KL at its own count | Its own count (share of K) |")
+    print("|---|---|---|---|---|---|---|---|---|")
+
+    def row(label: str, run: str, k: int) -> None:
+        f = final(run)
+        path = RUNS / run / "metrics.jsonl"
+        if f is None or not path.exists():
+            return
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        early = [r for r in rows if r["step"] < 1000]
+        windows = [statistics.mean(r["active"] for r in early[i:i + 50]) for i in range(0, len(early), 50)]
+        tail = [r["active"] for r in rows[-500:]]
+        own = f["validation"][-1]
+        print(f"| {label} | {max(windows) / k:.2f} | {max(r.get('active/coef', 0) for r in early):.1f} | {rows[-1].get('threshold_mean', float('nan')):.2f} | "
+              f"{statistics.mean(tail) / k:.2f} | {f['objective']['active']['final']:.2f} | {f['eval_matched']['gate_scale']:.3f} | {own['kl']:.4f} | {own['active'] / k:.2f} |")
+
+    for count in (32, 64, 128, 256):
+        for s in SEEDS:
+            row(f"Qwen3-8B, {count} a layer, seed {s}", run8("form", count, s), count * LAYERS8)
+    row("Qwen3-1.7B, 64 a layer, seed 42", "il17-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-ck-K1792-s42", 1792)
+    row("Qwen3-1.7B, 128 a layer, seed 42", "il17-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-ck-K3584-s42", 3584)
+    row("Qwen3-0.6B, 64 a layer, seed 42", "il06-joint-cut-bw0.5-thr0.005-fresh-b1-ck-K1792-s42", 1792)
+    row("Qwen3-0.6B, 128 a layer, seed 42", "il06-joint-cut-bw0.5-thr0.005-fresh-b1-ck-K3584-s42", 3584)
+    print("\n### The method at the count it trained at, against the baselines at that count (Qwen3-8B, seed 42, validation)\n")
+    print("The baselines' validation KL at the gate they train with (the same 400 validation rows as the method's number), "
+          "interpolated linearly in KL against the logarithm of the count between the four counts run, at the method's own "
+          "count. One seed; the baselines' curves are of runs each trained at its own K.\n")
+    print("| Method trained for | Its own count a layer | Its validation KL there | Top-k at that count | Cut-off at that count | Against top-k | Against the cut-off |")
+    print("|---|---|---|---|---|---|---|")
+    curves = {arm: [(c, final(run8(arm, c, 42))) for c in (32, 64, 128, 256)] for arm in ("topk", "cutoff")}
+    # the same validation rows and gate as the method's own-count number: the last entry of ``validation``
+    curves = {arm: [(f["validation"][-1]["active"] / LAYERS8, f["validation"][-1]["kl"]) for c, f in pts if f is not None] for arm, pts in curves.items()}
+
+    def at(arm: str, count: float) -> float | None:
+        pts = curves[arm]
+        for (c0, k0), (c1, k1) in zip(pts, pts[1:]):
+            if c0 <= count <= c1:
+                return k0 + (k1 - k0) * (math.log(count) - math.log(c0)) / (math.log(c1) - math.log(c0))
+        return None
+
+    for count in (32, 64, 128, 256):
+        f = final(run8("form", count, 42))
+        if f is None:
+            continue
+        own = f["validation"][-1]
+        c = own["active"] / LAYERS8
+        t, u = at("topk", c), at("cutoff", c)
+        print(f"| {count} a layer | {c:.1f} | {own['kl']:.4f} | " + ("outside the counts run" if t is None else f"{t:.4f}") + " | "
+              + ("outside the counts run" if u is None else f"{u:.4f}") + " | " + ("-" if t is None else pct(own["kl"], t)) + " | "
+              + ("-" if u is None else pct(own["kl"], u)) + " |")
+    print()
+
+
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["cluster8"]:      # only the Qwen3-8B section, for the report's marked block
+        cluster8()
+        raise SystemExit
     print("# Improvement loop: tables\n")
     print("Generated by `scripts/improve_tables.py` from `runs/`. Test KL from the original model. Mask arms keep K neurons a token "
           "**on average over tokens**; top-k keeps the same count at every token. Each arm is at the correction's rate chosen for it on "
@@ -443,3 +540,4 @@ if __name__ == "__main__":
     larger_counts()
     circuits()
     qwen25()
+    cluster8()

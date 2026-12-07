@@ -1672,3 +1672,16 @@ Cost: $5.80 for the two jobs and about $0.50 for three machines that did not get
 the collector's 30-minute limit while building the token file, one unreachable). No postmortems were written for
 these six runs beyond this entry; they have no digests. Credit **$52.45**, under the $56 floor as announced.
 No machine is live.
+
+## Qwen3-8B from the co-author's cluster (7 Dec)
+
+Pulled from the private dataset `lsae-cluster` (everything but the checkpoints, 116 GB, which stay there): 24 runs on
+Qwen3-8B, all finished, commit 3864c4c, clean tree, pinned token file, no failure in the queue logs. No hypothesis was
+written before them and this log had no entry for them. Result (report, "Qwen3-8B on the co-author's cluster"): the
+tracked cut-off is the best arm at every count (4.5% to 8.1% below top-k); the method does not beat top-k (-6.0% at
+128 a layer; -1.0%, +54.9%, -8.7% by seed at 64) and is not lower on average than the cut-off. Cause, from
+metrics.jsonl: the count overshoots to 2 to 3 times its budget in the first 1,000 updates, the multiplier to 14 to 49
+and the thresholds to 2.0 to 2.6 times the cut-off; the one-sided multiplier cannot raise the count again, so every
+method run ends 11% to 25% under budget (one collapsed to 46%) and is scored at a count it did not train at. At its own
+count the method is 4.7% to 7.8% below top-k and level with the cut-off (seed 42). Digests, postmortems and index lines
+written for all 24. Nothing tuned on this model; the form is frozen, so no repair was run.

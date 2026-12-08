@@ -201,3 +201,22 @@ def test_the_tracked_form_is_the_method_with_only_its_cut_off_following_the_batc
         for d in (twin, mine):
             d["run"].pop("name"); d["run"].pop("arm"); d["trainable"]["mask"].pop("track_cut", None)
         assert twin == mine and c["trainable"]["mask"]["track_cut"] == improve.TRACK
+
+
+def test_a_checkpoint_scored_afterwards_gives_the_numbers_the_run_itself_would_have_written(tmp_path):
+    """scripts/score_checkpoint.py (8 Dec): a run whose machine ended between training and scoring is scored from
+    its checkpoint by the same functions; on a run that did finish, the two agree."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from score_checkpoint import score
+
+    model = unsettled(tiny_model())
+    cfg = probed(tmp_path, "tracked", mask={"kind": "threshold", "bandwidth": 0.5, "initial_active": 8.0, "units": "layer_cut", "track_cut": 0.05},
+                 correction="recon_skip", train="both")
+    final = execute(cfg, model=model)
+    again = score(tmp_path / "runs" / "tracked", model=model)
+    for key in ("kl", "active", "gate_scale"):
+        assert again["eval_matched"][key] == pytest.approx(final["eval_matched"][key], rel=1e-6)
+    assert again["validation_at_k"]["kl"] == pytest.approx(final["validation_at_k"]["kl"], rel=1e-6)
+    assert again["validation"][0]["gate_scale"] == 1.0 and again["validation"][0]["active"] > 0

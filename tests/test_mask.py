@@ -770,6 +770,26 @@ def test_a_tracked_cut_off_follows_the_batch_and_trains_nothing_about_the_select
     assert (slow.scale < 3.0 * start).all() and (slow.scale > 1.2 * start).all()        # half of the way
 
 
+def test_the_method_with_a_tracked_cut_off_absorbs_a_drift_and_still_trains_its_thresholds():
+    """Repair of 7 Dec: thresholds trained while each layer's cut-off follows the batch. A drift of the activations
+    (here: a cut-off three times too high) is taken up by the cut-off, the thresholds stay where they are and still
+    get their gradient, and scoring does not move the cut-off."""
+    model = unsettled(tiny_model())
+    m = make(model, kind="threshold", bandwidth=0.5, initial_active=16.0, units="layer_cut", track_cut=1.0)
+    m.prepare([tokens(seed=0), tokens(seed=1)])
+    assert m.threshold.requires_grad
+    with torch.no_grad():
+        m.scale.mul_(3.0)
+    out = m.training_step(tokens(seed=0))
+    out.task_loss.backward()
+    assert (m.threshold.grad != 0).any()                                                  # the selection is trained
+    assert torch.equal(m.threshold.detach(), torch.ones_like(m.threshold))                # and was not what moved
+    assert out.counts["active"].hard.float().mean().item() == pytest.approx(16.0, rel=0.15)   # the step itself ran at the batch's cut-off
+    before = m.scale.clone()
+    m.masked_logits(tokens(seed=1))
+    assert torch.equal(m.scale, before)
+
+
 # ------------------------------------------------------------------ a learned split of K across layers (Amendment 1, D1 and D2)
 
 

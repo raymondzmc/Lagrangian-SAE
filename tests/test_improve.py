@@ -176,3 +176,28 @@ def test_round_3_runs_each_candidate_on_part_bs_set_up_and_gives_the_baseline_th
         assert (c["trainable"].get("correction_lr") or c["optim"]["lr"]) == pytest.approx(1e-5)
     assert by["il06-scaled-split-cont-lr0.003-K1792-s42"]["trainable"]["mask"]["learn_scale"] is True
     assert by["il06-topk-rcorr-cont-K1792-s42"]["trainable"]["mask"] == ref["trainable"]["mask"]
+
+
+def test_the_tracked_form_is_the_method_with_only_its_cut_off_following_the_batch():
+    """Repair of 7 Dec: one change from the kept form, on each model at the kept form's own settings; on Qwen3-8B the
+    cluster runs' settings, so that it is read against their three arms."""
+    for test, rate in (("il06", 1e-4), ("il17", improve.FROZEN_RATE17)):
+        kept = improve.kept_form(test, improve.MAIN, improve.SEED, rate, bandwidth=0.5)
+        tracked = improve.tracked_form(test, improve.MAIN, improve.SEED, rate)
+        RunConfig.model_validate(tracked)
+        assert tracked["trainable"]["mask"]["track_cut"] == improve.TRACK and kept["trainable"]["mask"].get("track_cut") is None
+        assert tracked["run"]["name"] == kept["run"]["name"].replace("joint-cut-bw0.5", "joint-cut-track-bw0.5")
+        a, b = json.loads(json.dumps(kept)), json.loads(json.dumps(tracked))
+        for c in (a, b):
+            c["run"].pop("name"); c["run"].pop("arm"); c["trainable"]["mask"].pop("track_cut", None)
+        assert a == b
+    assert [c["run"]["name"] for c in improve.repair_small()] == ["il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-K1792-s42",
+                                                                  "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K1792-s42"]
+    cluster = {c["run"]["name"]: c for c in improve.cluster_configs("il8", 20000)}
+    for c in improve.repair_cluster():
+        RunConfig.model_validate(c)
+        twin = json.loads(json.dumps(cluster[c["run"]["name"].replace("joint-cut-track-bw0.5", "joint-cut-bw0.5")]))
+        mine = json.loads(json.dumps(c))
+        for d in (twin, mine):
+            d["run"].pop("name"); d["run"].pop("arm"); d["trainable"]["mask"].pop("track_cut", None)
+        assert twin == mine and c["trainable"]["mask"]["track_cut"] == improve.TRACK

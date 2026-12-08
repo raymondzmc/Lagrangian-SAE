@@ -68,6 +68,8 @@ WHAT = {"check": ("configs/improve-check", lambda runs: improve.timing_configs()
         "pilot17": ("configs/fixedkl-pilot", lambda runs: improve.pilot17()),
         "fixedkl-extra": ("configs/fixedkl-extra", lambda runs: improve.fixedkl_extra()),
         "published-seeds": ("configs/fixedkl-pub", lambda runs: improve.published_seeds()),
+        "repair-small": ("configs/repair", lambda runs: improve.repair_small()),
+        "repair-8b": ("configs/repair", lambda runs: improve.repair_cluster()),
         "tracked06": ("configs/improve-cutoff", lambda runs: improve.tracked06_configs()),
         "tracked17": ("configs/improve-cutoff17", lambda runs: improve.tracked17_configs())}
 

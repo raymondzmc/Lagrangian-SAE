@@ -1047,3 +1047,37 @@ def published_seeds() -> list[dict]:
     """Seeds 0 and 1 of the published recipe at each model and count, in the form with the lower validation KL on seed 42
     (step 4), so that its comparison with tuned top-k has three seeds."""
     return [published_topk(test, count, seed, PUBLISHED_BEST[test, count]) for (test, count) in PUBLISHED_BEST for seed in neurons.SEEDS[1:]]
+
+
+# ----------------------------------------------------------------------------------- the count control on Qwen3-8B (7 Dec)
+
+
+def tracked_form(test: str, count: int, seed: int, rate: float = 1e-4, budget: int = 1) -> dict:
+    """The method with its cut-offs kept calibrated (repair of 7 Dec): the kept form with one thing changed, each
+    layer's cut-off following the batch as the tracked baseline's does. On Qwen3-8B the count triples within 50
+    updates while the thresholds are still at 1, because the correction's first updates enlarge the activations; the
+    multiplier then drives the thresholds to 2.5 times the cut-off and the run ends under its budget."""
+    c = kept_form(test, count, seed, rate, bandwidth=0.5, budget=budget, arm="x")
+    c["trainable"]["mask"]["track_cut"] = TRACK
+    return named(c, f"joint-cut-track-bw0.5-thr0.005-fresh-b{budget}" + ("" if rate == 1e-4 else f"-corr{rate:g}"))
+
+
+def repair_small() -> list[dict]:
+    """The tracked form where the method already works: 64 a layer on Qwen3-0.6B and Qwen3-1.7B, seed 42, each at the
+    method's own rate of the correction. A full-size check of the path, and whether tracking costs anything there."""
+    return [tracked_form("il06", MAIN, SEED), tracked_form("il17", MAIN, SEED, FROZEN_RATE17)]
+
+
+def repair_cluster(counts=(MAIN, 128), contexts: int = 20000) -> list[dict]:
+    """The tracked form on Qwen3-8B at the cluster runs' settings (20,000 contexts, the correction at 3e-5, seed 42),
+    to be read against the cluster's three arms on the same seed."""
+    out = []
+    for count in counts:
+        c = tracked_form("il8", count, SEED, CLUSTER_RATE)
+        c["optim"]["train_contexts"] = contexts
+        n = contexts // (c["data"]["batch_contexts"] * c["optim"]["accumulate"])
+        if c["trainable"]["mask"].get("average_from_step") is not None:
+            c["trainable"]["mask"]["average_from_step"] = n - round(neurons.AVERAGE_SHARE * n)
+        c["log"]["snapshot_at"] = []          # as the cluster runs: a snapshot of the correction is 5 to 8 GB
+        out.append(c)
+    return out

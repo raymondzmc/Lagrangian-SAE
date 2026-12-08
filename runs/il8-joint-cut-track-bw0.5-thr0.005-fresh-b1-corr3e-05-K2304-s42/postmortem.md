@@ -9,7 +9,7 @@ checkpoint, `metrics.jsonl` and `metrics.parquet` had been fetched. The checkpoi
 by `scripts/score_checkpoint.py --as-trained`: the run's own test scoring on the same 2,000 test contexts with the
 thresholds as trained, **no scale solved** (there was no time for the bisection); the count there is 1.001 K. So
 this run has `score.json`, not `final.json`, and its test number is at its own count, not at exactly K. Where both
-readings exist they agree to 0.1% or better (0.3596 against 0.3601, 0.4658 against 0.4662, 0.5369 against 0.5370).
+readings exist they agree to 0.15% or better (0.3596 against 0.3601, 0.4658 against 0.4662, 0.5369 against 0.5370).
 Sections 1 to 6 were written from the training log and the probe before the test number was read.
 
 ## 1. Health

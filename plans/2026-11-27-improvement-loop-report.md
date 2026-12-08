@@ -1067,7 +1067,7 @@ difference.
   scoring finished: I had sized the deadline from training time and allowed 20 minutes for a scoring that takes 1.75
   hours on this model. Its checkpoint and logs had been fetched; the checkpoint was scored on the second machine by
   `scripts/score_checkpoint.py` with the run's own test scoring, the thresholds as trained and no scale solved (there
-  was no time for the bisection). Its count there is 1.001 K. Where both readings exist they agree to 0.1% or better.
+  was no time for the bisection). Its count there is 1.001 K. Where both readings exist they agree to 0.15% or better.
   It has no validation KL at exactly K; its validation row is the first 400 validation rows with every arm as trained.
 - **Nothing was tuned**, the tracking rate included; the first 20 steps still overshoot (1.66 K at step 10).
 - **The three-seed results of this report are of the method without tracking.** Adopting the tracked form as the

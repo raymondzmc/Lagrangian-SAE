@@ -338,6 +338,32 @@ def qwen8_training(report: Report, out: Path) -> None:
     write(out, "qwen8_own_count", tabular("rrcccrr", head, lines))
 
 
+def repair(report: Report, out: Path) -> None:
+    """The method with its cut-off following the batch: test KL beside the three arms, and the count's control."""
+    header, body = report.table("The count control repaired", index=0)
+    lines, last = [], None
+    for r in body:
+        split = r[col(header, "Split")]
+        if not split.startswith("test"):
+            continue
+        model = r[0].replace("Qwen3-", "")
+        tracked = r[col(header, "The method, cut-off tracked")] + ("$^{\\dagger}$" if split != "test" else "")
+        if last is not None and model != last:
+            lines.append("\\midrule")
+        lines.append([model if model != last else "", r[1], r[col(header, "Top-k + correction")], r[col(header, "Tracked cut-off + correction")],
+                      r[col(header, "The method")], f"\\textbf{{{tracked}}}", tex(r[col(header, "Against top-k")]), tex(r[col(header, "Against the tracked cut-off")])])
+        last = model
+    head = ["Model", "$k$", "Top-$k$", "Cut-off", "LNM", "LNM, tracked", "vs.\\ top-$k$", "vs.\\ cut-off"]
+    write(out, "qwen8_repair", tabular("lrccccrr", head, lines))
+    header, body = report.table("The count control repaired", index=1)
+    lines = []
+    for r in body:
+        label = name(r[0]).replace(", the method", ", LNM as run").replace(", cut-off tracked", ", LNM with tracked cut-off")
+        lines.append([label, *(tex(c) for c in r[1:7])])
+    head = ["Run (seed 42)", "Peak count / $K$", "Peak $\\lambda$", "Final mean $\\theta$", "Final count / $K$", "Final $\\lambda$", "Scale $s$"]
+    write(out, "repair_control", tabular("lrrrrrr", head, lines))
+
+
 def long_runs(report: Report, out: Path) -> None:
     header, body = report.table("160,000 contexts at 128 a layer")
     lines = [[r[0], name(r[1]).replace(" + trained correction", "").replace("Cut-off, kept calibrated", "Tracked cut-off"),
@@ -376,7 +402,7 @@ def figure(report: Report, out: Path) -> None:
     fig.tight_layout()
     path = out / "figures" / "kl_vs_count.pdf"
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path)
+    fig.savefig(path, metadata={"CreationDate": None, "ModDate": None})   # the same bytes for the same numbers
     print(f"written {path}")
 
 
@@ -386,7 +412,7 @@ def main() -> None:
     args = parser.parse_args()
     report = Report()
     for build in (main_kl, fixed_kl, ablation, behaviour, qwen8, probing, circuits, published, dictionaries, pilot,
-                  qwen8_training, long_runs, figure):
+                  qwen8_training, long_runs, repair, figure):
         build(report, args.out)
 
 

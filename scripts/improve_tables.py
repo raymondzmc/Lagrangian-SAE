@@ -18,8 +18,17 @@ RATE17 = {896: "0.0001", 1792: "0.0001", 3584: "3e-05", 7168: "3e-05"}       # t
 
 
 def final(name: str) -> dict | None:
+    """A run's ``final.json``; or, for a run whose machine ended between training and scoring, the scoring of its
+    checkpoint (``score.json``, written by scripts/score_checkpoint.py) with the multiplier's last logged value."""
     path = RUNS / name / "final.json"
-    return json.loads(path.read_text()) if path.exists() else None
+    if path.exists():
+        return json.loads(path.read_text())
+    path = RUNS / name / "score.json"
+    if not path.exists():
+        return None
+    out = json.loads(path.read_text())
+    last = json.loads((RUNS / name / "metrics.jsonl").read_text().splitlines()[-1])
+    return {**out, "from_checkpoint": True, "objective": {"active": {"final": last.get("active/coef", 0.0)}}}
 
 
 def name(arm: str, test: str, k: int, seed: int) -> str:
@@ -567,6 +576,10 @@ def repair() -> None:
             line = control_row(f"{model}, {count} a layer, {label}", runs[arm], k)
             if line is not None and final(runs["tracked"]) is not None:
                 print(line)
+    late = [f"{model} at {count} a layer" for model, count, k, runs in REPAIR if (final(runs["tracked"]) or {}).get("from_checkpoint")]
+    if late:
+        print(f"\nScored from its checkpoint by `scripts/score_checkpoint.py` (the machine reached its deadline after training and "
+              f"before the run's own scoring finished; same scoring functions, same rows): the tracked form on {', '.join(late)}.")
 
 
 if __name__ == "__main__":

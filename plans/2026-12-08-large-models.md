@@ -56,6 +56,30 @@ batch, which is held out and is not test data, among 10,000 to 20,000). The trac
 Qwen3-0.6B, 1.7B and 8B all have it; the lean probe does not. Not corrected in those runs, so that further Qwen3-8B
 seeds match the ones there are.
 
+## The fit check (8 Dec, 23:08 to 23:31 UTC, one A100 80 GB)
+
+The first check still ran out of memory, at the second update's backward pass (75.8 GiB allocated, 3.91 GiB asked
+for). The traceback gave the third cause: the forward pass takes each layer's matrix as `parameter[layer]` of a
+stack of 40, and autograd's route for that makes, at every layer of the backward pass, a zero tensor the size of
+the whole stack (3.91 GiB) and sums those into a total it holds beside `.grad` until the pass ends. With four
+batches to an update that is 11.7 GiB over the gradients themselves, and 80 tensors of 3.9 GiB written and added
+per pass.
+
+Third setting, for every arm on Qwen3-14B: `trainable.slice_gradients: true` (`mask._SliceGradient`): each layer's
+gradient of the two stacked matrices is added straight into the parameter's `.grad`. Tests hold the gradients to
+autograd's own (one batch and two summed) and a tiny run to the same result.
+
+Second check, with it: **peak 69.2 GiB** of 79.4, **2.17 seconds an update** (Qwen3-8B on the same kind of card:
+4.9), count 1.0 to 1.5 K over the first 30 updates and falling. A full run is then about 3.0 hours of training and
+about 4.3 hours start to `final.json`: about $5.50 at $1.23 to $1.29 an hour, not $10 to $12.
+
+## Runs after the check (replaces the list below, which was written before it)
+
+With a run at $5.50 the money covers the whole seed-42 table on Qwen3-14B: the method, the tracked cut-off and top-k
+at 64 and 128 a layer (six runs, about $33). The method and the cut-off at 128 go first; the other four start when
+the method's run has passed step 800 without diverging. What is left after the six is decided then, between a
+second seed of the thinnest comparison on Qwen3-14B and the seed that collapsed on Qwen3-8B.
+
 ## Settings on the large models
 
 The cluster's, unchanged: the correction at 3e-5 for every arm (not tuned on either model), 20,000 contexts, 5,000

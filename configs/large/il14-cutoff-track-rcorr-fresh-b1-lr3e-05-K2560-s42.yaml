@@ -40,6 +40,7 @@ trainable:
   correction: recon_skip
   train: correction
   correction_lr: null
+  slice_gradients: true
 objective:
   terms: []
 optim:

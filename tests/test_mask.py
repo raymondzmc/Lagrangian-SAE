@@ -852,3 +852,50 @@ def test_a_learned_split_starts_from_a_finished_top_k_baseline_as_that_baseline(
     warm = NeuronMask(section, model, first_position=1)
     warm.load_mask(base.state_dict())
     assert torch.equal(warm.masked_logits(tokens())[0], base.masked_logits(tokens())[0])
+
+
+def test_sliced_gradients_are_the_gradients_autograd_gives_for_the_stacked_correction():
+    """8 Dec, for Qwen3-14B on an 80 GB card: each layer's gradient of the correction's matrices goes straight into
+    the stacked parameter's ``.grad``. Same numbers as autograd's own route, for one batch and for two summed, for
+    the thresholds as well as the matrices; and nothing but ``.grad`` is touched."""
+    def grads(sliced: bool, batches: int):
+        torch.manual_seed(0)
+        model = unsettled(tiny_model())
+        section = NeuronMaskSection.model_validate({"kind": "neuron_mask", "calibration_batches": 2, "off_value": "mean", "correction": "recon_skip",
+                                                    "train": "both", "slice_gradients": sliced,
+                                                    "mask": {"kind": "threshold", "bandwidth": 0.5, "initial_active": 16.0, "units": "layer_cut", "track_cut": 0.05}})
+        m = NeuronMask(section, model, first_position=1)
+        m.prepare([tokens(seed=0), tokens(seed=1)])
+        with torch.no_grad():   # away from the start, where the bypass is zero and the re-mixing the identity
+            m.correction_weight.add_(0.01 * torch.randn_like(m.correction_weight))
+            m.correction_recon.add_(0.01 * torch.randn_like(m.correction_recon))
+            m.correction_bias.add_(0.01 * torch.randn_like(m.correction_bias))
+        before = {n: p.detach().clone() for n, p in m.named_parameters()}
+        for seed in range(batches):
+            m.training_step(tokens(seed=seed)).task_loss.backward()
+        assert all(torch.equal(before[n], p.detach()) for n, p in m.named_parameters())
+        return {n: p.grad.clone() for n, p in m.named_parameters() if p.grad is not None}
+
+    for batches in (1, 2):
+        plain, sliced = grads(False, batches), grads(True, batches)
+        assert set(plain) == set(sliced) == {"threshold", "correction_weight", "correction_bias", "correction_recon"}
+        for name in plain:
+            assert plain[name].abs().sum() > 0
+            assert torch.allclose(plain[name], sliced[name], rtol=1e-6, atol=1e-9), name
+            assert torch.equal(plain[name], sliced[name]) or name == "threshold" or (plain[name] - sliced[name]).abs().max() < 1e-7
+
+
+def test_a_run_with_sliced_gradients_is_the_same_run(tmp_path):
+    from lsae.config import RunConfig
+    from lsae.run import execute
+    from test_probe import probed
+
+    finals = {}
+    for name, sliced in (("plain", False), ("sliced", True)):
+        model = unsettled(tiny_model())
+        d = probed(tmp_path, name, mask={"kind": "threshold", "bandwidth": 0.5, "initial_active": 8.0, "units": "layer_cut", "track_cut": 0.05},
+                   correction="recon_skip", train="both").to_dict()
+        d["trainable"]["slice_gradients"] = sliced
+        finals[name] = execute(RunConfig.model_validate(d), model=model)
+    assert finals["sliced"]["eval_matched"]["kl"] == pytest.approx(finals["plain"]["eval_matched"]["kl"], rel=1e-6)
+    assert finals["sliced"]["eval_matched"]["active"] == pytest.approx(finals["plain"]["eval_matched"]["active"], rel=1e-6)

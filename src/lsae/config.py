@@ -502,6 +502,10 @@ class NeuronMaskSection(Strict):
     # the batch's per-token KLs; the logged KL is the true one. None: no cap.
     kl_clip_quantile: float | None = Field(None, gt=0, le=1)
     correction_lr: float | None = None
+    # large models, 8 Dec: each layer's gradient of the correction's stacked matrices is added straight into the
+    # parameter's ``.grad`` (``mask._SliceGradient``) in place of autograd's route, which holds 11.7 GiB more at the
+    # peak on Qwen3-14B. The same numbers.
+    slice_gradients: bool = False
     # fixed-KL task of 3 Dec (step 4), the recipe of Shabalin and Piotrowski (arXiv 2610.24521, appendix A.1):
     # "fvu_plus_matched_kl" trains on the mean over layers of each layer's FVU (the corrected sparse MLP on the
     # unmodified model's MLP input, against that MLP's output) plus the KL, the KL multiplied at every step by

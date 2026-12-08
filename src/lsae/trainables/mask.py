@@ -50,6 +50,31 @@ from lsae.objectives.objective import Count
 from lsae.trainables.base import StepOutput
 
 
+class _SliceGradient(torch.autograd.Function):
+    """One layer's slice of a stacked parameter, as the forward pass uses it, with that slice's gradient added
+    straight into the parameter's ``.grad``.
+
+    Autograd's own route for ``parameter[layer]`` makes, at every layer of the backward pass, a zero tensor the size
+    of the whole stack with the slice filled in, and sums those into a total it holds beside ``.grad`` until the
+    pass ends. On Qwen3-14B the stack is 3.9 GiB: 80 such tensors a pass, and 11.7 GiB more at the peak than the
+    gradients themselves, which is what kept a run from fitting an 80 GB card (8 Dec). The numbers are the same.
+    ``value`` is the slice of the parameter's data; ``anchor`` only makes the result take part in the graph."""
+
+    @staticmethod
+    def forward(ctx, value, anchor, holder, layer):
+        ctx.holder, ctx.layer = holder, layer
+        return value.view_as(value)
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        parameter = ctx.holder[0]
+        if grad_output is not None:
+            if parameter.grad is None:
+                parameter.grad = torch.zeros_like(parameter)
+            parameter.grad[ctx.layer].add_(grad_output)
+        return None, None, None, None
+
+
 class NeuronMask(nn.Module):
     def __init__(self, cfg: NeuronMaskSection, model, first_position: int):
         super().__init__()
@@ -503,13 +528,23 @@ class NeuronMask(nn.Module):
         logits = forward(self.model, tokens, mlp_post=mask, mlp_out=correct).logits
         return logits, counts, kept
 
+    def _matrix(self, name: str, layer: int) -> torch.Tensor:
+        """A layer's matrix of the correction. With ``slice_gradients``, in a pass that will be differentiated, its
+        gradient goes straight into the stacked parameter's ``.grad`` (see ``_SliceGradient``)."""
+        parameter = getattr(self, name)
+        if not (self.cfg.slice_gradients and torch.is_grad_enabled() and parameter.requires_grad):
+            return parameter[layer]
+        if getattr(self, "_anchor", None) is None or self._anchor.device != parameter.device:
+            self._anchor = torch.zeros((), device=parameter.device, requires_grad=True)
+        return _SliceGradient.apply(parameter.detach()[layer], self._anchor, [parameter], layer)
+
     def _correct(self, layer: int, mlp_in: torch.Tensor, written: torch.Tensor) -> torch.Tensor:
         if self.cfg.correction in ("recon_skip", "recon"):
-            written = written @ self.correction_recon[layer]
+            written = written @ self._matrix("correction_recon", layer)
         if self.cfg.correction == "scale":
             written = written * self.correction_scale[layer]
         elif self.cfg.correction != "recon":
-            written = written + mlp_in @ self.correction_weight[layer]
+            written = written + mlp_in @ self._matrix("correction_weight", layer)
         return written + self.correction_bias[layer]
 
     @torch.no_grad()

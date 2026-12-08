@@ -238,11 +238,12 @@ def test_the_large_models_take_the_tracked_form_and_qwen3_14b_the_settings_that_
     for c, twin in zip(large14, improve.cluster_configs("il14", 20000)):
         cfg = RunConfig.model_validate(c)
         assert cfg.n_steps == 5000 and c["data"]["batch_contexts"] == 1 and c["optim"]["accumulate"] == 4
-        assert c["optim"]["fused"] is True and c["log"]["probe"]["lean"] is True
+        assert c["optim"]["fused"] is True and c["log"]["probe"]["lean"] is True and c["trainable"]["slice_gradients"] is True
         assert round(c["eval"]["matched"]["target_l0"]) in (64 * 40, 128 * 40)
         a, b = json.loads(json.dumps(c)), json.loads(json.dumps(twin))
         for d in (a, b):
             d["run"].pop("name"); d["run"].pop("arm"); d["optim"].pop("fused", None); d["log"]["probe"].pop("lean", None)
+            d["trainable"].pop("slice_gradients", None)
             d["trainable"]["mask"].pop("track_cut", None); d["trainable"]["mask"].pop("average_from_step", None)
         assert a == b
     assert [c["trainable"]["mask"].get("track_cut") for c in large14[:3]] == [improve.TRACK, None, improve.TRACK]

@@ -1091,8 +1091,8 @@ LEAN = ("il14",)     # models whose correction does not fit an 80 GB card with t
 def large_configs(test: str, contexts: int, seeds=(SEED,), counts=(MAIN, 128), check: bool = False) -> list[dict]:
     """The three arms on a large model, the method with its cut-off following the batch (the form that holds the
     count on Qwen3-8B): ``cluster_configs`` with that one change to the method's runs. On Qwen3-14B every arm also
-    takes Adam's fused step and the lean probe, so that a run fits an 80 GB card (neither changes what is trained;
-    the fused step differs from the default one in rounding only), and the method's averaged thresholds are not kept
+    takes Adam's fused step, the lean probe and the sliced gradients, so that a run fits an 80 GB card (none changes
+    what is trained; the fused step differs from the default one in rounding only), and the method's averaged thresholds are not kept
     (their scoring is a second solve and a second pass over the test rows that no table reads)."""
     out = []
     for c in cluster_configs(test, contexts, seeds, check, counts):
@@ -1102,6 +1102,7 @@ def large_configs(test: str, contexts: int, seeds=(SEED,), counts=(MAIN, 128), c
         if test in LEAN:
             c["optim"]["fused"] = True
             c["log"]["probe"]["lean"] = True
+            c["trainable"]["slice_gradients"] = True
             if c["trainable"]["mask"].get("average_from_step") is not None:
                 c["trainable"]["mask"]["average_from_step"] = None
         out.append(c)

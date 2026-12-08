@@ -440,6 +440,23 @@ def run8(arm: str, count: int, seed: int) -> str:
     return f"{dict((a, stem) for a, _, stem in ARMS8)[arm]}-K{count * LAYERS8}-s{seed}"
 
 
+def control_row(label: str, run: str, k: int) -> str | None:
+    """One run's count control: the highest 50-step mean count and the highest multiplier in the first 1,000 steps, the
+    mean threshold at the end, the count over the last 500 steps, the multiplier at the end, the scale scoring solved,
+    and the validation KL at the count the mask trained at beside that count."""
+    f = final(run)
+    path = RUNS / run / "metrics.jsonl"
+    if f is None or not path.exists():
+        return None
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    early = [r for r in rows if r["step"] < 1000]
+    windows = [statistics.mean(r["active"] for r in early[i:i + 50]) for i in range(0, len(early), 50)]
+    tail = [r["active"] for r in rows[-500:]]
+    own = f["validation"][-1]
+    return (f"| {label} | {max(windows) / k:.2f} | {max(r.get('active/coef', 0) for r in early):.1f} | {rows[-1].get('threshold_mean', float('nan')):.2f} | "
+            f"{statistics.mean(tail) / k:.2f} | {f['objective']['active']['final']:.2f} | {f['eval_matched']['gate_scale']:.3f} | {own['kl']:.4f} | {own['active'] / k:.2f} |")
+
+
 def cluster8() -> None:
     import math
     print("## Qwen3-8B (36 layers of 12,288 neurons; 20,000 contexts, 4 an update; every arm's correction at 3e-5, not tuned)\n")
@@ -472,17 +489,9 @@ def cluster8() -> None:
     print("|---|---|---|---|---|---|---|---|---|")
 
     def row(label: str, run: str, k: int) -> None:
-        f = final(run)
-        path = RUNS / run / "metrics.jsonl"
-        if f is None or not path.exists():
-            return
-        rows = [json.loads(line) for line in path.read_text().splitlines()]
-        early = [r for r in rows if r["step"] < 1000]
-        windows = [statistics.mean(r["active"] for r in early[i:i + 50]) for i in range(0, len(early), 50)]
-        tail = [r["active"] for r in rows[-500:]]
-        own = f["validation"][-1]
-        print(f"| {label} | {max(windows) / k:.2f} | {max(r.get('active/coef', 0) for r in early):.1f} | {rows[-1].get('threshold_mean', float('nan')):.2f} | "
-              f"{statistics.mean(tail) / k:.2f} | {f['objective']['active']['final']:.2f} | {f['eval_matched']['gate_scale']:.3f} | {own['kl']:.4f} | {own['active'] / k:.2f} |")
+        line = control_row(label, run, k)
+        if line is not None:
+            print(line)
 
     for count in (32, 64, 128, 256):
         for s in SEEDS:
@@ -521,10 +530,52 @@ def cluster8() -> None:
     print()
 
 
+# ----------------------------------------------------------------------------------- the count control repaired (7 to 8 Dec)
+
+REPAIR = (("Qwen3-0.6B", 64, 1792, {"topk": "il06-topk-rcorr-fresh-b1-lr0.0001-K1792-s42", "cutoff": "il06-cutoff-track-rcorr-fresh-b1-lr0.0001-K1792-s42",
+                                    "form": "il06-joint-cut-bw0.5-thr0.005-fresh-b1-K1792-s42", "tracked": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-K1792-s42"}),
+          ("Qwen3-1.7B", 64, 1792, {"topk": "il17-topk-rcorr-fresh-b1-lr0.0001-K1792-s42", "cutoff": "il17-cutoff-track-rcorr-fresh-b1-lr0.0001-K1792-s42",
+                                    "form": "il17-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K1792-s42",
+                                    "tracked": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K1792-s42"}),
+          ("Qwen3-8B", 64, 2304, {"topk": run8("topk", 64, 42), "cutoff": run8("cutoff", 64, 42), "form": run8("form", 64, 42),
+                                  "tracked": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s42"}),
+          ("Qwen3-8B", 128, 4608, {"topk": run8("topk", 128, 42), "cutoff": run8("cutoff", 128, 42), "form": run8("form", 128, 42),
+                                   "tracked": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K4608-s42"}))
+
+
+def repair() -> None:
+    print("### The method with its cut-off following the batch (seed 42)\n")
+    print("One change from the method: each layer's cut-off moves 5% of the way, every batch, to the magnitude that would keep "
+          "K / layers neurons a token on that batch (the tracked baseline's own setting; nothing else changed, nothing tuned). "
+          "KL at exactly K; mask arms keep K neurons a token on average over tokens; top-k keeps the same count at every token. "
+          "One seed: an indication, not the pass rule.\n")
+    print("| Model | Neurons a layer | Split | Top-k + correction | Tracked cut-off + correction | The method | The method, cut-off tracked | Tracked form against the method | Against top-k | Against the tracked cut-off |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for model, count, k, runs in REPAIR:
+        f = {arm: final(run) for arm, run in runs.items()}
+        if f["tracked"] is None:
+            continue
+        for split, get in (("validation", lambda x: x["validation_at_k"]["kl"]), ("test", lambda x: x["eval_matched"]["kl"])):
+            v = {arm: get(x) for arm, x in f.items()}
+            print(f"| {model} | {count} | {split} | {v['topk']:.4f} | {v['cutoff']:.4f} | {v['form']:.4f} | {v['tracked']:.4f} | "
+                  f"{pct(v['tracked'], v['form'])} | {pct(v['tracked'], v['topk'])} | {pct(v['tracked'], v['cutoff'])} |")
+    print("\nThe count's control (columns as in \"Where the method's runs trained\"):\n")
+    print("| Run | Highest count in the first 1,000 steps (times K) | Highest multiplier there | Mean threshold at the end | Count over the last 500 steps (share of K) | Multiplier at the end | Scale solved at scoring | Validation KL at its own count | Its own count (share of K) |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for model, count, k, runs in REPAIR:
+        for arm, label in (("form", "the method"), ("tracked", "cut-off tracked")):
+            line = control_row(f"{model}, {count} a layer, {label}", runs[arm], k)
+            if line is not None and final(runs["tracked"]) is not None:
+                print(line)
+
+
 if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["cluster8"]:      # only the Qwen3-8B section, for the report's marked block
         cluster8()
+        raise SystemExit
+    if sys.argv[1:] == ["repair"]:        # only the repaired count control, for the report's marked block
+        repair()
         raise SystemExit
     print("# Improvement loop: tables\n")
     print("Generated by `scripts/improve_tables.py` from `runs/`. Test KL from the original model. Mask arms keep K neurons a token "
@@ -541,3 +592,4 @@ if __name__ == "__main__":
     circuits()
     qwen25()
     cluster8()
+    repair()

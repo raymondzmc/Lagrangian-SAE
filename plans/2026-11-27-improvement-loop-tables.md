@@ -280,3 +280,32 @@ The baselines' validation KL at the gate they train with (the same 400 validatio
 | 128 a layer | 105.2 | 0.5912 | 0.6412 | 0.5925 | -7.8% | -0.2% |
 | 256 a layer | 225.4 | 0.4793 | 0.5074 | 0.4632 | -5.5% | +3.5% |
 
+### The method with its cut-off following the batch (seed 42)
+
+One change from the method: each layer's cut-off moves 5% of the way, every batch, to the magnitude that would keep K / layers neurons a token on that batch (the tracked baseline's own setting; nothing else changed, nothing tuned). KL at exactly K; mask arms keep K neurons a token on average over tokens; top-k keeps the same count at every token. One seed: an indication, not the pass rule.
+
+| Model | Neurons a layer | Split | Top-k + correction | Tracked cut-off + correction | The method | The method, cut-off tracked | Tracked form against the method | Against top-k | Against the tracked cut-off |
+|---|---|---|---|---|---|---|---|---|---|
+| Qwen3-0.6B | 64 | validation | 0.4304 | 0.3982 | 0.3605 | 0.3652 | +1.3% | -15.2% | -8.3% |
+| Qwen3-0.6B | 64 | test | 0.4282 | 0.3964 | 0.3573 | 0.3601 | +0.8% | -15.9% | -9.2% |
+| Qwen3-1.7B | 64 | validation | 0.5480 | 0.5205 | 0.4727 | 0.4655 | -1.5% | -15.0% | -10.6% |
+| Qwen3-1.7B | 64 | test | 0.5475 | 0.5191 | 0.4726 | 0.4662 | -1.4% | -14.8% | -10.2% |
+| Qwen3-8B | 64 | test; the tracked form as trained, at 1.001 K | 0.7162 | 0.6815 | 0.7088 | 0.6329 | -10.7% | -11.6% | -7.1% |
+| Qwen3-8B | 64 | validation, the first 400 rows, every arm as trained; the tracked form at 1.000 K | 0.7141 | 0.6805 | 0.7436 (at 0.78 K) | 0.6362 | - | -10.9% | -6.5% |
+| Qwen3-8B | 128 | validation | 0.6140 | 0.5558 | 0.5683 | 0.5387 | -5.2% | -12.3% | -3.1% |
+| Qwen3-8B | 128 | test | 0.6150 | 0.5505 | 0.5642 | 0.5370 | -4.8% | -12.7% | -2.5% |
+
+The count's control (columns as in "Where the method's runs trained"):
+
+| Run | Highest count in the first 1,000 steps (times K) | Highest multiplier there | Mean threshold at the end | Count over the last 500 steps (share of K) | Multiplier at the end | Scale solved at scoring | Validation KL at its own count | Its own count (share of K) |
+|---|---|---|---|---|---|---|---|---|
+| Qwen3-0.6B, 64 a layer, the method | 1.32 | 3.2 | 1.26 | 1.00 | 0.06 | 1.001 | 0.3576 | 1.00 |
+| Qwen3-0.6B, 64 a layer, cut-off tracked | 1.09 | 0.6 | 0.98 | 1.00 | 0.16 | 1.003 | 0.3611 | 1.00 |
+| Qwen3-1.7B, 64 a layer, the method | 1.73 | 8.6 | 1.37 | 0.99 | 0.08 | 0.998 | 0.4724 | 1.00 |
+| Qwen3-1.7B, 64 a layer, cut-off tracked | 1.10 | 0.9 | 0.99 | 1.00 | 0.21 | 1.001 | 0.4626 | 1.00 |
+| Qwen3-8B, 64 a layer, the method | 2.76 | 31.8 | 2.57 | 0.79 | 0.00 | 0.886 | 0.7436 | 0.78 |
+| Qwen3-8B, 64 a layer, cut-off tracked | 1.24 | 1.7 | 1.04 | 1.00 | 0.19 | not solved | 0.6362 | 1.00 |
+| Qwen3-8B, 128 a layer, the method | 2.36 | 22.2 | 2.37 | 0.83 | 0.00 | 0.891 | 0.5912 | 0.82 |
+| Qwen3-8B, 128 a layer, cut-off tracked | 1.20 | 1.4 | 1.04 | 1.00 | 0.12 | 1.000 | 0.5386 | 1.00 |
+
+Scored from its checkpoint by `scripts/score_checkpoint.py` (the machine reached its deadline after training and before the run's own scoring finished; the same scoring function on the same test rows, with the thresholds as trained and no scale solved, for lack of time): the tracked form on Qwen3-8B at 64 a layer. Where both were scored, the two readings agree: Qwen3-0.6B at 64 a layer 0.3596 as trained against 0.3601 at exactly K; Qwen3-1.7B at 64 a layer 0.4658 as trained against 0.4662 at exactly K; Qwen3-8B at 128 a layer 0.5369 as trained against 0.5370 at exactly K.

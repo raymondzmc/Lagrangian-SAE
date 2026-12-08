@@ -462,8 +462,9 @@ def control_row(label: str, run: str, k: int) -> str | None:
     windows = [statistics.mean(r["active"] for r in early[i:i + 50]) for i in range(0, len(early), 50)]
     tail = [r["active"] for r in rows[-500:]]
     own = f["validation"][-1]
+    scale = f"{f['eval_matched']['gate_scale']:.3f}" if "eval_matched" in f else "not solved"
     return (f"| {label} | {max(windows) / k:.2f} | {max(r.get('active/coef', 0) for r in early):.1f} | {rows[-1].get('threshold_mean', float('nan')):.2f} | "
-            f"{statistics.mean(tail) / k:.2f} | {f['objective']['active']['final']:.2f} | {f['eval_matched']['gate_scale']:.3f} | {own['kl']:.4f} | {own['active'] / k:.2f} |")
+            f"{statistics.mean(tail) / k:.2f} | {f['objective']['active']['final']:.2f} | {scale} | {own['kl']:.4f} | {own['active'] / k:.2f} |")
 
 
 def cluster8() -> None:
@@ -564,6 +565,21 @@ def repair() -> None:
         f = {arm: final(run) for arm, run in runs.items()}
         if f["tracked"] is None:
             continue
+        if "eval_matched" not in f["tracked"]:
+            # scored from its checkpoint with the thresholds as trained (no scale solved): its test KL at its own count
+            # against the others at exactly K; on validation, the first rows with every arm's gate as trained
+            t = f["tracked"]
+            share = t["eval"]["active"] / k
+            v = {arm: x["eval_matched"]["kl"] for arm, x in f.items() if arm != "tracked"}
+            mine = t["eval"]["kl"]
+            print(f"| {model} | {count} | test; the tracked form as trained, at {share:.3f} K | {v['topk']:.4f} | {v['cutoff']:.4f} | {v['form']:.4f} | {mine:.4f} | "
+                  f"{pct(mine, v['form'])} | {pct(mine, v['topk'])} | {pct(mine, v['cutoff'])} |")
+            w = {arm: x["validation"][-1] for arm, x in f.items()}
+            mine = w["tracked"]["kl"]
+            form = f"{w['form']['kl']:.4f} (at {w['form']['active'] / k:.2f} K)"
+            print(f"| {model} | {count} | validation, the first 400 rows, every arm as trained; the tracked form at {w['tracked']['active'] / k:.3f} K | "
+                  f"{w['topk']['kl']:.4f} | {w['cutoff']['kl']:.4f} | {form} | {mine:.4f} | - | {pct(mine, w['topk']['kl'])} | {pct(mine, w['cutoff']['kl'])} |")
+            continue
         for split, get in (("validation", lambda x: x["validation_at_k"]["kl"]), ("test", lambda x: x["eval_matched"]["kl"])):
             v = {arm: get(x) for arm, x in f.items()}
             print(f"| {model} | {count} | {split} | {v['topk']:.4f} | {v['cutoff']:.4f} | {v['form']:.4f} | {v['tracked']:.4f} | "
@@ -579,7 +595,11 @@ def repair() -> None:
     late = [f"{model} at {count} a layer" for model, count, k, runs in REPAIR if (final(runs["tracked"]) or {}).get("from_checkpoint")]
     if late:
         print(f"\nScored from its checkpoint by `scripts/score_checkpoint.py` (the machine reached its deadline after training and "
-              f"before the run's own scoring finished; same scoring functions, same rows): the tracked form on {', '.join(late)}.")
+              f"before the run's own scoring finished; the same scoring function on the same test rows, with the thresholds as "
+              f"trained and no scale solved, for lack of time): the tracked form on {', '.join(late)}. Where both were scored, "
+              f"the two readings agree: " + "; ".join(
+                  f"{model} at {count} a layer {final(runs['tracked'])['eval']['kl']:.4f} as trained against {final(runs['tracked'])['eval_matched']['kl']:.4f} at exactly K"
+                  for model, count, k, runs in REPAIR if final(runs["tracked"]) is not None and "eval_matched" in final(runs["tracked"]) and "eval" in final(runs["tracked"])) + ".")
 
 
 if __name__ == "__main__":

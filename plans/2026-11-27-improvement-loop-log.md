@@ -1685,3 +1685,36 @@ and the thresholds to 2.0 to 2.6 times the cut-off; the one-sided multiplier can
 method run ends 11% to 25% under budget (one collapsed to 46%) and is scored at a count it did not train at. At its own
 count the method is 4.7% to 7.8% below top-k and level with the cut-off (seed 42). Digests, postmortems and index lines
 written for all 24. Nothing tuned on this model; the form is frozen, so no repair was run.
+
+## The count control on Qwen3-8B repaired (7 to 8 Dec; asked for by the lead author, about $20)
+
+Plan and rules: `2026-12-07-count-control-8b.md`. **Diagnosis (free):** in the cluster runs' logs the count is 2.9
+times K at step 20 and 3.4 times at step 50 with the mean threshold still at 1.00 and 1.04; the tracked cut-off
+baseline sees the same rise and absorbs it by step 100. So the units drift (H1), before the thresholds or the
+multiplier do anything wrong. **One change:** the method's cut-off follows the batch (`track_cut: 0.05`, the
+baseline's setting; `improve.tracked_form`), nothing tuned.
+
+| Run (seed 42) | Result | Decision |
+|---|---|---|
+| Qwen3-0.6B, 64 a layer | validation 0.3652 against the method's 0.3605 (+1.3%; line 1.4%); count peak 1.09 K, multiplier peak 0.6 | no cost |
+| Qwen3-1.7B, 64 a layer | validation 0.4655 against 0.4727 (-1.5%); count peak 1.10 K, multiplier peak 0.9 | no cost |
+| Qwen3-8B, 64 a layer | count 1.00 K at the end (0.79), multiplier peak 1.7 (31.8), thresholds 1.04 (2.57); test 0.6329 as trained at 1.001 K against top-k 0.7162, tracked cut-off 0.6815, the method 0.7088 | keep |
+| Qwen3-8B, 128 a layer | count 1.00 K (0.83), multiplier peak 1.4 (22.2), scale 1.000 (0.891); test 0.5370 against 0.6150, 0.5505, 0.5642 | keep |
+
+All predictions written for the four runs are confirmed except one not measured (the 64 run's scoring scale). H2 (the
+multiplier itself) refuted; H3 (nothing to learn at this scale) refuted at 64 and not supported at 128 (2.5% below
+the cut-off, one seed).
+
+**Mistakes of mine.** (1) Both Qwen3-8B machines' deadlines were sized from training time (7.1 hours) with 20
+minutes for scoring; the scoring takes 1.75 hours (the cluster's own logs show 9.0 to 9.2 hours start to done, which
+I did not read before choosing 540 minutes). The first machine destroyed itself after training and before
+`final.json`. The collector's alert had fetched its checkpoint and logs 36 minutes earlier. The second machine's
+deadline was moved in time; the first run's checkpoint was uploaded there and scored with the thresholds as trained
+(`scripts/score_checkpoint.py --as-trained`), since a full scoring would have outrun the credit. Cost of the mistake:
+about $1.80 and a run with `score.json` in place of `final.json`. (2) While restarting that scoring I ran `pkill -f`
+with a pattern that was in my own command line, again; it killed my shell and nothing else. Process ids since.
+(3) Credit ended at $0.70; the plan said it would not be run near zero.
+
+Cost $19.76. Digests, postmortems and index lines for the four runs; the report has the section "The count control
+repaired" with generated tables.
+

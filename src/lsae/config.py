@@ -602,6 +602,9 @@ class OptimSection(Strict):
     # fixed-KL task of 3 Dec: "muon" updates every parameter with two or more dimensions by Muon (each trailing
     # matrix on its own; ``lsae.training.muon``) and the rest by Adam, both at the scheduled rate. Absent: Adam.
     matrix_optimizer: Literal["adam", "muon"] = "adam"
+    # large models, 8 Dec: Adam's fused step, which updates in place. The default step makes a temporary the size of
+    # the trained parameters (8.4 GB for Qwen3-14B's correction), which does not fit beside the model on an 80 GB card.
+    fused: bool = False
 
 
 class ProbeSection(Strict):
@@ -613,6 +616,10 @@ class ProbeSection(Strict):
     reference: str | None = None     # a finished run (``starts/<name>``) whose final kept set this run's is compared with
     # validation KL at exactly K at the end: the common scale solved on the matched scoring's rows, these rows scored
     final_rows: tuple[int, int] | None = None
+    # large models, 8 Dec: no copy of the correction is kept or made (the probe's own copies are 8.4 GB each on
+    # Qwen3-14B). Left out: the correction's update-to-weight ratio and the half-batch gradient reads; the
+    # correction's norms and singular values are read one layer at a time. Everything else is as without it.
+    lean: bool = False
 
 
 class LogSection(Strict):

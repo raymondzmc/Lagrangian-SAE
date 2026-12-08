@@ -220,3 +220,63 @@ def test_a_checkpoint_scored_afterwards_gives_the_numbers_the_run_itself_would_h
         assert again["eval_matched"][key] == pytest.approx(final["eval_matched"][key], rel=1e-6)
     assert again["validation_at_k"]["kl"] == pytest.approx(final["validation_at_k"]["kl"], rel=1e-6)
     assert again["validation"][0]["gate_scale"] == 1.0 and again["validation"][0]["active"] > 0
+
+
+def test_the_large_models_take_the_tracked_form_and_qwen3_14b_the_settings_that_fit_an_80_gb_card():
+    """8 Dec: on Qwen3-8B the configs are the cluster's with the method's cut-off tracked (so the two runs of the repair
+    are these); on Qwen3-14B every arm also takes the fused step and the lean probe, and nothing else differs."""
+    repair = {c["run"]["name"]: c for c in improve.repair_cluster()}
+    large8 = improve.large_configs("il8", 20000)
+    assert [c["run"]["arm"] for c in large8[:3]] == ["joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05", "topk-rcorr-fresh-b1-lr3e-05",
+                                                     "cutoff-track-rcorr-fresh-b1-lr3e-05"]
+    cluster8 = {c["run"]["name"]: c for c in improve.cluster_configs("il8", 20000)}
+    for c in large8:
+        RunConfig.model_validate(c)
+        assert c == repair.get(c["run"]["name"], cluster8.get(c["run"]["name"]))
+    large14 = improve.large_configs("il14", 20000)
+    assert len(large14) == 6 and all(c["model"]["name"] == "Qwen/Qwen3-14B" for c in large14)
+    for c, twin in zip(large14, improve.cluster_configs("il14", 20000)):
+        cfg = RunConfig.model_validate(c)
+        assert cfg.n_steps == 5000 and c["data"]["batch_contexts"] == 1 and c["optim"]["accumulate"] == 4
+        assert c["optim"]["fused"] is True and c["log"]["probe"]["lean"] is True
+        assert round(c["eval"]["matched"]["target_l0"]) in (64 * 40, 128 * 40)
+        a, b = json.loads(json.dumps(c)), json.loads(json.dumps(twin))
+        for d in (a, b):
+            d["run"].pop("name"); d["run"].pop("arm"); d["optim"].pop("fused", None); d["log"]["probe"].pop("lean", None)
+            d["trainable"]["mask"].pop("track_cut", None); d["trainable"]["mask"].pop("average_from_step", None)
+        assert a == b
+    assert [c["trainable"]["mask"].get("track_cut") for c in large14[:3]] == [improve.TRACK, None, improve.TRACK]
+
+
+def test_the_lean_probe_reads_what_the_full_probe_reads_except_what_needs_a_copy_of_the_correction(tmp_path):
+    """8 Dec, for Qwen3-14B on an 80 GB card: the lean probe keeps no copy of the correction. The run it watches is
+    the same run, and every number it writes is the full probe's number. (Checked with a fixed cut-off: the full
+    probe's half-batch gradient passes are training-mode passes, so with a tracked cut-off they also move the
+    cut-off a little at each deep point, which the lean probe, having no such passes, does not.)"""
+    runs = {}
+    for name, lean in (("full", False), ("lean", True)):
+        model = unsettled(tiny_model())
+        d = probed(tmp_path, name, mask={"kind": "threshold", "bandwidth": 0.5, "initial_active": 8.0, "units": "layer_cut"},
+                   correction="recon_skip", train="both").to_dict()
+        d["log"]["probe"]["lean"] = lean
+        final = execute(RunConfig.model_validate(d), model=model)
+        runs[name] = (final, table(tmp_path, name))
+    assert runs["lean"][0]["eval_matched"]["kl"] == runs["full"][0]["eval_matched"]["kl"]
+    full, lean = (runs[n][1][runs[n][1].metric != "probe_seconds"] for n in ("full", "lean"))
+    assert set(full.metric) - set(lean.metric) == {"correction_update_to_weight_ratio", "selection_gradient_half_batch_sign_agreement",
+                                                   "correction_gradient_half_batch_cosine"}
+    both = full.merge(lean, on=["step", "metric", "layer"], suffixes=("_full", "_lean"))
+    assert len(both) == len(lean) > 500
+    assert both.value_full.values == pytest.approx(both.value_lean.values, rel=1e-5, abs=1e-7)
+
+
+def test_the_fused_step_trains_the_same_run_up_to_rounding(tmp_path):
+    finals = {}
+    for name, fused in (("default", False), ("fused", True)):
+        model = unsettled(tiny_model())
+        d = probed(tmp_path, name, mask={"kind": "threshold", "bandwidth": 0.5, "initial_active": 8.0, "units": "layer_cut", "track_cut": 0.05},
+                   correction="recon_skip", train="both").to_dict()
+        d["optim"]["fused"] = fused
+        finals[name] = execute(RunConfig.model_validate(d), model=model)
+    assert finals["fused"]["eval_matched"]["kl"] == pytest.approx(finals["default"]["eval_matched"]["kl"], rel=1e-3)
+    assert finals["fused"]["eval_matched"]["active"] == pytest.approx(finals["default"]["eval_matched"]["active"], rel=1e-3)

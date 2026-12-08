@@ -96,7 +96,7 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
             optimizer = muon.build(list(groups), tuple(optim.betas), optim.eps,
                                    matrix_ndim=3 if section.kind == "neuron_mask" else 2)  # one matrix a layer, stacked
         else:
-            optimizer = torch.optim.Adam(groups, lr=optim.lr, betas=tuple(optim.betas), eps=optim.eps)
+            optimizer = torch.optim.Adam(groups, lr=optim.lr, betas=tuple(optim.betas), eps=optim.eps, **({"fused": True} if optim.fused else {}))
     max_norm = optim.max_grad_norm if optim.max_grad_norm is not None else float("inf")
     tail_start = n_steps - max(1, n_steps // 10)
     tail = {term.name: [] for term in objective.terms}
@@ -203,6 +203,7 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
         "train_seconds": time.time() - started,
         "activation_reader": source.reader,
         "trained_parameters": sum(p.numel() for p in trainable.parameters() if p.requires_grad),
+        "peak_memory_gb": torch.cuda.max_memory_allocated() / 2**30 if torch.cuda.is_available() else None,
         "objective": stats,
     }
     if probe is not None:

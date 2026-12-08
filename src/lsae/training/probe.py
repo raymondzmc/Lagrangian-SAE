@@ -132,7 +132,8 @@ class Probe:
         self.previous_kept: list[torch.Tensor] | None = None
         self.reference_kept = reference_kept
         self.before: dict[str, torch.Tensor] | None = None
-        self.start = {name: p.detach().clone() for name, p in mask.named_parameters()}
+        self.lean = bool(getattr(cfg.log.probe, "lean", False))   # no copies of the correction (large models)
+        self.start = {name: p.detach().clone() for name, p in mask.named_parameters() if not self.lean or name in SELECTION}
         self.frequent = None
         if train_rows is not None:
             self.frequent = frequent_ids(train_rows, model.cfg.d_vocab).to(cfg.run.device)[self.tokens][:, self.first:]
@@ -179,7 +180,8 @@ class Probe:
                 self.add(steps_done, f"correction_{part}_gradient_norm", p.grad.norm())
                 for layer, value in enumerate(norms.tolist()):
                     self.add(steps_done, f"correction_{part}_gradient_norm", value, layer)
-        self.before = {name: p.detach().clone() for name, p in self.mask.named_parameters() if p.requires_grad}
+        self.before = {name: p.detach().clone() for name, p in self.mask.named_parameters()
+                       if p.requires_grad and (not self.lean or name in SELECTION)}
         self.seconds += time.time() - began
 
     def after_update(self, step_index: int, row: dict) -> None:
@@ -247,7 +249,7 @@ class Probe:
                 self._at_exactly_k(step, clean)
                 self._single_layers(step, clean)
             del clean
-        if deep:
+        if deep and not self.lean:   # two more backward passes and two copies of the gradients
             self._half_batch_gradients(step)
         self.seconds += time.time() - began
         self.add(step, "probe_seconds", self.seconds)
@@ -364,6 +366,21 @@ class Probe:
             if p is None or not p.requires_grad:
                 continue
             values = p.detach()
+            if self.lean and part in ("recon", "skip"):   # one layer at a time: no temporary the size of the stack
+                eye = torch.eye(values.shape[-1], device=values.device, dtype=values.dtype) if part == "recon" else 0.0
+                norms = torch.stack([(values[layer] - eye).norm() for layer in range(values.shape[0])])
+                self.add(step, metric, norms.pow(2).sum().sqrt())
+                for layer, value in enumerate(norms.tolist()):
+                    self.add(step, metric, value, layer)
+                if deep:
+                    squared = torch.stack([torch.linalg.svdvals((values[layer] - eye).float()).pow(2) for layer in range(values.shape[0])])
+                    whole = squared.sum(-1).clamp_min(1e-30)
+                    for n in (1, 8):
+                        shares = squared[:, :n].sum(-1) / whole
+                        self.add(step, f"correction_{part}_top{n}_direction_share", squared[:, :n].sum() / whole.sum())
+                        for layer, value in enumerate(shares.tolist()):
+                            self.add(step, f"correction_{part}_top{n}_direction_share", value, layer)
+                continue
             if part == "recon":
                 eye = torch.eye(values.shape[-1], device=values.device, dtype=values.dtype)
                 values = values - eye

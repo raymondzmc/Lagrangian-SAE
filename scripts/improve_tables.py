@@ -676,7 +676,7 @@ def last_updates(run: str, updates: int = 500) -> float | None:
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     c = yaml.safe_load(config.read_text())
     steps = c["optim"]["train_contexts"] // (c["data"]["batch_contexts"] * c["optim"].get("accumulate", 1))
-    if not rows or rows[-1]["step"] < steps - 1:
+    if not rows or rows[-1]["step"] < steps - 1 or steps < 1000:      # not to the end, or a check's short run under a real run's name
         return None
     return statistics.mean(r["kl"] for r in rows[-updates:])
 
@@ -686,7 +686,7 @@ def stable_beside_first() -> None:
     the repair's of 8 Dec), on the test KL and on the training KL of the last 500 updates."""
     _, layers, rate, _ = STABLE["il8"]
     cells = [(count, seed) for count in (32, 64, 128, 256) for seed in SEEDS
-             if any((RUNS / stable_run("il8", arm, count, seed) / "metrics.jsonl").exists() for arm, _, _ in STABLE_ARMS)]
+             if any(last_updates(stable_run("il8", arm, count, seed)) is not None for arm, _, _ in STABLE_ARMS)]
     if not cells:
         return
 

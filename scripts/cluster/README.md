@@ -336,11 +336,13 @@ python scripts/paper_tables.py --out Lagrangian-Neural-Mask        # the paper's
 | `plans/2026-12-08-large-models.md` | why these runs, what was checked on rented GPUs first, what is still open |
 | `plans/2026-11-27-improvement-loop-report.md` | the method, every result so far, the caveats |
 
-What was tested before this was handed over (9 Dec, rented A100 80 GB cards, no container):
+What was tested before this was handed over (9 Dec, rented A100 80 GB cards, no container, commit 5a9accf):
 
 - the check end to end through `start_here.sh` for both models, downstream tasks and the rebuilt downstream data
-  included (the data came out byte for byte the lead author's);
-- the downstream tasks at full size on a real Qwen3-14B checkpoint;
+  included (the data came out byte for byte the lead author's); only the upload was refused, for want of a token;
+- a real start of the driver on one GPU for four minutes: the list of 72, the queue, `status`, a second start
+  refused, `stop`; one Qwen3-14B run took 31 GB of host memory while it loaded;
+- the downstream tasks at full size on a real Qwen3-14B checkpoint (under way when this was written);
 - short runs of every arm on Qwen3-14B at 128 and 256 neurons a layer;
 - the driver (queues, restarts, failures, the skip list, GPU selection, status) in `tests/test_cluster_scripts.py`,
   with stand-ins for the programs it calls.

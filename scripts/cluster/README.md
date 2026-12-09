@@ -348,7 +348,10 @@ What was tested before this was handed over (9 Dec, rented A100 80 GB cards, no 
   included (the data came out byte for byte the lead author's); only the upload was refused, for want of a token;
 - a real start of the driver on one GPU for four minutes: the list of 72, the queue, `status`, a second start
   refused, `stop`; one Qwen3-14B run took 31 GB of host memory while it loaded;
-- the downstream tasks at full size on a real Qwen3-14B checkpoint (under way when this was written);
+- the downstream tasks at full size on a real Qwen3-14B checkpoint, in two parts: the per-token passes completed
+  (55 minutes); the benchmark passes ran out of GPU memory at 8,192 tokens a batch and then passed at the 2,048 the
+  script now uses (6 minutes, peak 41 GiB), with the two circuit tasks (32 seconds). The whole of it in one go has
+  not been run on Qwen3-14B;
 - short runs of every arm on Qwen3-14B at 128 and 256 neurons a layer;
 - the driver (queues, restarts, failures, the skip list, GPU selection, status) in `tests/test_cluster_scripts.py`,
   with stand-ins for the programs it calls.

@@ -139,6 +139,8 @@ def cmd_rent(args) -> None:
         attempts += 1
         days = max(1.0, args.minutes / 1440 * 1.5)  # the host's offer must outlast the deadline
         search = fleet.SEARCH.replace("gpu_name=RTX_4090", f"gpu_name={args.gpu}").replace("disk_space>=40", f"disk_space>={args.disk}")
+        if args.bandwidth_price != 0.02:      # a host that charges more a GB (e.g. the only 80 GB cards free): say so on purpose
+            search = search.replace("inet_down_cost<=0.02 inet_up_cost<=0.02", f"inet_down_cost<={args.bandwidth_price} inet_up_cost<={args.bandwidth_price}")
         offers = vast("search", "offers", f"{search} dph_total<={args.max_price} duration>={days:.2f}",
                       "--storage", str(args.disk), "-o", "dph_total", "--limit", "60")
         if not isinstance(offers, list):
@@ -493,6 +495,7 @@ def main() -> None:
     p.add_argument("--max-price", type=float, default=0.55)
     p.add_argument("--gpu", default="RTX_4090", help="vast.ai gpu_name, e.g. A100_SXM4 or H100_SXM (fixed-KL task: an 80 GB card for the transcoders)")
     p.add_argument("--disk", type=int, default=40, help="GB of disk")
+    p.add_argument("--bandwidth-price", type=float, default=0.02, help="the most a host may charge per GB up or down (dollars)")
     p.set_defaults(run=cmd_rent)
     p = sub.add_parser("wait")
     p.add_argument("--seconds", type=int, default=360)

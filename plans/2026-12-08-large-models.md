@@ -182,6 +182,38 @@ scoring, the check's size) from `derive_cluster.py il14 120 --check --tracked`: 
 GiB; at 256 a layer top-k 66.5, the method 69.2, the tracked cut-off 71.1. Every arm at the plan's largest count
 fits an 80 GB card with 8 GiB to spare. Logs: `logs/remote/l14a-checks/`. The machine was destroyed at 07:41.
 
+## The seed-0 run past the steps of the collapse (9 Dec, 07:53 UTC): those gradients were the collapse's own
+
+Read at step 649 of `il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K2304-s0`, from its training log,
+before any score exists.
+
+- **The count holds.** Highest 50-step mean 1.27 K (steps 0 to 49), then 0.95 to 1.01 K; multiplier at most 1.65 and
+  under 0.4 from step 300; mean threshold 1.01 to 1.02. The collapsed run of 5 Dec had 2.19 K over its first 250
+  steps, a multiplier of 33 by step 300 and thresholds at 2.0 times the cut-off.
+- **At steps 392 to 410 this run's gradient norms are 4 to 7 and its training KL 0.76 to 1.16.** The collapsed run
+  met 658 at step 395 and 1,803 at step 401 on the same batches, and its count went to 8 K at step 402.
+
+So the two failures I listed for that run in its hypothesis are one. The gradients of 658 and 1,803 are not in the
+data: the same contexts give ordinary gradients when the count is under control. They arose in a run whose
+multiplier had wound up to 33, whose penalty term (2 to 7 nats) was several times its KL, and whose thresholds stood
+at twice the cut-off. Tracking the cut-off removes that state, and with it those gradients; the clip had nothing
+to do at those steps (a norm of 7 is under it).
+
+What this changes in what is written above and elsewhere:
+
+- "The seed that collapsed without tracking had 658 and 1,803 just before" (the section on the clip) stays true as
+  an observation and is withdrawn as an example of an outlier update breaking a run. The examples that stand are
+  the baselines': on Qwen3-8B, 6 of the 16 baseline runs of 5 Dec went through a 50-step window above 2 nats (five
+  of top-k's eight, one of the cut-off's), with the count at K throughout, and in five of the six the first step
+  above 3 nats comes within 15 updates of a gradient norm of 262 to 1,210. And Qwen3-14B's four unclipped runs.
+- Outlier batches that are in the data do exist: on seed 42 the updates near steps 608 to 621 and 806 to 843 have
+  gradient norms of 57 to 364 in clipped runs of both models and of both arms (the same four contexts an update
+  on both models).
+- The two runs of the method without tracking that went above 2 nats (seed 0 at 64 a layer, seed 42 at 32) belong
+  to the count's control, not to this list.
+
+Still open for this run: its last 4,350 updates and its score (about 10:20).
+
 ## Settings on the large models
 
 The cluster's, unchanged on Qwen3-8B: the correction at 3e-5 for every arm (not tuned on either model; on Qwen3-14B

@@ -5,7 +5,9 @@
 
 Needs HF_TOKEN (with write permission) in .env, or failing that in the environment. The repository is ``<the token's account>/lsae-cluster``
 (private; created if missing) unless LSAE_SAVE_REPO names another. Sent: every run folder of the two models (config,
-metrics, final.json, and the trained checkpoint unless LSAE_SAVE_CHECKPOINTS=0), the configs and the logs. A file
+metrics, final.json, behaviour.json, and the trained checkpoint unless LSAE_SAVE_CHECKPOINTS=0), the configs, and
+everything under logs/, into which each save first writes the commit with any change to tracked files
+(git-state.txt), the GPUs (machine.txt) and the state of every run (status.txt). Nothing has to be sent by hand. A file
 already sent and unchanged is not sent again. Get it back with:  hf download <repo> --repo-type dataset --local-dir .
 """
 
@@ -28,18 +30,42 @@ def token() -> str:
     return value
 
 
+PATTERNS = ["runs/il8-*/**", "runs/il14-*/**", "logs/**", "configs/cluster/**", "configs/cluster-check/**",
+            "configs/cluster2/**", "configs/cluster2-check/**"]
+IGNORED = ["**/snapshots/**", "**/checkpoint.pt", "logs/day.alive"]
+
+
+def record() -> None:
+    """What the lead author would otherwise have to ask for, written into logs/ so that it is sent with everything
+    else: the commit and any change to tracked files, the machine's GPUs, and the state of every run."""
+    import subprocess
+
+    def out(*command: str) -> str:
+        try:
+            return subprocess.run(command, capture_output=True, text=True, timeout=120).stdout
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return f"({' '.join(command)}: {type(error).__name__})\n"
+
+    Path("logs").mkdir(exist_ok=True)
+    Path("logs/git-state.txt").write_text(
+        "commit " + out("git", "rev-parse", "HEAD") + "\n# git status --porcelain --untracked-files=no\n" + out("git", "status", "--porcelain", "--untracked-files=no")
+        + "\n# git diff\n" + out("git", "diff"))
+    Path("logs/machine.txt").write_text(out("nvidia-smi", "--query-gpu=index,name,memory.total", "--format=csv,noheader"))
+    Path("logs/status.txt").write_text(time.strftime("%Y-%m-%dT%H:%M:%SZ\n", time.gmtime()) + out("bash", "scripts/cluster/run_day.sh", "status"))
+
+
 def save() -> str:
     from huggingface_hub import HfApi
 
     api = HfApi(token=token())
     repo = os.environ.get("LSAE_SAVE_REPO") or f"{api.whoami()['name']}/lsae-cluster"
     api.create_repo(repo, repo_type="dataset", private=True, exist_ok=True)
-    patterns = ["runs/il8-*/**", "runs/il14-*/**", "logs/**", "configs/cluster/**", "configs/cluster-check/**",
-                "configs/cluster2/**", "configs/cluster2-check/**"]
+    record()
+    patterns = PATTERNS
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     # the small files first and by themselves, so a refused or interrupted checkpoint upload cannot hold them back
     api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=".", allow_patterns=patterns,
-                      ignore_patterns=["**/snapshots/**", "**/checkpoint.pt"], commit_message=f"results at {stamp}")
+                      ignore_patterns=IGNORED, commit_message=f"results at {stamp}")
     if os.environ.get("LSAE_SAVE_CHECKPOINTS", "1") != "0":
         finished = [str(f.parent) for f in Path("runs").glob("il*/final.json") if f.parent.name.startswith(("il8-", "il14-"))]
         for run in sorted(finished):       # only finished runs: a checkpoint is 5 GB and is written once

@@ -386,6 +386,31 @@ def test_status_tells_a_run_under_way_from_one_that_was_interrupted_by_the_drive
     assert status(LSAE_DOWNSTREAM="0")[-2] == "SUMMARY 5 runs: all done"        # with the downstream tasks left out by the lead author
 
 
+def test_an_upload_takes_everything_the_lead_author_needs_and_leaves_checkpoints_behind(tmp_path, monkeypatch):
+    """What scripts/cluster/save.py selects from a checkout after a day of runs, by the library's own pattern rules:
+    every file of every run but its checkpoint, the logs with their history and the notes, the configs; and the
+    record it writes first (commit and diff, GPUs, the state of every run)."""
+    import importlib.util
+    from huggingface_hub.utils import filter_repo_objects
+    spec = importlib.util.spec_from_file_location("cluster_save", ROOT / "scripts" / "cluster" / "save.py")
+    save = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(save)
+    files = ["runs/il8-a-K1-s0/final.json", "runs/il8-a-K1-s0/behaviour.json", "runs/il8-a-K1-s0/metrics.jsonl", "runs/il8-a-K1-s0/metrics.parquet",
+             "runs/il8-a-K1-s0/config.yaml", "runs/il8-a-K1-s0/checkpoint.pt", "runs/il14-b-K1-s1/final.json", "runs/il14-b-K1-s1/behaviour.json",
+             "runs/il14-b-K1-s1/snapshots/step-000010.pt", "logs/day.log", "logs/queue-gpu0.log", "logs/il8-a-K1-s0.log", "logs/downstream-il8-a-K1-s0.log",
+             "logs/history/il8-a-K1-s0.20261209T000000Z.log", "logs/NOTES.md", "logs/skip.txt", "logs/save.log", "logs/check.log", "logs/day.alive",
+             "logs/git-state.txt", "logs/machine.txt", "logs/status.txt", "configs/cluster2/il8-a-K1-s0.yaml", ".env", "data/behaviour/mmlu.json",
+             "runs-check/il8-a-check-K1-s0/final.json", ".cache/huggingface/x", "results.tgz"]
+    sent = set(filter_repo_objects(files, allow_patterns=save.PATTERNS, ignore_patterns=save.IGNORED))
+    left = set(files) - sent
+    assert left == {"runs/il8-a-K1-s0/checkpoint.pt", "runs/il14-b-K1-s1/snapshots/step-000010.pt", "logs/day.alive", ".env", "data/behaviour/mmlu.json",
+                    "runs-check/il8-a-check-K1-s0/final.json", ".cache/huggingface/x", "results.tgz"}
+    monkeypatch.chdir(tmp_path)
+    save.record()                                                   # outside a checkout and without a GPU it still writes its three files
+    assert all((tmp_path / "logs" / name).exists() for name in ("git-state.txt", "machine.txt", "status.txt"))
+    assert (tmp_path / "logs" / "git-state.txt").read_text().startswith("commit ")
+
+
 def test_the_instruction_names_only_commands_and_files_that_exist():
     """scripts/cluster/README.md is what another person's agent follows: every path it names is in the repository and
     every start_here.sh command it gives is one the script accepts."""

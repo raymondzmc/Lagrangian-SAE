@@ -49,7 +49,7 @@ whoever you work for; they pass things on to the lead author.
    Tell the person which and why.
 8. **Finished** when the summary is `SUMMARY 72 runs: all done` (or every run is `done` or `set aside`). Then
    `bash scripts/cluster/start_here.sh save`, which must print `saved to the private dataset repository` and the
-   repository's name, and send what "When it has finished" lists.
+   repository's name. That upload carries everything ("When it has finished"); tell the person it is done.
 9. **If access ends first**, do step 8 for what has finished and say which runs are left.
 
 All 72 runs are wanted, each with its downstream tasks. If time forces a choice, the list's order is the priority:
@@ -295,16 +295,21 @@ These keep the results usable. If one of them seems to stand in the way, ask fir
 ## When it has finished
 
 `logs/day.log` ends with `all queues finished`, `saved` and a line for `results.tgz`, and `status` shows
-`SUMMARY 72 runs: all done`. Give the person, for the lead author:
+`SUMMARY 72 runs: all done`. Run `bash scripts/cluster/start_here.sh save` once more; it prints the repository's
+name.
 
-- the name of the dataset repository the results went to, as `save` printed it (`<account>/lsae-cluster`, private),
-- the output of `bash scripts/cluster/start_here.sh status`,
-- the commit (`git rev-parse HEAD`), the GPU model, and how many GPUs were used,
-- any run that did not finish or was set aside, with the last 40 lines of each attempt's log,
-- the `git diff`, if anything was changed, and `logs/NOTES.md`.
+**Nothing has to be sent by hand.** Every upload carries all of it to the lead author's private repository
+(`<account of the token>/lsae-cluster`): each run's `config.yaml`, `metrics.jsonl`, `metrics.parquet`, `final.json`
+and `behaviour.json`; everything under `logs/`, with the earlier attempts in `logs/history/` and your
+`logs/NOTES.md`; the configs; and three files each upload writes first: `logs/git-state.txt` (the commit and any
+change to tracked files), `logs/machine.txt` (the GPUs) and `logs/status.txt` (the state of every run).
+Checkpoints are not sent: nothing reads them once a run has its downstream scores.
 
-If access ends before the list does, send the same things for what has finished. What finished more than 20
-minutes before the end is already uploaded; run `save` once more if you still can.
+So the only message to the lead author is that it has finished, or how far it got, with anything worth knowing
+that is not already in `logs/NOTES.md`. Put what you would say into that file before the last `save`.
+
+If access ends before the list does, the same holds for what has finished. What finished more than 20 minutes
+before the end is already uploaded; run `save` once more if you still can.
 
 ## For the lead author: getting the results back
 

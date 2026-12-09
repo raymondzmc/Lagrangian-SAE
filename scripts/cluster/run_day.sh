@@ -92,6 +92,7 @@ if [ "$mode" = status ]; then
   exit 0
 fi
 if [ "$mode" = save ]; then
+  git rev-parse HEAD > /dev/null 2>&1 || git config --global --add safe.directory "$PWD" 2> /dev/null || true      # the upload records the commit
   if ! .venv/bin/python -c "import huggingface_hub" > /dev/null 2>&1; then      # a new container: the environment's interpreter lived in the old one
     bash scripts/remote/bootstrap.sh > logs/bootstrap-save.log 2>&1 || { echo "the environment could not be built for the upload: logs/bootstrap-save.log"; exit 1; }
   fi

@@ -1,30 +1,32 @@
-# Large models: state (8 Dec 2026, 23:36 UTC)
+# Large models: state (9 Dec 2026, 01:02 UTC)
 
 Plan: `2026-12-08-large-models.md`.
 
 ## Current step
 
-Qwen3-14B fits an 80 GB card after three settings that change nothing trained (fused Adam step, lean probe, sliced
-gradients): peak 69.2 GiB, 2.17 s an update. The seed-42 runs on Qwen3-14B are going out: two launched, four to
-follow when the first has passed step 800 without diverging.
+Qwen3-14B fits an 80 GB card (69 to 71 GiB, 2.1 to 2.2 s an update). At 3e-5 the method's run left 0.9 nats for 5.5 at
+step 600 and stayed there for 200 updates; the tracked cut-off's run was hit at the same step (to 2.1 nats) and was
+back at 1.05 by step 700. Both were stopped (logs kept: 964 and 746 steps) and started again at **2e-5**, the rate
+every arm on this model now takes.
 
 ## Running
 
-| Label | Machine | What | Launched (UTC) | Deadline | Price |
+| Label | Machine | What | Started (UTC) | Deadline | Price |
 |---|---|---|---|---|---|
-| `l14a` | 64837693, A100 SXM4 80 GB | `il14-joint-cut-track-…-K5120-s42` (the method, 128 a layer); training since 23:31 | 8 Dec 23:18 | 9 Dec 11:54 | $1.23 an hour |
-| `l14b` | 64842202, A100 SXM4 80 GB | check, then `il14-cutoff-track-…-K5120-s42` | 8 Dec 23:35 | 9 Dec 06:33 | $1.29 an hour |
+| `l14a` | 64837693, A100 SXM4 80 GB | `il14-joint-cut-track-…-corr2e-05-K5120-s42` (the method, 128 a layer) | 9 Dec 00:46 | 11:54 | $1.23 an hour |
+| `l14b` | 64842202, A100 SXM4 80 GB | `il14-cutoff-track-…-lr2e-05-K5120-s42` | 9 Dec 01:00 | 08:29 (moved from 06:33) | $1.29 an hour |
 
-Collectors (detached): `logs/collect-l14a.log`, `logs/collect-l14b.log`. Each run takes about 4.3 hours start to
-`final.json`; the deadlines allow 7 hours or more.
+A run is about 4.9 hours start to `final.json` (3.0 of updates, 1.2 of the probe, 0.7 of scoring). Collectors
+(detached): `logs/collect-l14a.log`, `logs/collect-l14b.log`.
 
 ## Next three actions
 
-1. At step 800 of `l14a` (about 00:15 UTC): count, multiplier, stability. If it has not diverged, launch `l14c`
-   and `l14d` (the method and the cut-off at 64 a layer) and the two top-k runs.
-2. Early read of every run at its step 400.
-3. As runs land: digests, postmortems, tables; then the cluster hand-over.
+1. At step 900 of `l14a` (about 01:55 UTC): is 2e-5 stable (no 50-step window above 2 nats)? If so, launch the
+   method and the cut-off at 64 a layer and the two top-k runs, each with a deadline of 7.5 hours.
+2. Early read of each run at its step 400 and step 900.
+3. As runs land: digests, postmortems, tables; then the cluster hand-over and the paper.
 
 ## Money
 
-Credit $50.69 at the start. Spent so far about $1.30 (the two checks and set-up). Planned: six runs at about $5.50.
+Credit $50.69 at the start. Spent so far about $5.20 (two checks, 1.6 and 1.3 machine-hours at 3e-5, set-up).
+Planned: six runs at about $6.20 each.

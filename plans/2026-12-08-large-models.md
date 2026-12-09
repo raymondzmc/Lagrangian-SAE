@@ -150,10 +150,10 @@ $4.80).
 add:
 
 1. The lost cut-off run again. Turns a training-KL difference of 5.2% into a test number. Predictable.
-2. Top-k in the stable recipe at 128 a layer on seed 42. The arm has not run clipped on either model. Its
-   first-recipe runs on Qwen3-8B that went through no excursion are 3.6% to 9.9% above the cut-off (seed 0 at 128:
-   0.5846 against 0.5641); it would have to gain more than 8% from the clip to reach the method. Unlikely, not
-   measured.
+2. Top-k in the stable recipe at 128 a layer on seed 42. The arm has not run clipped on either model. At 128 a
+   layer its two first-recipe runs that went through no excursion (seeds 0 and 1; highest 50-step mean 1.03 and 1.30
+   nats) scored 0.5846 and 0.6062, 3.6% and 9.9% above the cut-off of their seed; the method's 0.5390 on seed 42 is
+   7.8% below the lower of them. Unlikely to change the order, not measured.
 3. **The method on seed 0 at 64 a layer**: the cell that collapsed on the cluster on 5 Dec (count 6.41 times K,
    multiplier 192, the mask ending at 0.46 of its budget, 1.1149 against top-k's 0.7197). Its log shows both
    failures named since: the overshoot from the first updates, and gradients of norm 658 and 1,803 at steps 395 to

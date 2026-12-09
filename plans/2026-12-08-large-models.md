@@ -95,6 +95,33 @@ step 900 of the first run before the other four are launched.
 The tracked cut-off's run at 3e-5 was left to pass the same steps first, to see whether the event is the arm's or
 the rate's; what it showed is in the round log.
 
+## 2e-5 broke too; the cause is an unclipped Adam step, and every arm takes a clip (9 Dec, 02:10 UTC)
+
+The method at 2e-5 trained better than at 3e-5 to step 800 (0.67 to 0.75 nats) and then broke harder: step 807 at
+8.4 nats after one update with a gradient norm of 422, step 841 at 19.3 nats after one of 631, then 5.6 nats to step
+1,050, not recovering. The median gradient norm of an update is 4.9. So the rate was not the cause; it moved the
+event.
+
+What the logs of every model show, once looked for: about one update in a thousand has a gradient 20 to 200 times
+the median. On Qwen3-0.6B and 1.7B nothing follows. On Qwen3-8B the one top-k run that went to 3.9 nats had 331 and
+712 just before, and the seed that collapsed without tracking had 658 and 1,803 just before. On Qwen3-14B: 341 before
+the event at 3e-5, 422 and 631 before the two at 2e-5. No run here clips its gradient. Adam turns one such gradient
+into a step of about 3.2 times the rate on every entry it touches, in one direction, for about ten updates (about
+30 times the rate in all), which is why a lower rate moved the event and did not remove it. Why the larger models
+break after such an update and the smaller do not is not established; their outliers are larger against their
+medians (60 to 200 times, where Qwen3-0.6B's and 1.7B's largest are 24 to 29 times).
+
+**The change, for every arm on Qwen3-14B:** `optim.max_grad_norm: 10` (`improve.LARGE_CLIP`), the plain clip of an
+update's gradient norm. 10 is about twice the median and above 97% of updates at 2e-5 (steps 100 to 800: median
+4.9, 95% under 7.4, 3.0% above 10). The rate stays at 2e-5. Run names carry `-clip10`.
+
+This is a third change to the recipe on this model in one night, each made after seeing a run fail. It is not
+tuning for a lower KL: no run has finished, every arm takes each change, and each was the standard answer to what
+the log showed. But it does mean the recipe for Qwen3-14B was found on Qwen3-14B's own seed-42 training curves.
+
+For Qwen3-8B this opens a question that is the lead author's: its baselines ran without a clip, one of them through
+such an event, and the method's remaining seeds would be exposed to the same. See the hand-over.
+
 ## Settings on the large models
 
 The cluster's, unchanged on Qwen3-8B: the correction at 3e-5 for every arm (not tuned on either model; on Qwen3-14B

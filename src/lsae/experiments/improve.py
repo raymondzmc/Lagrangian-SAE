@@ -1094,11 +1094,11 @@ LEAN = ("il14",)     # models whose correction does not fit an 80 GB card with t
 # (1e-4 x 1,024 = 2e-5 x 5,120 = 0.10; Qwen3-8B at 3e-5 is 0.12, Qwen3-14B at 3e-5 is 0.15).
 LARGE_RATE = {"il8": CLUSTER_RATE, "il14": 2e-5}
 # The largest norm an update's gradient may have, every arm (9 Dec). On every model about one update in a thousand
-# has a gradient 20 to 360 times the median's norm; Adam, unclipped, turns one such gradient into a coherent step of
-# about 3 times the rate on every entry it touches for ten updates, and the wider the correction's matrices the more
-# that does: nothing visible on Qwen3-0.6B and 1.7B, single excursions and one collapse on Qwen3-8B (gradient norms
-# 331 to 1,803 at those steps against a median of 5 to 9), and on Qwen3-14B the method's run left 0.7 nats for 5.6
-# at step 840 at 2e-5 (gradient norm 631 against a median of 4.9) as it had at step 600 at 3e-5 (341). 10 is about
+# has a gradient 20 to 200 times the median's norm; Adam, unclipped, turns one such gradient into a coherent step of
+# about 3 times the rate on every entry it touches for ten updates. Nothing follows on Qwen3-0.6B and 1.7B (largest
+# 24 to 29 times the median); on Qwen3-8B one excursion and one collapse follow gradient norms of 331 to 1,803
+# (median 5 to 9); and on Qwen3-14B the method's run left 0.7 nats for 5.6 at step 840 at 2e-5 (gradient norm 631
+# against a median of 4.9) as it had at step 600 at 3e-5 (341). 10 is about
 # twice the median of an update on Qwen3-14B and above 97% of its updates (steps 100 to 800 at 2e-5: median 4.9,
 # 95% under 7.4). Qwen3-8B's runs, which are finished for the baselines, are left without it.
 LARGE_CLIP = {"il14": 10.0}

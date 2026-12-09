@@ -604,26 +604,29 @@ def repair() -> None:
                   for model, count, k, runs in REPAIR if final(runs["tracked"]) is not None and "eval_matched" in final(runs["tracked"]) and "eval" in final(runs["tracked"])) + ".")
 
 
-# ----------------------------------------------------------------------------------- Qwen3-14B (9 Dec; seed 42 on rented cards)
+# ----------------------------------------------------------------------------------- the stable recipe on the large models (9 Dec)
 
-LAYERS14 = 40
-ARMS14 = (("topk", "Top-k + correction", "il14-topk-rcorr-fresh-b1-lr2e-05-clip10"), ("cutoff", "Tracked cut-off + correction", "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10"),
-          ("form", "The method, cut-off tracked", "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10"))
-
-
-def run14(arm: str, count: int, seed: int) -> str:
-    return f"{dict((a, stem) for a, _, stem in ARMS14)[arm]}-K{count * LAYERS14}-s{seed}"
+STABLE = {"il14": ("Qwen3-14B", 40, "2e-05", "40 layers of 17,408 neurons; 20,000 contexts, four batches of one context an update; every arm's correction at 2e-5"),
+          "il8": ("Qwen3-8B", 36, "3e-05", "36 layers of 12,288 neurons; 20,000 contexts, two batches of two contexts an update; every arm's correction at 3e-5")}
+STABLE_ARMS = (("topk", "Top-k + correction", "topk-rcorr-fresh-b1-lr{rate}-clip10"), ("cutoff", "Tracked cut-off + correction", "cutoff-track-rcorr-fresh-b1-lr{rate}-clip10"),
+               ("form", "The method, cut-off tracked", "joint-cut-track-bw0.5-thr0.005-fresh-b1-corr{rate}-clip10"))
 
 
-def large14() -> None:
-    print("### Qwen3-14B (40 layers of 17,408 neurons; 20,000 contexts, four batches of one context an update; every arm's correction at 2e-5, every update's gradient norm clipped at 10)\n")
+def stable_run(test: str, arm: str, count: int, seed: int) -> str:
+    _, layers, rate, _ = STABLE[test]
+    return f"{test}-{dict((a, stem) for a, _, stem in STABLE_ARMS)[arm].format(rate=rate)}-K{count * layers}-s{seed}"
+
+
+def stable(test: str) -> None:
+    model, layers, _, setting = STABLE[test]
+    print(f"### {model} in the stable recipe ({setting}, every update's gradient norm clipped at 10)\n")
     print("The frozen model in half precision; the method with its cut-off following the batch. KL at exactly K; mask arms keep K "
           "neurons a token on average over tokens; top-k keeps the same count at every token. A cell is empty until its run has finished.\n")
     print("| Neurons a layer | Seed | Split | Top-k + correction | Tracked cut-off + correction | The method, cut-off tracked | Method against top-k | Method against the tracked cut-off | Tracked cut-off against top-k |")
     print("|---|---|---|---|---|---|---|---|---|")
-    for count in (64, 128):
+    for count in (32, 64, 128, 256):
         for seed in SEEDS:
-            f = {arm: final(run14(arm, count, seed)) for arm, _, _ in ARMS14}
+            f = {arm: final(stable_run(test, arm, count, seed)) for arm, _, _ in STABLE_ARMS}
             if not any(f.values()):
                 continue
             for split, get in (("validation", lambda x: x["validation_at_k"]["kl"]), ("test", lambda x: x["eval_matched"]["kl"])):
@@ -632,26 +635,29 @@ def large14() -> None:
                 against = lambda a, b: "-" if v[a] is None or v[b] is None else pct(v[a], v[b])          # noqa: E731
                 print(f"| {count} | {seed} | {split} | {cell('topk')} | {cell('cutoff')} | {cell('form')} | {against('form', 'topk')} | "
                       f"{against('form', 'cutoff')} | {against('cutoff', 'topk')} |")
-    print("\nThe count's control and the run's health (columns as in \"Where the method's runs trained\"; windows of 50 steps):\n")
-    print("| Run | Highest count in the first 1,000 steps (times K) | Highest multiplier there | Mean threshold at the end | Count over the last 500 steps (share of K) | Multiplier at the end | Scale solved at scoring | Validation KL at its own count | Its own count (share of K) | Highest 50-step mean of the training KL after step 100 (nats) | Peak memory (GiB) | Hours of training |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
-    for count in (64, 128):
+    print("\nThe count's control and the run's health (columns as in \"Where the method's runs trained\"; windows of 50 steps; the gradient norm is an update's before the clip):\n")
+    print("| Run | Highest count in the first 1,000 steps (times K) | Highest multiplier there | Mean threshold at the end | Count over the last 500 steps (share of K) | Multiplier at the end | Scale solved at scoring | Validation KL at its own count | Its own count (share of K) | Highest 50-step mean of the training KL after step 100 (nats) | Median and highest gradient norm after step 100 | Share of updates clipped | Peak memory (GiB) | Hours of training |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for count in (32, 64, 128, 256):
         for seed in SEEDS:
-            for arm, label, _ in ARMS14:
-                run = run14(arm, count, seed)
+            for arm, label, _ in STABLE_ARMS:
+                run = stable_run(test, arm, count, seed)
                 f = final(run)
                 if f is None:
                     continue
                 rows = [json.loads(line) for line in (RUNS / run / "metrics.jsonl").read_text().splitlines()]
                 late = [r["kl"] for r in rows if r["step"] >= 100]
                 worst = max(statistics.mean(late[i:i + 50]) for i in range(0, len(late) - 49, 50))
+                norms = sorted(r["grad_norm"] for r in rows if r["step"] >= 100)
+                more = (f" {worst:.2f} | {norms[len(norms) // 2]:.1f}, {norms[-1]:.0f} | {sum(n > 10 for n in norms) / len(norms):.3f} | "
+                        f"{f.get('peak_memory_gb') or float('nan'):.1f} | {f['train_seconds'] / 3600:.2f} |")
+                name = f"{model}, {count} a layer, seed {seed}, {label[0].lower() + label[1:]}"
                 if arm == "topk":      # no thresholds, no multiplier: its count is K at every token
-                    print(f"| Qwen3-14B, {count} a layer, seed {seed}, {label.lower()} | 1.00 | - | - | 1.00 | - | 1.000 | {f['validation'][-1]['kl']:.4f} | 1.00 | "
-                          f"{worst:.2f} | {f.get('peak_memory_gb') or float('nan'):.1f} | {f['train_seconds'] / 3600:.2f} |")
+                    print(f"| {name} | 1.00 | - | - | 1.00 | - | 1.000 | {f['validation'][-1]['kl']:.4f} | 1.00 |" + more)
                     continue
-                line = control_row(f"Qwen3-14B, {count} a layer, seed {seed}, {label.lower()}", run, count * LAYERS14)
+                line = control_row(name, run, count * layers)
                 if line is not None:
-                    print(line + f" {worst:.2f} | {f.get('peak_memory_gb') or float('nan'):.1f} | {f['train_seconds'] / 3600:.2f} |")
+                    print(line + more)
 
 
 if __name__ == "__main__":
@@ -662,8 +668,8 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["repair"]:        # only the repaired count control, for the report's marked block
         repair()
         raise SystemExit
-    if sys.argv[1:] == ["large14"]:       # only Qwen3-14B, for the report's marked block
-        large14()
+    if sys.argv[1:] in (["stable14"], ["stable8"]):       # one large model in the stable recipe, for the report's marked blocks
+        stable("il14" if sys.argv[1] == "stable14" else "il8")
         raise SystemExit
     print("# Improvement loop: tables\n")
     print("Generated by `scripts/improve_tables.py` from `runs/`. Test KL from the original model. Mask arms keep K neurons a token "
@@ -681,4 +687,5 @@ if __name__ == "__main__":
     qwen25()
     cluster8()
     repair()
-    large14()
+    stable("il8")
+    stable("il14")

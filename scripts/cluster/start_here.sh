@@ -12,8 +12,9 @@
 #   bash scripts/cluster/start_here.sh check      # the check only
 #
 # What it needs: Docker with the NVIDIA runtime (or Singularity/Apptainer, see below), GPUs of 80 GB or more with
-# nothing else on them (a Qwen3-8B run uses 76 GB, a Qwen3-14B run 71 GiB), about 300 GB of free disk here (60 GB
-# with LSAE_KEEP_CHECKPOINTS=0), internet access, and .env with HF_TOKEN.
+# nothing else on them (a Qwen3-14B run peaks at 66 to 71 GiB, a Qwen3-8B run at 46; with LSAE_FIRST8=1 a Qwen3-8B
+# run uses 76 GB), about 300 GB of free disk here (60 GB with LSAE_KEEP_CHECKPOINTS=0), internet access, and .env
+# with HF_TOKEN.
 #
 # What happens (second round, 9 Dec; the list and its order are scripts/cluster/plan.py): on Qwen3-8B and Qwen3-14B
 # the method with its cut-off following the batch, the tracked cut-off and top-k with the correction, every arm with
@@ -41,8 +42,12 @@
 #   README.md                                         the repository's layout and how a single run is started
 #
 # What was tested, on rented A100 80 GB cards on 8 and 9 Dec: both models' runs from these configs, start to
-# final.json (Qwen3-14B did not fit an 80 GB card before 8 Dec; it does now, see the plan). Not tested: this
-# wrapper's docker and Singularity commands with the new list, and many queues at once (the first round ran eight).
+# final.json (Qwen3-14B did not fit an 80 GB card before 8 Dec; it does now, see the plan); and at commit 155fd2e
+# "run_day.sh check" itself on one such card, inside the same base image: CHECK OK il8 (peak 45.7 GiB), CHECK OK il14
+# (69.2 GiB), and the saving step refusing for want of a token, as it should there. Short runs of the arms that had
+# not run on Qwen3-14B also passed (top-k at 128 a layer, and all three arms at 256). Not tested: this wrapper's
+# docker and Singularity commands with the new list, the upload with the new file patterns, and many queues at once
+# (the first round ran eight).
 # If the wrapper itself fails, start a container from the image by hand and run it inside (it then runs the stages
 # directly), or run scripts/cluster/run_day.sh check and full yourself. If runs fail with "out of memory",
 # something else is using the GPUs.
@@ -115,7 +120,7 @@ if command -v nvidia-smi > /dev/null 2>&1; then
   say "GPUs:"; nvidia-smi --query-gpu=index,name,memory.total,memory.used --format=csv,noheader
   small="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | awk '$1 < 79000' | wc -l)"
   busy="$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | awk '$1 > 2000' | wc -l)"
-  [ "$small" -gt 0 ] && { echo "PROBLEM: $small GPUs have under 80 GB; a run needs 71 to 76 GB"; problems=1; }
+  [ "$small" -gt 0 ] && { echo "PROBLEM: $small GPUs have under 80 GB; a Qwen3-14B run needs 71 GiB"; problems=1; }
   [ "$busy" -gt 0 ] && echo "WARNING: $busy GPUs already hold more than 2 GB; runs on them will run out of memory"
 fi
 free="$(df -BG --output=avail . | tail -1 | tr -dc '0-9')"

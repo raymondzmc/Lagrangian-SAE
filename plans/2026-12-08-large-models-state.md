@@ -1,4 +1,4 @@
-# Large models: state (9 Dec 2026, 07:15 UTC)
+# Large models: state (9 Dec 2026, 07:42 UTC)
 
 Plan: `2026-12-08-large-models.md`.
 
@@ -20,29 +20,29 @@ runs of 5 Dec: the method on Qwen3-8B at 64 a layer on seed 0, now with its cut-
 report of 8 Dec lists that as not known. It was chosen over a second run of the lost cut-off (its training curve is
 known) and over top-k at 128 on seed 42 (top-k has been the weakest arm on every model).
 
-## Running
+## Running (07:42 UTC)
 
 | Label | Machine | What | Started (UTC) | Deadline | Price |
 |---|---|---|---|---|---|
-| `l14a` | 64837693, A100 80 GB | Short fit checks of the Qwen3-14B arms that have not run in full (top-k at 128; top-k, the method and the cut-off at 256), until about 07:45. **Destroy by hand after.** | 07:13 | 11:54 | $1.23 an hour |
 | `l14c` | 64867176, A100 80 GB | Qwen3-14B, the method, 64 a layer, seed 42 (step 3,750 at 07:02) | 03:35 | 16:03 | $0.99 an hour |
 | `l14d` | 64867559, A100 80 GB | Qwen3-14B, the tracked cut-off, 64 a layer, seed 42 (step 3,990 at 07:02) | 03:38 | 16:06 | $1.07 an hour |
-| `l8a` | 64869011, A100 80 GB | Qwen3-8B, stable recipe, the method, 64 a layer, **seed 0** | 07:12 | 11:15 (moved from 09:51) | $1.13 an hour |
+| `l8a` | 64869011, A100 80 GB | Qwen3-8B, stable recipe, the method, 64 a layer, **seed 0** (step 219 at 07:38; count peak 1.27 K, multiplier peak 1.65) | 07:16 | 11:15 (moved from 09:51) | $1.13 an hour |
 
 Collectors (detached): `logs/collect-<label>.log`. `l8a`'s fetches and destroys. `l14c` and `l14d` will be "kept
 until the deadline" by their collectors when their one run ends (the second expected file will be missing): fetch
-by hand, verify, destroy by hand. `l14a` has no collector.
+by hand, verify, destroy by hand.
 
-Done and destroyed: `l14b` (Qwen3-14B cut-off at 128), `l8b` (dropped, see above), `l8c` (failed set-up, $0.11).
+Done and destroyed: `l14a` (Qwen3-14B method at 128; the cluster's check; the arm checks: all passed), `l14b`
+(Qwen3-14B cut-off at 128), `l8b` (dropped: its host restarted the container), `l8c` (failed set-up, $0.11).
 
 ## Next three actions
 
-1. About 07:45: read `logs/arms-check.log` on `l14a`, then destroy it and confirm the listing.
+1. About 07:50: the seed-0 run past steps 395 to 410, where it met gradients of 658 and 1,803 on 5 Dec.
 2. About 08:55: Qwen3-14B's 64-a-layer pair. Fetch, verify (`python scripts/improve_tables.py stable14`), digests,
    postmortems, destroy both by hand.
 3. About 10:20: the seed-0 run. Then the report, the hand-over and the paper.
 
 ## Money
 
-Credit $50.69 at the start, $13.83 at 07:05. The four machines cost $4.42 an hour together. Expected at the end
+Credit $50.69 at the start, $11.06 at 07:41. The three machines cost $3.19 an hour together. Expected at the end
 (about 10:30): about $5.

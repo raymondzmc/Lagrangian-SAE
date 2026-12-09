@@ -177,6 +177,11 @@ Qwen3-8B to a score. Both are in the cluster's list.
 Qwen3-8B itself. Not exercised there: the environment's installation and the token file's build (both were on the
 machine already; both ran on the cluster on 5 Dec from the same lines).
 
+**The arms that had not run on Qwen3-14B (07:13 to 07:40, the same machine).** Short runs (30 updates and a small
+scoring, the check's size) from `derive_cluster.py il14 120 --check --tracked`: top-k at 128 a layer peaks at 66.5
+GiB; at 256 a layer top-k 66.5, the method 69.2, the tracked cut-off 71.1. Every arm at the plan's largest count
+fits an 80 GB card with 8 GiB to spare. Logs: `logs/remote/l14a-checks/`. The machine was destroyed at 07:41.
+
 ## Settings on the large models
 
 The cluster's, unchanged on Qwen3-8B: the correction at 3e-5 for every arm (not tuned on either model; on Qwen3-14B

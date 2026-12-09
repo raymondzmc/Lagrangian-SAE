@@ -80,9 +80,25 @@ at 64 and 128 a layer (six runs, about $33). The method and the cut-off at 128 g
 the method's run has passed step 800 without diverging. What is left after the six is decided then, between a
 second seed of the thinnest comparison on Qwen3-14B and the seed that collapsed on Qwen3-8B.
 
+## 3e-5 is too large a step on Qwen3-14B (9 Dec, 00:40 UTC): every arm goes to 2e-5
+
+The method's first run at 128 a layer and 3e-5 (`il14-joint-cut-track-…-corr3e-05-K5120-s42`) trained normally to step
+580 (training KL 0.9 nats), then in 20 updates went to 4.7 and stayed between 4.9 and 5.5 nats for 200 updates
+(gradient norm 26 to 37 at the jump, 6 before), coming back to 1.3 by step 880. Through all of it the count stayed
+within 10% of K, the multiplier under 0.8 and the mean threshold at 1.01 to 1.03: this is the correction's step, not
+the count's control. It is the event the plan's "known risk" named, earlier and larger than the trigger written
+there (a window mean above 2 nats after step 1,500), so the rule was applied at step 900 and not waited for: the
+run was stopped (its log is kept, 964 steps) and the method was started again at 2e-5 on the same machine. Every arm
+on this model takes 2e-5 (`improve.LARGE_RATE`); nothing else changes. Whether 2e-5 is stable is itself checked at
+step 900 of the first run before the other four are launched.
+
+The tracked cut-off's run at 3e-5 was left to pass the same steps first, to see whether the event is the arm's or
+the rate's; what it showed is in the round log.
+
 ## Settings on the large models
 
-The cluster's, unchanged: the correction at 3e-5 for every arm (not tuned on either model), 20,000 contexts, 5,000
+The cluster's, unchanged on Qwen3-8B: the correction at 3e-5 for every arm (not tuned on either model; on Qwen3-14B
+2e-5 for every arm after the event described above), 20,000 contexts, 5,000
 updates of 4 contexts (Qwen3-14B: four batches of one context), the method's thresholds at 0.005, kernel 0.5, the
 same multiplier, `track_cut: 0.05` for the method and for the cut-off baseline. Nothing is tuned here; there is no
 money for a grid that every arm would have to be given.

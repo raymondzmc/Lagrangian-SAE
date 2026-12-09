@@ -32,7 +32,8 @@ def save() -> str:
     api = HfApi(token=token())
     repo = os.environ.get("LSAE_SAVE_REPO") or f"{api.whoami()['name']}/lsae-cluster"
     api.create_repo(repo, repo_type="dataset", private=True, exist_ok=True)
-    patterns = ["runs/il8-*/**", "runs/il14-*/**", "logs/**", "configs/cluster/**", "configs/cluster-check/**"]
+    patterns = ["runs/il8-*/**", "runs/il14-*/**", "logs/**", "configs/cluster/**", "configs/cluster-check/**",
+                "configs/cluster2/**", "configs/cluster2-check/**"]
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     # the small files first and by themselves, so a refused or interrupted checkpoint upload cannot hold them back
     api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=".", allow_patterns=patterns,

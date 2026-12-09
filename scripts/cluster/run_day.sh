@@ -1,37 +1,42 @@
 #!/usr/bin/env bash
-# Qwen3-8B on one machine with several 80 GB GPUs, inside the container of scripts/cluster/Dockerfile, from the
-# repository root:
+# Qwen3-8B and Qwen3-14B on one machine with several 80 GB GPUs, inside the container of scripts/cluster/Dockerfile,
+# from the repository root:
 #
-#   bash scripts/cluster/run_day.sh check     # about 30 minutes the first time: environment, token file, model, a short run with scoring, the upload
-#   nohup bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 &     # the day's queues, one per GPU
+#   bash scripts/cluster/run_day.sh check     # about 40 minutes the first time: environment, token file, both models, one short run of each with scoring, the upload
+#   nohup bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 &     # the queues, one per GPU
 #   bash scripts/cluster/run_day.sh status    # one line per run
 #   bash scripts/cluster/run_day.sh save      # send everything to a private Hugging Face dataset repository now
 #   bash scripts/cluster/run_day.sh pack      # results.tgz (no checkpoints), to copy a file by hand
 #
-# Each GPU works through its queue in order of priority: the method, top-k with the correction and the cut-off
-# baseline at 64 then 128 neurons a layer on seed 42, then seeds 0 and 1, then 32 and 256 a layer on seed 42. So
-# whatever has finished when access ends is the most important part. A finished run is never repeated: the command
-# can be started again after an interruption. Measured on an A100 80 GB: 4.4 s an update, about 6.5 hours a run at
-# 20,000 contexts, 76 of 80 GB of memory: nothing else may use these GPUs.
+# The runs and their order are scripts/cluster/plan.py (9 Dec): the method with its cut-off following the batch on
+# Qwen3-8B (its baselines ran on 5 to 7 Dec), and the method, the tracked cut-off and top-k on Qwen3-14B, at 64 and
+# 128 neurons a layer on three seeds, then 32 and 256 on seed 42. Runs that finished elsewhere are left out
+# (scripts/cluster/done.txt). The list is dealt to the GPUs in turn, so the first lines start first: whatever has
+# finished when access ends is the most important part. A finished run is never repeated: the command can be started
+# again after an interruption.
+#
+# Measured on an A100 80 GB. Qwen3-8B: 4.9 s an update, about 9.2 hours a run from start to its final.json (7.1 of
+# updates, 2 of scoring), 76 of 80 GB. Qwen3-14B (the frozen model in half precision, set here by LSAE_MODEL_DTYPE for
+# its runs): 2.2 s an update, about 4.9 hours a run, 69 to 71 GiB. Nothing else may use these GPUs.
 #
 # Saving: put HF_TOKEN (write permission) in .env at the repository root. "check" proves the upload works; "full"
-# uploads every 20 minutes while it runs and once more at the end, so nothing is lost when access ends.
+# uploads every 20 minutes while it runs and once more at the end, so nothing is lost when access ends. Checkpoints
+# (5 GB a Qwen3-8B run, 8.4 GB a Qwen3-14B run; about 240 GB for the whole list) stay on this machine unless
+# LSAE_SAVE_CHECKPOINTS=1, and are deleted as each run finishes with LSAE_KEEP_CHECKPOINTS=0 (for a short disk).
 #
-# Qwen3-14B does not fit an 80 GB card (out of memory at the first update, 29 Nov) and is left out; LSAE_WITH_14B=1
-# adds it on half of the GPUs, for a machine with more memory a card.
-#
-# Settings (environment variables): CONTEXTS8 (training contexts a run, 20000), SEEDS ("42 0 1"), HF_HOME (where
-# the model is downloaded, about 20 GB).
+# Settings (environment variables): CONTEXTS (training contexts a run, 20000), HF_HOME (where the models are
+# downloaded, about 50 GB).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 mode="${1:-check}"
 export LSAE_MIN_MBPS=0 PATH="$HOME/.local/bin:$PATH"
-CONTEXTS8="${CONTEXTS8:-20000}"; CONTEXTS14="${CONTEXTS14:-12000}"; SEEDS="${SEEDS:-42 0 1}"
+export LSAE_SAVE_CHECKPOINTS="${LSAE_SAVE_CHECKPOINTS:-0}"
+CONTEXTS="${CONTEXTS:-20000}"
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 mkdir -p logs
 
 if [ "$mode" = status ]; then
-  for d in configs/cluster/*.yaml; do
+  for d in $(cat logs/configs.txt 2> /dev/null); do
     n="$(basename "$d" .yaml)"
     if [ -f "runs/$n/final.json" ]; then echo "done     $n"
     elif [ -f "runs/$n/metrics.jsonl" ]; then echo "running  $n  $(tail -1 "runs/$n/metrics.jsonl" | cut -c1-120)"
@@ -55,44 +60,47 @@ bash scripts/remote/bootstrap.sh || { echo "environment failed"; exit 1; }
 gpus="$(nvidia-smi -L | wc -l)"
 echo "$(stamp) $gpus GPUs"
 
-out=configs/cluster
-flag=""
-if [ "$mode" = check ]; then out=configs/cluster-check; CONTEXTS8=120; CONTEXTS14=120; SEEDS=42; flag="--check"; fi
-# shellcheck disable=SC2086
-.venv/bin/python scripts/derive_cluster.py il8 "$CONTEXTS8" --seeds $SEEDS --out "$out" $flag > logs/configs8.txt || exit 1
-if [ "$mode" = full ]; then .venv/bin/python scripts/derive_cluster.py il8 "$CONTEXTS8" --seeds 42 --counts 32 256 --out "$out" >> logs/configs8.txt || exit 1; fi
-: > logs/configs14.txt
-if [ "${LSAE_WITH_14B:-0}" = 1 ]; then
-  # shellcheck disable=SC2086
-  .venv/bin/python scripts/derive_cluster.py il14 "$CONTEXTS14" --seeds $SEEDS --out "$out" $flag > logs/configs14.txt || exit 1
+if [ "$mode" = check ]; then
+  .venv/bin/python scripts/cluster/plan.py --check > logs/configs-check.txt || exit 1
+  list=logs/configs-check.txt
+else
+  .venv/bin/python scripts/cluster/plan.py --contexts "$CONTEXTS" > logs/configs.txt || exit 1
+  list=logs/configs.txt
 fi
+echo "$(stamp) $(wc -l < "$list") runs listed"
 
 echo "$(stamp) token file (about 10 minutes the first time)"
-bash scripts/remote/tokens_for.sh "$out"/*.yaml || { echo "token file failed: logs/tokens*.log"; exit 1; }
-echo "$(stamp) models"
+# shellcheck disable=SC2046
+bash scripts/remote/tokens_for.sh $(cat "$list") || { echo "token file failed: logs/tokens*.log"; exit 1; }
+echo "$(stamp) models (16 GB and 30 GB)"
 .venv/bin/python - <<'PY' || { echo "model download failed"; exit 1; }
 from huggingface_hub import snapshot_download
-import os
-for name in ("Qwen/Qwen3-8B",) + (("Qwen/Qwen3-14B",) if os.environ.get("LSAE_WITH_14B") == "1" else ()):
+for name in ("Qwen/Qwen3-8B", "Qwen/Qwen3-14B"):
     snapshot_download(name, allow_patterns=["*.json", "*.safetensors", "*.txt"])
     print("here:", name)
 PY
 
-launch() {   # launch <gpu> <dtype or ""> <config>...
-  local gpu="$1" dtype="$2"; shift 2
-  [ "$#" -eq 0 ] && return
-  CUDA_VISIBLE_DEVICES="$gpu" LSAE_MODEL_DTYPE="$dtype" nohup bash scripts/remote/queue.sh "$@" > "logs/queue-gpu$gpu.log" 2>&1 &
-  echo "$(stamp) GPU $gpu: $# runs, first $(basename "$1" .yaml)"
+one() {   # one <gpu> <config>: a run, with the frozen model in half precision if it is Qwen3-14B
+  local dtype="" n
+  n="$(basename "$2" .yaml)"
+  case "$n" in il14-*) dtype=bfloat16 ;; esac
+  CUDA_VISIBLE_DEVICES="$1" LSAE_MODEL_DTYPE="$dtype" bash scripts/remote/queue.sh "$2"
+  # a checkpoint is 5 to 8.4 GB and no table reads it: with LSAE_KEEP_CHECKPOINTS=0 a finished run's is deleted
+  if [ "${LSAE_KEEP_CHECKPOINTS:-1}" = 0 ] && [ -f "runs/$n/final.json" ]; then rm -f "runs/$n/checkpoint.pt"; fi
 }
 
 if [ "$mode" = check ]; then
-  n="$(basename "$(head -1 logs/configs8.txt)" .yaml)"
-  CUDA_VISIBLE_DEVICES=0 bash scripts/remote/queue.sh "$(head -1 logs/configs8.txt)" | tee logs/queue-check.log
-  if [ -f "runs/$n/final.json" ]; then
-    .venv/bin/python -c "import json; f = json.load(open('runs/$n/final.json')); print('CHECK OK $n: KL at K', round(f['eval_matched']['kl'], 3), '| train seconds', round(f['train_seconds']))"
-  else
-    echo "CHECK FAILED $n: tail of logs/$n.log"; tail -5 "logs/$n.log"
-  fi
+  : > logs/queue-check.log
+  for config in $(cat "$list"); do
+    n="$(basename "$config" .yaml)"
+    one 0 "$config" | tee -a logs/queue-check.log
+    if [ -f "runs/$n/final.json" ]; then
+      .venv/bin/python -c "import json; f = json.load(open('runs/$n/final.json')); print('CHECK OK ${n%%-*} $n: KL at K', round(f['eval_matched']['kl'], 3), '| train seconds', round(f['train_seconds']), '| peak memory GiB', round(f.get('peak_memory_gb') or 0, 1))"
+    else
+      echo "CHECK FAILED ${n%%-*} $n: tail of logs/$n.log"; tail -5 "logs/$n.log"
+    fi
+    mkdir -p runs-check && rm -rf "runs-check/$n" && mv "runs/$n" "runs-check/$n"    # a check's folder must not stand in for the run of the same name
+  done
   LSAE_SAVE_CHECKPOINTS=0 .venv/bin/python scripts/cluster/save.py && echo "CHECK OK saving" || echo "CHECK FAILED saving: results would stay on this machine"
   exit 0
 fi
@@ -100,15 +108,11 @@ fi
 nohup .venv/bin/python scripts/cluster/save.py --every 20 > logs/save.log 2>&1 &
 saver=$!
 
-first=$gpus
-if [ "${LSAE_WITH_14B:-0}" = 1 ]; then first=$((gpus / 2)); fi
-for ((g = 0; g < first; g++)); do
-  # shellcheck disable=SC2046
-  launch "$g" "" $(awk -v g="$g" -v n="$first" '(NR - 1) % n == g' logs/configs8.txt)
-done
-for ((g = first; g < gpus; g++)); do
-  # shellcheck disable=SC2046
-  launch "$g" bfloat16 $(awk -v g="$((g - first))" -v n="$((gpus - first))" '(NR - 1) % n == g' logs/configs14.txt)
+for ((g = 0; g < gpus; g++)); do
+  mine="$(awk -v g="$g" -v n="$gpus" '(NR - 1) % n == g' "$list")"
+  [ -z "$mine" ] && continue
+  ( for config in $mine; do one "$g" "$config"; done ) > "logs/queue-gpu$g.log" 2>&1 &
+  echo "$(stamp) GPU $g: $(echo "$mine" | wc -l) runs, first $(basename "$(echo "$mine" | head -1)" .yaml)"
 done
 for job in $(jobs -p); do [ "$job" = "$saver" ] || wait "$job"; done
 echo "$(stamp) all queues finished"

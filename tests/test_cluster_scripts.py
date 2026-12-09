@@ -201,6 +201,7 @@ case "$1" in
     for last; do :; done                                   # the run's folder is the last argument
     case " $* " in *" --quick "*) out=quick-behaviour.json ;; *) out=behaviour.json ;; esac
     case "$last" in *"${STUB_FAIL_DOWNSTREAM:-nothing}"*) echo "downstream broke"; exit 1 ;; esac
+    case " $* " in *" --batch-tokens "*) ;; *) [ "${STUB_OOM:-}" = 1 ] && { echo "torch.OutOfMemoryError: CUDA out of memory."; exit 1; } ;; esac
     echo '{"benchmarks": {}, "seconds": 1}' > "$last/$out" ;;
   scripts/cluster/save.py) case " $* " in *" --every "*) exec sleep 300 ;; *) echo "saved to the private dataset repository stub/lsae-cluster" ;; esac ;;
   *) cat > /dev/null 2>&1 < /dev/stdin || true ;;
@@ -269,6 +270,14 @@ def test_the_driver_takes_every_run_to_its_downstream_scores_one_queue_a_gpu(wor
     assert not (repo / "logs" / "day.alive").exists()                         # the driver's sign of life goes with it
     lines = day(work, "status").stdout.splitlines()
     assert lines[-2] == "SUMMARY 5 runs: all done" and lines[-1].startswith("DRIVER not running")
+
+
+def test_downstream_tasks_that_run_out_of_gpu_memory_are_tried_once_more_with_smaller_batches(work):
+    repo = work[0]
+    assert day(work, "full", STUB_OOM="1").returncode == 0
+    assert all((repo / "runs" / n / "behaviour.json").exists() for n in RUNS)
+    assert "once more with smaller batches" in (repo / "logs" / "queue-gpu0.log").read_text()
+    assert len(list((repo / "logs" / "history").glob(f"downstream-{RUNS[0]}.*.log"))) == 1          # the failed pass's output is kept
 
 
 def test_only_the_gpus_named_or_given_by_the_scheduler_are_used(work):

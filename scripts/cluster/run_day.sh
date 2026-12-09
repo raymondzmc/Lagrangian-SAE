@@ -168,7 +168,7 @@ PY
 fi
 
 downstream() {   # downstream <gpu> <run name> [--quick]: the downstream tasks on a finished run's checkpoint
-  local n="$2" model out="behaviour.json"
+  local gpu="$1" n="$2" quick="${3:-}" model out="behaviour.json"
   [ "${LSAE_DOWNSTREAM:-1}" = 0 ] && return 0
   [ "${3:-}" = --quick ] && out="quick-behaviour.json"
   [ -f "runs/$n/final.json" ] || return 0
@@ -177,9 +177,17 @@ downstream() {   # downstream <gpu> <run name> [--quick]: the downstream tasks o
   case "$n" in il8-*) model=Qwen/Qwen3-8B ;; il14-*) model=Qwen/Qwen3-14B ;; *) return 0 ;; esac
   if [ -f "logs/downstream-$n.log" ]; then mv "logs/downstream-$n.log" "logs/history/downstream-$n.$(date -u +%Y%m%dT%H%M%SZ).log"; fi
   echo "$(stamp) start downstream $n"
-  if ( source scripts/remote/threads.sh; export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
-       CUDA_VISIBLE_DEVICES="$1" LSAE_MODEL_DTYPE="" .venv/bin/python scripts/behaviour.py --model "$model" --reuse-scale --reference-cache data/behaviour ${3:-} "runs/$n" ) > "logs/downstream-$n.log" 2>&1 \
-     && [ -f "runs/$n/$out" ]; then
+  score() {   # score [more arguments]: one pass over the downstream tasks
+    ( source scripts/remote/threads.sh; export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
+      CUDA_VISIBLE_DEVICES="$gpu" LSAE_MODEL_DTYPE="" .venv/bin/python scripts/behaviour.py --model "$model" --reuse-scale --reference-cache data/behaviour $quick "$@" "runs/$n" ) > "logs/downstream-$n.log" 2>&1
+  }
+  score
+  if [ ! -f "runs/$n/$out" ] && grep -qi "out of memory" "logs/downstream-$n.log"; then      # a card with less room than the one this was sized on
+    mv "logs/downstream-$n.log" "logs/history/downstream-$n.$(date -u +%Y%m%dT%H%M%SZ).log"
+    echo "$(stamp) downstream $n ran out of GPU memory: once more with smaller batches"
+    score --batch-tokens 2048
+  fi
+  if [ -f "runs/$n/$out" ]; then
     echo "$(stamp) done downstream $n"
   else
     echo "$(stamp) FAILED downstream $n"

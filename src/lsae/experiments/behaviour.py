@@ -186,6 +186,9 @@ def summarise(t: dict, seed: int = 0) -> dict:
 # ------------------------------------------------------------------------------------------- benchmarks
 
 
+BATCH_TOKENS = 8192      # padded tokens a batch of the benchmark passes; scripts/behaviour.py --batch-tokens lowers it on a card short of memory
+
+
 def _batches(sequences: list[list[int]], max_tokens: int):
     """Indices of ``sequences`` in batches of similar length, at most ``max_tokens`` padded tokens each."""
     order = sorted(range(len(sequences)), key=lambda i: len(sequences[i]))
@@ -202,12 +205,12 @@ def _batches(sequences: list[list[int]], max_tokens: int):
 
 
 @torch.no_grad()
-def continuation_logprobs(arm, items: list[tuple[list[int], list[int]]], device: str, max_tokens: int = 8192) -> list[float]:
+def continuation_logprobs(arm, items: list[tuple[list[int], list[int]]], device: str, max_tokens: int | None = None) -> list[float]:
     """Summed log-probability of each continuation after its context (right-padded batches: a causal model's
     padding after a sequence changes nothing before it)."""
     sequences = [c + x for c, x in items]
     out = [0.0] * len(items)
-    for batch in _batches(sequences, max_tokens):
+    for batch in _batches(sequences, max_tokens or BATCH_TOKENS):
         longest = max(len(sequences[i]) for i in batch)
         tokens = torch.zeros(len(batch), longest, dtype=torch.long)
         for row, i in enumerate(batch):
@@ -221,9 +224,9 @@ def continuation_logprobs(arm, items: list[tuple[list[int], list[int]]], device:
 
 
 @torch.no_grad()
-def last_position_logprobs(arm, contexts: list[list[int]], ids: list[int], device: str, max_tokens: int = 8192) -> list[list[float]]:
+def last_position_logprobs(arm, contexts: list[list[int]], ids: list[int], device: str, max_tokens: int | None = None) -> list[list[float]]:
     out = [None] * len(contexts)
-    for batch in _batches(contexts, max_tokens):
+    for batch in _batches(contexts, max_tokens or BATCH_TOKENS):
         longest = max(len(contexts[i]) for i in batch)
         tokens = torch.zeros(len(batch), longest, dtype=torch.long)
         for row, i in enumerate(batch):

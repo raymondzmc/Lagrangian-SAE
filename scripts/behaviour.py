@@ -51,8 +51,11 @@ def main() -> None:
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--dtype", default=None, help="the frozen model's precision (e.g. bfloat16); by default the first run's, from model.dtype in its config.yaml")
     parser.add_argument("--reference-cache", type=Path, default=None, help="a folder in which the unmodified model's benchmark answers are kept and reused (they depend on the model, its precision and the data only; 20 minutes on Qwen3-14B)")
+    parser.add_argument("--batch-tokens", type=int, default=None, help="padded tokens a batch of the benchmark passes (8192); lower it when a pass runs out of GPU memory. The scores do not depend on it")
     parser.add_argument("--reuse-scale", action="store_true", help="take a run's scale from its final.json (eval_matched.gate_scale: solved on the same rows by the same procedure) instead of solving it again")
     args = parser.parse_args()
+    if args.batch_tokens is not None:
+        B.BATCH_TOKENS = args.batch_tokens
     if args.dtype is None and args.runs:      # a run is scored on the model as it trained on it: the large models' runs hold it in half precision
         import yaml
         args.dtype = (yaml.safe_load((args.runs[0] / "config.yaml").read_text()).get("model") or {}).get("dtype")

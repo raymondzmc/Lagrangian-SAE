@@ -12,6 +12,44 @@ produces the full tables for the two large models: **45 training runs**, each on
 You start one script; it checks the machine, runs everything, and uploads the results as it goes. Nothing is
 analysed here and nothing needs to be copied by hand.
 
+## The procedure, start to finish
+
+If you are an agent asked to "run the Qwen3-8B and Qwen3-14B experiments", this is the whole job. Do the steps in
+order. Each says how you know it is done. The sections below hold the details each step points to.
+
+1. **Read this file to the end.**
+2. **Look at the machine and say what you found.** `nvidia-smi` (how many GPUs, 80 GB each, anything on them),
+   `df -h .`, and which of `docker`, `apptainer`, `singularity`, `sbatch` exist. If `sbatch` exists and `nvidia-smi`
+   shows no GPU, you are on a login node: the runs go through the scheduler ("Under a scheduler"). Ask the person
+   you work for only what they alone can supply: the token, and for a scheduler the partition, account and time
+   limit. Done when you can name the way you will start it.
+3. **Get the code and the token in place.** Clone, or `git pull` in an existing clone while nothing is running.
+   The person puts the token in `.env`; check it without showing it: `grep -c '^HF_TOKEN=.' .env` prints `1`.
+4. **Start** ("Start"). Done when the check has printed its three `CHECK OK` lines and the script has printed
+   `started` (with `foreground` under a scheduler: when `logs/day.log` has a line for each GPU's queue).
+5. **Wait, and look about once an hour**: `bash scripts/cluster/start_here.sh status`. Its last line is
+   `SUMMARY <N> runs: <a> done, <b> running, <c> failed, <d> stopped, <e> waiting`. A run takes 2.5 to 5 hours, so
+   nothing changes in minutes; do not poll more often. If your harness can wake you when a background command
+   ends, wait on the file instead of sleeping in the foreground:
+   `timeout 6h bash -c 'until grep -q "all queues finished" logs/day.log 2> /dev/null; do sleep 300; done'`.
+   Otherwise tell the person when you will look again. Tell them when the first runs finish and whenever a run
+   fails.
+6. **When the queues have ended with runs `failed` or `stopped`** (nothing `running`, `logs/day.log` ends with
+   `all queues finished` or the job is gone): read the end of each failed run's log, act on "When something goes
+   wrong", then give the start command again. It repeats only the runs without a `final.json`. Stop repeating a run
+   that has failed three times, or twice in the same way on a free GPU, and list it in your report.
+7. **Finished** when the last line of `status` is `SUMMARY <N> runs: all done`. Then
+   `bash scripts/cluster/start_here.sh save`, check that the last line of `logs/save.log` says `saved`, and send
+   what "When it has finished" lists.
+8. **If access ends first**, do step 7 for what has finished and say which runs are left.
+
+All 45 runs are wanted. If time forces a choice, the list's order is the priority: rows 1 to 3 of the table under
+"What runs" are the paper's three-seed tables (33 runs); row 4 is the sweep over budgets on one seed (12 runs) and
+comes last for that reason. Do not reorder the list to get there; it is already in that order.
+
+Decisions that are the lead author's, not yours: leaving runs out, changing their order, fewer training contexts,
+GPUs under 80 GB, two runs on one GPU, or repeating a run that finished.
+
 ## What you need
 
 - A machine with several GPUs of **80 GB or more**, with nothing else running on them. A Qwen3-14B run peaks at 66
@@ -51,7 +89,7 @@ from its first step.
 Other commands:
 
 ```bash
-bash scripts/cluster/start_here.sh status       # one line per run: done, running (with its last logged step), waiting
+bash scripts/cluster/start_here.sh status       # one line per run (done, running, failed, stopped, waiting), a SUMMARY line, the last uploads
 bash scripts/cluster/start_here.sh save         # upload everything now
 bash scripts/cluster/start_here.sh stop         # stop the runs; finished ones are kept
 bash scripts/cluster/start_here.sh check        # the check only
@@ -116,7 +154,17 @@ of the first round (5 Dec) were 2.4 times faster than an A100 on Qwen3-8B.
 
 ## While it runs
 
-Look with `bash scripts/cluster/start_here.sh status`. Files, all under the checkout:
+Look with `bash scripts/cluster/start_here.sh status`. Each run of the list is in one of five states:
+
+| State | Meaning |
+|---|---|
+| `done` | its `final.json` is written |
+| `running` | it has begun and its process is alive (the line ends with its last logged update) |
+| `failed` | its queue logged `FAILED` for it since the last start; the reason is at the end of `logs/<run name>.log` |
+| `stopped` | it had begun and has no process now: it was interrupted, and starts again from its first update at the next start |
+| `waiting` | not begun |
+
+Files, all under the checkout:
 
 | File | What it holds |
 |---|---|

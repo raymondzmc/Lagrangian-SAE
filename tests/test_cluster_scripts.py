@@ -138,6 +138,37 @@ def test_an_unknown_command_prints_the_usage_and_starts_nothing(checkout):
     assert calls(checkout) == []
 
 
+def test_status_gives_each_run_one_state_and_a_summary_line_that_says_when_all_are_done(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "scripts" / "cluster").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts" / "cluster" / "run_day.sh", repo / "scripts" / "cluster" / "run_day.sh")
+    (repo / "logs").mkdir()
+
+    def status() -> list[str]:
+        done = subprocess.run([bash, "scripts/cluster/run_day.sh", "status"], cwd=repo, capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, done.stderr
+        return done.stdout.splitlines()
+
+    assert status() == ["SUMMARY no list yet: the runs have not been started (logs/configs.txt is missing)"]
+    names = ["il8-a-K1-s0", "il8-b-K1-s0", "il8-c-K1-s0", "il8-d-K1-s0", "il8-e-K1-s0"]
+    (repo / "logs" / "configs.txt").write_text("".join(f"configs/cluster2/{n}.yaml\n" for n in names))
+    for n in names[:4]:
+        (repo / "runs" / n).mkdir(parents=True)
+        (repo / "runs" / n / "metrics.jsonl").write_text('{"step": 7, "kl": 1.0}\n')
+    (repo / "runs" / names[0] / "final.json").write_text("{}\n")                       # a: finished
+    old = time.time() - 3 * 3600                                                       # c: begun, then nothing for three hours
+    os.utime(repo / "runs" / names[2] / "metrics.jsonl", (old, old))
+    (repo / "logs" / "queue-gpu0.log").write_text(f"2026-12-09T00:00:00Z start {names[3]}\n2026-12-09T00:01:00Z FAILED {names[3]}\n")   # d: failed
+    lines = status()
+    assert [line.split()[0] for line in lines[:5]] == ["done", "running", "stopped", "failed", "waiting"]
+    assert '"step": 7' in lines[1] and f"logs/{names[3]}.log" in lines[3]
+    assert lines[5] == "SUMMARY 5 runs: 1 done, 1 running, 1 failed, 1 stopped, 1 waiting"
+    for n in names:
+        (repo / "runs" / n).mkdir(parents=True, exist_ok=True)
+        (repo / "runs" / n / "final.json").write_text("{}\n")
+    assert status()[-1] == "SUMMARY 5 runs: all done"
+
+
 def test_the_instruction_names_only_commands_and_files_that_exist():
     """scripts/cluster/README.md is what another person's agent follows: every path it names is in the repository and
     every start_here.sh command it gives is one the script accepts."""
@@ -158,4 +189,9 @@ def test_the_instruction_names_only_commands_and_files_that_exist():
     left = [n for n in names if n not in plan.done()]
     assert int(re.search(r"\*\*(\d+) training runs\*\*", text).group(1)) == len(left)
     assert f"The full list has {len(names)} runs; {len(names) - len(left)} of them are left out" in text
+    sweep = [n for n in left if n.rsplit("-K", 1)[1].split("-")[0] in ("1152", "9216", "1280", "10240")]      # 32 and 256 a layer
+    assert f"All {len(left)} runs are wanted" in text
+    assert f"three-seed tables ({len(left) - len(sweep)} runs)" in text and f"one seed ({len(sweep)} runs)" in text
+    rows = [int(a) + int(b or 0) for a, b in re.findall(r"^\| \d \| (\d+)(?: \+ (\d+))? \|", text, flags=re.M)]
+    assert sum(rows) == len(left) and rows[-1] == len(sweep)
     assert (ROOT / "scripts" / "cluster" / "CLAUDE.md").read_text().count("scripts/cluster/README.md") >= 1

@@ -39,13 +39,36 @@ stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 mkdir -p logs
 
 if [ "$mode" = status ]; then
-  for d in $(cat logs/configs.txt 2> /dev/null); do
+  # One line per run of the list, then one SUMMARY line. A run is:
+  #   done     its final.json is there
+  #   failed   its queue logged FAILED for it since the last start (the reason is at the end of logs/<run>.log)
+  #   running  it has begun and its process is alive, or its log of updates changed in the last 5 minutes
+  #   stopped  it has begun, has no process and no recent update: it was interrupted, and starts again from its
+  #            first update at the next start. (Seen from inside another container a run's process is not visible,
+  #            and a run being scored, which writes nothing for 20 to 40 minutes, then shows as stopped: use
+  #            "start_here.sh status" on the host.)
+  #   waiting  not begun
+  [ -f logs/configs.txt ] || { echo "SUMMARY no list yet: the runs have not been started (logs/configs.txt is missing)"; exit 0; }
+  total=0; done_n=0; failed_n=0; running_n=0; stopped_n=0; waiting_n=0
+  for d in $(cat logs/configs.txt); do
     n="$(basename "$d" .yaml)"
-    if [ -f "runs/$n/final.json" ]; then echo "done     $n"
-    elif [ -f "runs/$n/metrics.jsonl" ]; then echo "running  $n  $(tail -1 "runs/$n/metrics.jsonl" | cut -c1-120)"
-    else echo "waiting  $n"; fi
+    total=$((total + 1))
+    if [ -f "runs/$n/final.json" ]; then
+      echo "done     $n"; done_n=$((done_n + 1))
+    elif grep -qsh "FAILED $n\$" logs/queue-gpu*.log; then
+      echo "failed   $n  (logs/$n.log)"; failed_n=$((failed_n + 1))
+    elif [ -f "runs/$n/metrics.jsonl" ]; then
+      if pgrep -f "lsae.run .*/$n.yaml" > /dev/null 2>&1 || [ -n "$(find "runs/$n/metrics.jsonl" -mmin -5 2> /dev/null)" ]; then
+        echo "running  $n  $(tail -1 "runs/$n/metrics.jsonl" | cut -c1-120)"; running_n=$((running_n + 1))
+      else
+        echo "stopped  $n  (no process and no update in the last 5 minutes)"; stopped_n=$((stopped_n + 1))
+      fi
+    else
+      echo "waiting  $n"; waiting_n=$((waiting_n + 1))
+    fi
   done
-  grep -h "FAILED" logs/queue-gpu*.log 2> /dev/null
+  if [ "$done_n" -eq "$total" ]; then echo "SUMMARY $total runs: all done"
+  else echo "SUMMARY $total runs: $done_n done, $running_n running, $failed_n failed, $stopped_n stopped, $waiting_n waiting"; fi
   exit 0
 fi
 if [ "$mode" = save ]; then

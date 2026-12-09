@@ -225,4 +225,4 @@ else
   exit 1
 fi
 echo "  progress:  bash scripts/cluster/start_here.sh status"
-echo "  expected:  a Qwen3-8B run takes about 3.5 hours and a Qwen3-14B run about 5 on A100-class GPUs, downstream tasks included; the whole list about 40 hours on 8 of them; every 20 minutes what exists is uploaded"
+echo "  expected:  a Qwen3-8B run takes about 3.5 hours and a Qwen3-14B run about 6 on A100-class GPUs, downstream tasks included; the whole list about 45 hours on 8 of them; every 20 minutes what exists is uploaded"

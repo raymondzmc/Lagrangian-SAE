@@ -36,7 +36,7 @@ whoever you work for; they pass things on to the lead author.
 5. **Keep notes** in `logs/NOTES.md` from the start: how you started it (engine, variables, a scheduler's job id),
    each failure and what you did about it. A later session, yours or another's, begins by reading that file.
 6. **Wait, and look about once an hour**: `bash scripts/cluster/start_here.sh status`. Read the two lines that
-   start with `SUMMARY` and `DRIVER`. A run takes 3 to 5 hours, so nothing changes in minutes; do not poll more
+   start with `SUMMARY` and `DRIVER`. A run takes 3.5 to 6 hours, so nothing changes in minutes; do not poll more
    often. If your harness can wake you when a background command ends, wait on the file:
    `timeout 6h bash -c 'until grep -q "all queues finished" logs/day.log 2> /dev/null; do sleep 300; done'`.
    Otherwise tell the person when you will look again. Tell them when the first runs finish and whenever one fails.
@@ -150,7 +150,7 @@ LSAE_ENGINE=host LSAE_KEEP_CHECKPOINTS=0 bash scripts/cluster/start_here.sh fore
   (`scancel <job id>`).
 - When a time limit cuts the job, the runs in progress are lost (up to 5 hours of each GPU's work) and start again
   in the next job. Ask for the longest limit you can, and submit again each time `status` shows
-  `DRIVER not running` with runs left. With 4 GPUs the whole list is about 75 hours.
+  `DRIVER not running` with runs left. With 4 GPUs the whole list is about 85 hours.
 
 ### No container
 
@@ -187,8 +187,9 @@ In a run's name, `K` is the number of neurons kept per token over all layers (12
 ### How long
 
 Measured on an A100 80 GB, from a run's start to its `final.json`: 2.5 to 3.1 hours for Qwen3-8B, about 4.4 for
-Qwen3-14B. The downstream tasks add an estimated 20 to 40 minutes a run. All 72 are then about 300 GPU-hours on
-such cards: about 40 hours on 8 of them, about 75 on 4. The cards of the first round (5 Dec) were 2.4 times faster
+Qwen3-14B. The downstream tasks add about 1.3 hours to a Qwen3-14B run (measured in part: its per-token passes
+alone take 55 minutes) and an estimated half hour to a Qwen3-8B run. All 72 are then about 330 GPU-hours on such
+cards: about 45 hours on 8 of them, about 85 on 4. The cards of the first round (5 Dec) were 2.4 times faster
 than an A100 on Qwen3-8B.
 
 ## While it runs
@@ -233,7 +234,7 @@ A healthy run:
 - Single updates with a `kl` of 2 or 3 and a `grad_norm` in the hundreds happen a few times a run and pass within
   an update or two. That is expected; the gradient is clipped.
 - After the last update there are 20 to 40 minutes with no new line in `metrics.jsonl` while the run is scored,
-  and as long again for its downstream tasks. It is not hung.
+  and then up to an hour and a half for its downstream tasks (Qwen3-14B). It is not hung.
 
 For comparison, seed 42 on rented A100s (test KL at exactly K, `eval_matched.kl` in `final.json`):
 

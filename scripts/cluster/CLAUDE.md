@@ -20,7 +20,7 @@ The rules that matter most, repeated here so that they are in front of you:
   smallest one and keep the `git diff` for the lead author.
 - Start it detached, because the command takes about 45 minutes to return:
   `mkdir -p logs; LSAE_KEEP_CHECKPOINTS=0 nohup bash scripts/cluster/start_here.sh > logs/start.log 2>&1 &`
-  (under a scheduler: `... start_here.sh foreground` inside the job). The whole list takes about 40 hours on 8
+  (under a scheduler: `... start_here.sh foreground` inside the job). The whole list takes about 45 hours on 8
   A100-class GPUs. Look with `bash scripts/cluster/start_here.sh status` about once an hour, not in a loop of short
   checks; the line `SUMMARY ... all done` is what "finished" means, and `DRIVER not running` with runs left means
   the start command is needed again. The README's section "The procedure, start to finish" is the order of work,

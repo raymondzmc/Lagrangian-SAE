@@ -201,7 +201,8 @@ case "$1" in
     for last; do :; done                                   # the run's folder is the last argument
     case " $* " in *" --quick "*) out=quick-behaviour.json ;; *) out=behaviour.json ;; esac
     case "$last" in *"${STUB_FAIL_DOWNSTREAM:-nothing}"*) echo "downstream broke"; exit 1 ;; esac
-    case " $* " in *" --batch-tokens "*) ;; *) [ "${STUB_OOM:-}" = 1 ] && { echo "torch.OutOfMemoryError: CUDA out of memory."; exit 1; } ;; esac
+    echo "$*" >> downstream-calls.txt
+    case " $* " in *" --batch-tokens 1024 "*) ;; *) [ "${STUB_OOM:-}" = 1 ] && { echo "torch.OutOfMemoryError: CUDA out of memory."; exit 1; } ;; esac
     echo '{"benchmarks": {}, "seconds": 1}' > "$last/$out" ;;
   scripts/cluster/save.py) case " $* " in *" --every "*) exec sleep 300 ;; *) echo "saved to the private dataset repository stub/lsae-cluster" ;; esac ;;
   *) cat > /dev/null 2>&1 < /dev/stdin || true ;;
@@ -278,6 +279,9 @@ def test_downstream_tasks_that_run_out_of_gpu_memory_are_tried_once_more_with_sm
     assert all((repo / "runs" / n / "behaviour.json").exists() for n in RUNS)
     assert "once more with smaller batches" in (repo / "logs" / "queue-gpu0.log").read_text()
     assert len(list((repo / "logs" / "history").glob(f"downstream-{RUNS[0]}.*.log"))) == 1          # the failed pass's output is kept
+    made = (repo / "downstream-calls.txt").read_text().splitlines()
+    assert all("--batch-tokens 4096" in c for c in made if "il8-" in c and "1024" not in c)      # the large models start below the default
+    assert all("--batch-tokens 2048" in c for c in made if "il14-" in c and "1024" not in c)
 
 
 def test_only_the_gpus_named_or_given_by_the_scheduler_are_used(work):

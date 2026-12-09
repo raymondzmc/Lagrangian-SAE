@@ -364,6 +364,49 @@ def repair(report: Report, out: Path) -> None:
     write(out, "repair_control", tabular("lrrrrrr", head, lines))
 
 
+def large(report: Report, out: Path) -> None:
+    """Qwen3-8B and Qwen3-14B in the stable recipe: test KL at exactly k by seed. Where a baseline has not run in that
+    recipe on Qwen3-8B, its first-recipe run of the same seed stands in, marked with a dagger."""
+    lines = []
+    for model in ("Qwen3-8B", "Qwen3-14B"):
+        header, body = report.table(f"{model} in the stable recipe", index=0)
+        same = {(r[0], r[1]): r for r in body if r[col(header, "Split")] == "test"}
+        first = {}
+        if model == "Qwen3-8B":
+            other, rows = report.table(f"{model} in the stable recipe", index=2)
+            first = {(r[0], r[1]): {"topk": (r[col(other, "Top-k, first recipe")], r[col(other, "Stable method against first-recipe top-k")]),
+                                    "cutoff": (r[col(other, "Tracked cut-off, first recipe")], r[col(other, "Stable method against first-recipe cut-off")])}
+                     for r in rows}
+        if lines:
+            lines.append("\\midrule")
+        for n, key in enumerate(same):
+            r = same[key]
+            cells = {}
+            for arm, column, against in (("topk", "Top-k + correction", "Method against top-k"), ("cutoff", "Tracked cut-off + correction", "Method against the tracked cut-off")):
+                value, change = r[col(header, column)], r[col(header, against)]
+                if value == "-" and key in first and first[key][arm][0] != "-":
+                    value, change = first[key][arm][0] + "$^{\\dagger}$", first[key][arm][1] + "$^{\\dagger}$"
+                cells[arm] = (tex(value) if value != "-" else "--", tex(change) if change != "-" else "--")
+            lines.append([model.replace("Qwen3-", "") if n == 0 else "", key[0], key[1], cells["topk"][0], cells["cutoff"][0],
+                          f"\\textbf{{{r[col(header, 'The method, cut-off tracked')]}}}", cells["topk"][1], cells["cutoff"][1]])
+    head = ["Model", "$k$", "Seed", "Top-$k$", "Cut-off", "LNM, tracked", "vs.\\ top-$k$", "vs.\\ cut-off"]
+    write(out, "large", tabular("lrrcccrr", head, lines))
+    lines = []
+    for model in ("Qwen3-8B", "Qwen3-14B"):
+        header, body = report.table(f"{model} in the stable recipe", index=1)
+        if lines and body:
+            lines.append("\\midrule")
+        for r in body:
+            label = name(r[0]).replace(", the method, cut-off tracked", ", LNM").replace(", tracked cut-off + correction", ", tracked cut-off").replace(" + correction", "")
+            norms = r[col(header, "Median and highest gradient norm after step 100")].split(", ")
+            lines.append([label, *(tex(r[col(header, c)]).replace("-", "--") if r[col(header, c)] == "-" else tex(r[col(header, c)])
+                                   for c in ("Highest count in the first 1,000 steps (times K)", "Highest multiplier there", "Count over the last 500 steps (share of K)", "Scale solved at scoring",
+                                                                    "Highest 50-step mean of the training KL after step 100 (nats)")),
+                          norms[0], norms[1], f"{100 * float(r[col(header, 'Share of updates clipped')]):.1f}", r[col(header, "Peak memory (GiB)")], r[col(header, "Hours of training")]])
+    head = ["Run", "Peak count / $K$", "Peak $\\lambda$", "Final count / $K$", "Scale $s$", "Worst 50-step KL", "Median $\\|g\\|$", "Max $\\|g\\|$", "Clipped (\\%)", "Peak GiB", "Hours"]
+    write(out, "large_control", tabular("lrrrrrrrrrr", head, lines))
+
+
 def long_runs(report: Report, out: Path) -> None:
     header, body = report.table("160,000 contexts at 128 a layer")
     lines = [[r[0], name(r[1]).replace(" + trained correction", "").replace("Cut-off, kept calibrated", "Tracked cut-off"),
@@ -409,10 +452,11 @@ def figure(report: Report, out: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=Path("Lagrangian-Neural-Mask"))
+    parser.add_argument("--report", type=Path, default=REPORT)
     args = parser.parse_args()
-    report = Report()
+    report = Report(args.report)
     for build in (main_kl, fixed_kl, ablation, behaviour, qwen8, probing, circuits, published, dictionaries, pilot,
-                  qwen8_training, long_runs, repair, figure):
+                  qwen8_training, long_runs, repair, large, figure):
         build(report, args.out)
 
 

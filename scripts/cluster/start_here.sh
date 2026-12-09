@@ -1,61 +1,33 @@
 #!/usr/bin/env bash
-# Qwen3-8B and Qwen3-14B on a machine with several 80 GB GPUs, in one command, from a clone of this repository on the host:
+# Qwen3-8B and Qwen3-14B on a machine with several 80 GB GPUs, in one command, from a clone of this repository:
 #
 #   git clone -b rewrite/pipeline https://github.com/raymondzmc/Lagrangian-SAE.git lsae && cd lsae
-#   echo "HF_TOKEN=<the token you were sent>" > .env
-#   bash scripts/cluster/start_here.sh            # checks the machine, builds the container, runs the 40-minute check,
-#                                                 # and only if that passes starts the runs in the background
+#   # put the token you were sent in .env as one line, HF_TOKEN=..., and: chmod 600 .env
+#   mkdir -p logs
+#   LSAE_KEEP_CHECKPOINTS=0 nohup bash scripts/cluster/start_here.sh > logs/start.log 2>&1 &
+#       checks the machine, builds the container, runs the 45-minute check, and only if that passes starts the
+#       runs in the background and waits until their queues have begun
 #
-#   bash scripts/cluster/start_here.sh status     # one line per run, and the last uploads
+#   bash scripts/cluster/start_here.sh status     # one line per run, a SUMMARY line, a DRIVER line, the last uploads
 #   bash scripts/cluster/start_here.sh save       # upload everything now (it also happens every 20 minutes and at the end)
-#   bash scripts/cluster/start_here.sh stop       # stop the runs (finished ones are kept; "start_here.sh" resumes the rest)
+#   bash scripts/cluster/start_here.sh stop       # stop the runs on this machine (finished ones are kept)
 #   bash scripts/cluster/start_here.sh check      # the check only
-#   bash scripts/cluster/start_here.sh foreground # the same as no argument, but the runs stay in this shell until they
-#                                                 # end: for a scheduler's job script (sbatch and the like)
+#   bash scripts/cluster/start_here.sh foreground # as no argument, but the runs stay in this shell until they end:
+#                                                 # for a scheduler's job script (sbatch and the like)
 #
-# The instruction for the person or agent running this, with what to expect, what to do when something fails and
-# what not to change: scripts/cluster/README.md.
+# THE INSTRUCTION is scripts/cluster/README.md: what the machine needs, how to start under a scheduler or without a
+# container, what the runs are and how long they take, what a healthy run looks like, what to do for each failure,
+# what must not be changed, and what to send back. This header does not repeat it.
 #
-# What it needs: Docker with the NVIDIA runtime (or Singularity/Apptainer, see below), GPUs of 80 GB or more with
-# nothing else on them (a Qwen3-14B run peaks at 66 to 71 GiB, a Qwen3-8B run at 46; with LSAE_FIRST8=1 a Qwen3-8B
-# run uses 76 GB), about 300 GB of free disk here (60 GB with LSAE_KEEP_CHECKPOINTS=0), internet access, and .env
-# with HF_TOKEN.
+# In short: 72 training runs (three arms, four budgets, three seeds, two models; scripts/cluster/plan.py), each
+# followed by its downstream tasks, one queue a GPU; results go to the private Hugging Face dataset
+# <account of the token>/lsae-cluster every 20 minutes. The command can be given again after any interruption: a
+# finished run is never repeated, and a second copy is refused while the first is alive.
 #
-# What happens (second round, 9 Dec; the list and its order are scripts/cluster/plan.py): on Qwen3-8B and Qwen3-14B
-# the method with its cut-off following the batch, the tracked cut-off and top-k with the correction, every arm with
-# its gradient clipped and the frozen model in half precision (the first round's Qwen3-8B runs, which were not
-# clipped, stay as the record of the first recipe); 64 and 128 neurons a layer on three seeds, then 32 and 256 on
-# seed 42; less the runs that have finished elsewhere (scripts/cluster/done.txt). About 45 runs; the hours are in
-# plans/2026-12-08-large-models.md. LSAE_FIRST8=1 runs Qwen3-8B as first planned instead (the method only, not
-# clipped). The list is dealt to the GPUs in order of priority. Results go to the private Hugging Face dataset
-# <account of the token>/lsae-cluster every 20 minutes, so whatever has finished when access ends is safe. Nothing
-# has to be copied by hand. Get it back with:
-#   hf download <account>/lsae-cluster --repo-type dataset --local-dir .
-#
-# If something fails: the message names the log to read. The command can always be run again; a finished run is
-# never repeated. With Claude Code in this repository, ask it to read this file and the documents below.
-#
-# Documents (paths from the repository root)
-#   scripts/cluster/plan.py                           the runs and their order
-#   scripts/cluster/run_day.sh                        what runs inside the container: stages, queues, settings
-#   scripts/cluster/save.py                           the upload
-#   scripts/cluster/Dockerfile                        the container
-#   src/lsae/experiments/improve.py                   large_configs(): the runs' settings (end of the file)
-#   plans/2026-12-08-large-models.md                  why these runs, what was checked on rented cards first, the rules
-#   plans/2026-11-27-improvement-loop-report.md       what the method is, every result so far, caveats
-#   runs/INDEX.md, runs/SCHEMA.md                     one line per earlier run; what each logged quantity means
-#   README.md                                         the repository's layout and how a single run is started
-#
-# What was tested, on rented A100 80 GB cards on 8 and 9 Dec: both models' runs from these configs, start to
-# final.json (Qwen3-14B did not fit an 80 GB card before 8 Dec; it does now, see the plan); and at commit 155fd2e
-# "run_day.sh check" itself on one such card, inside the same base image: CHECK OK il8 (peak 45.7 GiB), CHECK OK il14
-# (69.2 GiB), and the saving step refusing for want of a token, as it should there. Short runs of the arms that had
-# not run on Qwen3-14B also passed (top-k at 128 a layer, and all three arms at 256). Not tested: this wrapper's
-# docker and Singularity commands with the new list, the upload with the new file patterns, and many queues at once
-# (the first round ran eight).
-# If the wrapper itself fails, start a container from the image by hand and run it inside (it then runs the stages
-# directly), or run scripts/cluster/run_day.sh check and full yourself. If runs fail with "out of memory",
-# something else is using the GPUs.
+# Settings (environment variables): LSAE_KEEP_CHECKPOINTS=0 (delete a run's checkpoint once its downstream tasks are
+# scored), LSAE_GPUS="0 1 2" (use only these GPUs), LSAE_ENGINE (docker, apptainer, singularity or host; remembered
+# in logs/engine), LSAE_DOWNSTREAM=0 (leave the downstream tasks out; the lead author's decision), LSAE_FIRST8=1
+# (Qwen3-8B as first planned: the method only, not clipped), LSAE_IMAGE and LSAE_CONTAINER (Docker names).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 mode="${1:-all}"
@@ -65,9 +37,16 @@ base="pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime"
 say() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 mkdir -p logs
 
+case "$mode" in
+  all|foreground|check|status|save|stop) ;;
+  *) echo "usage: bash scripts/cluster/start_here.sh [status|save|stop|check|foreground]   (no argument: check, then start the runs in the background)"; exit 1 ;;
+esac
+
 # ---------------------------------------------------------------- how commands are run in the container
 # LSAE_ENGINE chooses: docker, apptainer, singularity, or host (no container: the stages run in this shell and build
 # their own Python environment in .venv; needs git, curl, Linux on x86-64 and an NVIDIA driver that runs CUDA 12.6).
+# The choice of the first start is kept in logs/engine, so that status, save and stop need not be told it again.
+if [ -z "${LSAE_ENGINE:-}" ] && [ -s logs/engine ]; then LSAE_ENGINE="$(cat logs/engine)"; fi
 case "${LSAE_ENGINE:-}" in
   docker|apptainer|singularity) engine="$LSAE_ENGINE" ;;
   host|inside) engine=inside ;;
@@ -85,10 +64,16 @@ case "${LSAE_ENGINE:-}" in
     fi ;;
   *) echo "LSAE_ENGINE is '$LSAE_ENGINE': use docker, apptainer, singularity or host"; exit 1 ;;
 esac
+# what a container is given of this shell's settings
+envs=(-e CONTEXTS -e LSAE_FIRST8 -e LSAE_SAVE_CHECKPOINTS -e LSAE_KEEP_CHECKPOINTS -e LSAE_SAVE_REPO -e LSAE_DOWNSTREAM -e LSAE_GPUS -e LSAE_STAGGER_SECONDS -e LSAE_MIN_FREE_GB)
 
-inside() {   # inside <command>...: in the foreground
+inside() {   # inside <label> <command>...: in the foreground; the label names the container, so that stop finds it
+  local label="$1"
+  shift
   case "$engine" in
-    docker) docker run --rm --gpus all --ipc=host -v "$PWD":/workspace/lsae -w /workspace/lsae -e LSAE_FIRST8 -e LSAE_DOWNSTREAM "$image" "$@" ;;
+    docker)
+      docker rm -f "$name-$label" > /dev/null 2>&1
+      docker run --rm --name "$name-$label" --gpus all --ipc=host -v "$PWD":/workspace/lsae -w /workspace/lsae "${envs[@]}" "$image" "$@" ;;
     inside) "$@" ;;
     *) "$engine" exec --nv --bind "$PWD":/workspace/lsae --pwd /workspace/lsae lsae.sif "$@" ;;
   esac
@@ -104,15 +89,17 @@ build() {
         say "building lsae.sif (untested path)"
         printf 'Bootstrap: docker\nFrom: %s\n%%post\n  apt-get update -qq && apt-get install -y -qq git curl ca-certificates\n' "$base" > logs/lsae.def
         "$engine" build --fakeroot lsae.sif logs/lsae.def > logs/sif-build.log 2>&1 \
-          || { echo "building lsae.sif failed (logs/sif-build.log): it needs --fakeroot or root, to install git and curl in the image"; exit 1; }
+          || { echo "building lsae.sif failed (logs/sif-build.log): it needs --fakeroot or root, to install git and curl in the image. Without that right, use LSAE_ENGINE=host"; exit 1; }
       fi ;;
   esac
 }
 
-case "$mode" in
-  all|foreground|check|status|save|stop) ;;
-  *) echo "usage: bash scripts/cluster/start_here.sh [status|save|stop|check|foreground]   (no argument: check, then start the runs in the background)"; exit 1 ;;
-esac
+# The driver of the runs touches logs/day.alive every minute (scripts/cluster/run_day.sh): fresh means the runs are
+# being driven, from this machine, a container or another node of the same file system.
+driven() {
+  [ -n "$(find logs/day.alive -mmin -3 2> /dev/null)" ] && return 0
+  [ "$engine" = docker ] && [ -n "$(docker ps -q -f "name=^${name}$" 2> /dev/null)" ]
+}
 
 # ---------------------------------------------------------------- the short commands
 if [ "$mode" = status ]; then
@@ -122,32 +109,58 @@ if [ "$mode" = status ]; then
   exit 0
 fi
 if [ "$mode" = stop ]; then
+  found=0
   if [ "$engine" = docker ]; then
-    docker rm -f "$name" > /dev/null 2>&1 && say "stopped"
-  else   # the loop that hands out the runs first, or it would start each queue's next run
-    for pattern in "scripts/cluster/run_day.sh full" "scripts/remote/queue.sh" "lsae.run" "scripts/cluster/save.py --every"; do pkill -f "$pattern"; done
-    say "stopped"
+    for c in "$name" "$name-check" "$name-save"; do docker rm -f "$c" > /dev/null 2>&1 && found=1; done
+  else   # the driver first, or it would start each queue's next run; the patterns are this job's own command lines
+    for pattern in "scripts/cluster/run_day.sh (full|check)" "scripts/remote/queue.sh configs/cluster2" "lsae.run configs/cluster2" \
+                   "scripts/cluster/save.py --every" "scripts/behaviour.py --model Qwen/Qwen3-"; do
+      pkill -f "$pattern" && found=1
+    done
   fi
+  rm -f logs/day.alive
+  if [ "$found" = 1 ]; then say "stopped (finished runs are kept; the start command continues with the rest)"
+  else say "nothing of this job was running on this machine. Under a scheduler the runs are in a job on another node: cancel that job (scancel <job id>)."; fi
   exit 0
 fi
 if [ "$mode" = save ]; then
   build
-  inside bash scripts/cluster/run_day.sh save
+  inside save bash scripts/cluster/run_day.sh save
   exit $?
 fi
 
+# ---------------------------------------------------------------- one copy at a time
+if driven; then
+  echo "the runs are already going in this checkout (logs/day.alive was touched in the last 3 minutes, or the container $name is up)."
+  echo "  look:  bash scripts/cluster/start_here.sh status"
+  echo "  end:   bash scripts/cluster/start_here.sh stop    (under a scheduler: cancel the job)"
+  echo "Nothing was started."
+  exit 1
+fi
+if [ "$engine" = inside ]; then echo host > logs/engine; else echo "$engine" > logs/engine; fi
+
 # ---------------------------------------------------------------- the machine
 problems=0
-command -v nvidia-smi > /dev/null 2>&1 || { echo "PROBLEM: nvidia-smi is not here"; problems=1; }
+sel=()
+[ -n "${LSAE_GPUS:-}" ] && sel=(-i "$(echo "$LSAE_GPUS" | tr -s ' ' ',')")
+command -v nvidia-smi > /dev/null 2>&1 || { echo "PROBLEM: nvidia-smi is not here (on a scheduler's login node, start this from a job: see scripts/cluster/README.md)"; problems=1; }
 if command -v nvidia-smi > /dev/null 2>&1; then
-  say "GPUs:"; nvidia-smi --query-gpu=index,name,memory.total,memory.used --format=csv,noheader
-  small="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | awk '$1 < 79000' | wc -l)"
-  busy="$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | awk '$1 > 2000' | wc -l)"
-  [ "$small" -gt 0 ] && { echo "PROBLEM: $small GPUs have under 80 GB; a Qwen3-14B run needs 71 GiB"; problems=1; }
+  say "GPUs:"; nvidia-smi ${sel[@]+"${sel[@]}"} --query-gpu=index,name,memory.total,memory.used --format=csv,noheader
+  count="$(nvidia-smi ${sel[@]+"${sel[@]}"} --query-gpu=memory.total --format=csv,noheader,nounits | wc -l | tr -d ' ')"
+  small="$(nvidia-smi ${sel[@]+"${sel[@]}"} --query-gpu=memory.total --format=csv,noheader,nounits | awk '$1 < 79000' | wc -l | tr -d ' ')"
+  busy="$(nvidia-smi ${sel[@]+"${sel[@]}"} --query-gpu=memory.used --format=csv,noheader,nounits | awk '$1 > 2000' | wc -l | tr -d ' ')"
+  [ "$count" -gt 0 ] || { echo "PROBLEM: no GPU is visible"; problems=1; }
+  [ "$small" -gt 0 ] && { echo "PROBLEM: $small GPUs have under 80 GB; a Qwen3-14B run needs 71 GiB (LSAE_GPUS=\"0 1 ...\" names the GPUs to use, if only some are large enough)"; problems=1; }
   [ "$busy" -gt 0 ] && echo "WARNING: $busy GPUs already hold more than 2 GB; runs on them will run out of memory"
+  memory="$(awk '/MemTotal/ {print int($2 / 1048576)}' /proc/meminfo 2> /dev/null)"
+  if [ -n "$memory" ] && [ "$memory" -lt $((count * 48)) ]; then
+    echo "WARNING: $memory GB of host memory for $count GPUs. A run needs up to 60 GB for a minute while it builds its model (4 GB after), and the queues start two minutes apart for that reason. If runs die with no error in their log, use fewer GPUs (LSAE_GPUS) or more memory."
+  fi
 fi
-free="$(df -BG --output=avail . | tail -1 | tr -dc '0-9')"
-[ "${free:-0}" -lt 300 ] && [ "${LSAE_KEEP_CHECKPOINTS:-1}" != 0 ] && echo "WARNING: ${free:-?} GB free here; the runs write about 480 GB of checkpoints beside 50 GB of models (start with LSAE_KEEP_CHECKPOINTS=0 to delete each run's checkpoint as it finishes; no table reads them)"
+free="$(df -Pk . | awk 'NR == 2 {print int($4 / 1048576)}')"
+need=540
+[ "${LSAE_KEEP_CHECKPOINTS:-1}" = 0 ] && need=130
+[ "${free:-0}" -lt "$need" ] && echo "WARNING: ${free:-?} GB free here; the whole list needs about $need GB (130 with LSAE_KEEP_CHECKPOINTS=0, which deletes a run's checkpoint once its downstream tasks are scored; 540 without). A run is not started with under 20 GB free."
 grep -Eq '^HF_TOKEN=.+' .env 2> /dev/null || { echo "PROBLEM: no HF_TOKEN in .env at the repository root: results could not be saved off this machine"; problems=1; }
 [ "$problems" -eq 0 ] || exit 1
 
@@ -158,7 +171,7 @@ if { [ "$mode" = all ] || [ "$mode" = foreground ]; } && [ -f logs/check2-passed
   say "the check passed before ($(cat logs/check2-passed)); not repeated"
 else
   say "check: environment, token file, the two models (16 and 30 GB), the downstream tasks' data, one short run of each model with its downstream tasks, the upload; about 45 minutes; log in logs/check.log"
-  inside bash scripts/cluster/run_day.sh check > logs/check.log 2>&1
+  inside check bash scripts/cluster/run_day.sh check > logs/check.log 2>&1
   grep "CHECK" logs/check.log
   if grep -q "CHECK OK il8" logs/check.log && grep -q "CHECK OK il14" logs/check.log && grep -q "CHECK OK saving" logs/check.log \
      && { [ "${LSAE_DOWNSTREAM:-1}" = 0 ] || { grep -q "CHECK OK downstream il8" logs/check.log && grep -q "CHECK OK downstream il14" logs/check.log; }; }; then
@@ -170,12 +183,11 @@ fi
 [ "$mode" = check ] && exit 0
 
 if [ "$mode" = foreground ]; then
-  say "running the day's runs in this shell until they end; progress in logs/day.log and with: bash scripts/cluster/start_here.sh status"
+  say "running the runs in this shell until they end; progress in logs/day.log and with: bash scripts/cluster/start_here.sh status"
   case "$engine" in
     docker)
-      docker rm -f "$name" > /dev/null 2>&1
-      docker run --rm --name "$name" --gpus all --ipc=host -v "$PWD":/workspace/lsae -w /workspace/lsae \
-        -e CONTEXTS -e LSAE_FIRST8 -e LSAE_SAVE_CHECKPOINTS -e LSAE_KEEP_CHECKPOINTS -e LSAE_SAVE_REPO -e LSAE_DOWNSTREAM "$image" \
+      docker rm "$name" > /dev/null 2>&1      # a stopped one of an earlier start
+      docker run --rm --name "$name" --gpus all --ipc=host -v "$PWD":/workspace/lsae -w /workspace/lsae "${envs[@]}" "$image" \
         bash -c 'bash scripts/cluster/run_day.sh full > logs/day.log 2>&1' ;;
     inside) bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 ;;
     *) "$engine" exec --nv --bind "$PWD":/workspace/lsae --pwd /workspace/lsae lsae.sif bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 ;;
@@ -185,16 +197,32 @@ if [ "$mode" = foreground ]; then
   exit "$status"
 fi
 
-say "starting the day's runs in the background"
+say "starting the runs in the background"
+day=""
 case "$engine" in
   docker)
-    docker rm -f "$name" > /dev/null 2>&1
-    docker run -d --name "$name" --gpus all --ipc=host -v "$PWD":/workspace/lsae -w /workspace/lsae \
-      -e CONTEXTS -e LSAE_FIRST8 -e LSAE_SAVE_CHECKPOINTS -e LSAE_KEEP_CHECKPOINTS -e LSAE_SAVE_REPO -e LSAE_DOWNSTREAM "$image" \
+    docker rm "$name" > /dev/null 2>&1      # a stopped one of an earlier start
+    docker run -d --name "$name" --gpus all --ipc=host -v "$PWD":/workspace/lsae -w /workspace/lsae "${envs[@]}" "$image" \
       bash -c 'bash scripts/cluster/run_day.sh full > logs/day.log 2>&1' > /dev/null || { echo "the container did not start"; exit 1; } ;;
-  inside) nohup bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 < /dev/null & ;;
-  *) nohup "$engine" exec --nv --bind "$PWD":/workspace/lsae --pwd /workspace/lsae lsae.sif bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 < /dev/null & ;;
+  inside) nohup bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 < /dev/null & day=$! ;;
+  *) nohup "$engine" exec --nv --bind "$PWD":/workspace/lsae --pwd /workspace/lsae lsae.sif bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 < /dev/null & day=$! ;;
 esac
-say "started. It needs no terminal: you can log out."
+going() { if [ "$engine" = docker ]; then [ -n "$(docker ps -q -f "name=^${name}$" 2> /dev/null)" ]; else kill -0 "$day" 2> /dev/null; fi; }
+say "waiting for the queues to begin (the environment, the list, the models and the data are looked at first: a few minutes)"
+began=""
+for _ in $(seq 1 240); do      # up to 20 minutes
+  if grep -q "GPU .*: .* runs, first" logs/day.log 2> /dev/null; then began=1; break; fi
+  going || break
+  sleep 5
+done
+if [ -n "$began" ]; then
+  grep "GPU .*: .* runs, first" logs/day.log
+  say "the queues are running. It needs no terminal: you can log out."
+elif going; then
+  say "still preparing after 20 minutes (logs/day.log); it needs no terminal. Look again with status."
+else
+  echo "the runs did not start; the last lines of logs/day.log:"; tail -5 logs/day.log
+  exit 1
+fi
 echo "  progress:  bash scripts/cluster/start_here.sh status"
-echo "  expected:  first results after about 3 hours (Qwen3-8B) and 5 hours (Qwen3-14B) on A100-class GPUs, the whole list after about a day on 8 of them; every 20 minutes what exists is uploaded"
+echo "  expected:  a Qwen3-8B run takes about 3.5 hours and a Qwen3-14B run about 5 on A100-class GPUs, downstream tasks included; the whole list about 40 hours on 8 of them; every 20 minutes what exists is uploaded"

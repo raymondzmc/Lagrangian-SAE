@@ -24,23 +24,36 @@ case "$1" in
     echo "CHECK OK downstream il8 a-run: mmlu agreement 0.9"
     [ "${STUB_CHECK:-ok}" = nodown ] || echo "CHECK OK downstream il14 a-run: mmlu agreement 0.9"
     [ "${STUB_CHECK:-ok}" = nosave ] && echo "CHECK FAILED saving: results would stay on this machine" || echo "CHECK OK saving" ;;
-  full) sleep "${STUB_SECONDS:-0.3}"; echo "all queues finished"; exit "${STUB_EXIT:-0}" ;;
+  full) [ "${STUB_NOSTART:-}" = 1 ] && { echo "environment failed"; exit 1; }
+        echo "2026-12-09T00:00:00Z GPU 0: 1 runs, first a-run"; sleep "${STUB_SECONDS:-0.3}"; echo "all queues finished"; exit "${STUB_EXIT:-0}" ;;
   status) echo "done     a-run" ;;
   save) echo "saved" ;;
 esac
 """
 
 NVIDIA_SMI = """#!/usr/bin/env bash
-# a stand-in for nvidia-smi: two GPUs of ${STUB_GPU_MB:-81559} MiB with ${STUB_USED_MB:-0} MiB in use
+# a stand-in for nvidia-smi: GPU 0 of ${STUB_GPU_MB:-81559} MiB and GPU 1 of ${STUB_GPU1_MB:-81559}, ${STUB_USED_MB:-0} MiB in use;
+# "-i 0" shows the first only, "-L" lists them
+one=1
+case "$*" in *"-i 0 "*) one=0 ;; esac
 case "$*" in
-  *index,name,memory.total,memory.used*) echo "0, Stub GPU, ${STUB_GPU_MB:-81559} MiB, ${STUB_USED_MB:-0} MiB"; echo "1, Stub GPU, ${STUB_GPU_MB:-81559} MiB, ${STUB_USED_MB:-0} MiB" ;;
-  *memory.total*) echo "${STUB_GPU_MB:-81559}"; echo "${STUB_GPU_MB:-81559}" ;;
-  *memory.used*) echo "${STUB_USED_MB:-0}"; echo "${STUB_USED_MB:-0}" ;;
+  -L) echo "GPU 0: Stub"; echo "GPU 1: Stub" ;;
+  *index,name,memory.total,memory.used*) echo "0, Stub GPU, ${STUB_GPU_MB:-81559} MiB, ${STUB_USED_MB:-0} MiB"; [ $one = 1 ] && echo "1, Stub GPU, ${STUB_GPU1_MB:-81559} MiB, ${STUB_USED_MB:-0} MiB" ;;
+  *memory.total*) echo "${STUB_GPU_MB:-81559}"; [ $one = 1 ] && echo "${STUB_GPU1_MB:-81559}" ;;
+  *memory.used*) echo "${STUB_USED_MB:-0}"; [ $one = 1 ] && echo "${STUB_USED_MB:-0}" ;;
 esac
+exit 0
 """
 
 DF = """#!/usr/bin/env bash
-printf ' Avail\\n %sG\\n' "${STUB_FREE_GB:-500}"
+# a stand-in for "df -Pk .": ${STUB_FREE_GB:-900} GB available
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/stub 9999999999 1 $(( ${STUB_FREE_GB:-900} * 1048576 )) 1% /"
+"""
+
+DOCKER = """#!/usr/bin/env bash
+echo "$*" >> "$STUB_DOCKER_LOG"
+exit 1
 """
 
 
@@ -61,12 +74,14 @@ def checkout(tmp_path):
     tools.mkdir()
     executable(tools / "nvidia-smi", NVIDIA_SMI)
     executable(tools / "df", DF)
+    executable(tools / "docker", DOCKER)
     return repo, tools
 
 
 def start(checkout, *args: str, **env: str) -> subprocess.CompletedProcess:
     repo, tools = checkout
-    environment = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "LSAE_ENGINE": "host", **env}
+    environment = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "LSAE_ENGINE": "host",
+                   "STUB_DOCKER_LOG": str(tools / "docker-calls.txt"), **env}
     return subprocess.run([bash, "scripts/cluster/start_here.sh", *args], cwd=repo, env=environment, capture_output=True, text=True, timeout=60)
 
 
@@ -120,7 +135,8 @@ def test_the_short_commands_go_to_the_working_script_and_start_nothing(checkout)
     assert calls(checkout) == ["status", "save"]
 
 
-@pytest.mark.parametrize("change, message", [({"STUB_GPU_MB": "40000"}, "under 80 GB"), ({"LSAE_ENGINE": "podman"}, "LSAE_ENGINE")])
+@pytest.mark.parametrize("change, message", [({"STUB_GPU_MB": "40000"}, "under 80 GB"), ({"STUB_GPU1_MB": "40000"}, "under 80 GB"),
+                                             ({"LSAE_ENGINE": "podman"}, "LSAE_ENGINE")])
 def test_a_machine_that_cannot_hold_the_runs_or_an_unknown_engine_is_refused(checkout, change, message):
     done = start(checkout, **change)
     assert done.returncode == 1 and message in done.stdout
@@ -140,49 +156,225 @@ def test_an_unknown_command_prints_the_usage_and_starts_nothing(checkout):
     assert calls(checkout) == []
 
 
-def test_status_gives_each_run_one_state_and_a_summary_line_that_says_when_all_are_done(tmp_path):
+def test_a_gpu_that_is_too_small_can_be_left_out_by_naming_the_ones_to_use(checkout):
+    done = start(checkout, "check", STUB_GPU1_MB="40000", LSAE_GPUS="0")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert calls(checkout) == ["check"]
+
+
+def test_a_second_start_is_refused_while_the_runs_are_being_driven(checkout):
+    (checkout[0] / "logs").mkdir(exist_ok=True)
+    (checkout[0] / "logs" / "day.alive").write_text("")          # the driver touches it every minute
+    for mode in ((), ("foreground",), ("check",)):
+        done = start(checkout, *mode)
+        assert done.returncode == 1 and "already going" in done.stdout and "Nothing was started" in done.stdout
+    assert calls(checkout) == []
+    old = time.time() - 600                                       # a driver that died ten minutes ago does not block
+    os.utime(checkout[0] / "logs" / "day.alive", (old, old))
+    assert start(checkout, "check").returncode == 0
+
+
+def test_the_start_reports_failure_when_the_runs_die_before_their_queues_begin(checkout):
+    done = start(checkout, STUB_NOSTART="1")
+    assert done.returncode == 1 and "the runs did not start" in done.stdout and "environment failed" in done.stdout
+    assert calls(checkout) == ["check", "full"]
+
+
+def test_the_engine_of_the_first_start_is_remembered_for_the_short_commands(checkout):
+    assert start(checkout, "check").returncode == 0
+    assert (checkout[0] / "logs" / "engine").read_text().strip() == "host"
+    (checkout[0] / "logs" / "day.alive").write_text("")
+    stopped = start(checkout, "stop", LSAE_ENGINE="")             # docker is on the path here; the remembered choice wins
+    assert stopped.returncode == 0 and "nothing of this job was running on this machine" in stopped.stdout
+    assert not (checkout[1] / "docker-calls.txt").exists() and not (checkout[0] / "logs" / "day.alive").exists()
+    assert "saved" in start(checkout, "save", LSAE_ENGINE="").stdout
+    assert not (checkout[1] / "docker-calls.txt").exists()
+
+
+# ------------------------------------------------------------------ the script that does the work, scripts/cluster/run_day.sh
+
+PYTHON = """#!/usr/bin/env bash
+# a stand-in for the environment's python: the list, the downstream tasks, the upload; anything else succeeds
+case "$1" in
+  scripts/cluster/plan.py) for n in $STUB_RUNS; do echo "configs/cluster2/$n.yaml"; done ;;
+  scripts/behaviour.py)
+    for last; do :; done                                   # the run's folder is the last argument
+    case " $* " in *" --quick "*) out=quick-behaviour.json ;; *) out=behaviour.json ;; esac
+    case "$last" in *"${STUB_FAIL_DOWNSTREAM:-nothing}"*) echo "downstream broke"; exit 1 ;; esac
+    echo '{"benchmarks": {}, "seconds": 1}' > "$last/$out" ;;
+  scripts/cluster/save.py) case " $* " in *" --every "*) exec sleep 300 ;; *) echo "saved to the private dataset repository stub/lsae-cluster" ;; esac ;;
+  *) cat > /dev/null 2>&1 < /dev/stdin || true ;;
+esac
+exit 0
+"""
+
+QUEUE = """#!/usr/bin/env bash
+# a stand-in for scripts/remote/queue.sh: a run "trains" at once, unless its name is in STUB_FAIL
+for config in "$@"; do
+  name="$(basename "$config" .yaml)"
+  if [ -f "runs/$name/final.json" ]; then echo "2026-12-09T00:00:00Z skip $name"; continue; fi
+  echo "2026-12-09T00:00:00Z start $name"
+  mkdir -p "runs/$name" logs
+  echo '{"step": 0, "kl": 5.0}' > "runs/$name/metrics.jsonl"
+  echo "output of $name on GPU $CUDA_VISIBLE_DEVICES" > "logs/$name.log"
+  case " ${STUB_FAIL:-} " in *" $name "*) echo "2026-12-09T00:00:00Z FAILED $name"; continue ;; esac
+  echo x > "runs/$name/checkpoint.pt"; echo '{}' > "runs/$name/final.json"
+  echo "2026-12-09T00:00:00Z done $name"
+done
+echo "2026-12-09T00:00:00Z queue finished"
+"""
+
+RUNS = ["il8-a-K1-s0", "il14-b-K1-s0", "il8-c-K1-s0", "il14-d-K1-s0", "il8-e-K1-s0"]
+
+
+@pytest.fixture
+def work(tmp_path):
+    """A stand-in checkout around the real run_day.sh: every program it calls is a recording stand-in."""
+    repo = tmp_path / "repo"
+    for folder in ("scripts/cluster", "scripts/remote", ".venv/bin", "logs", "data/behaviour"):
+        (repo / folder).mkdir(parents=True)
+    shutil.copy(ROOT / "scripts" / "cluster" / "run_day.sh", repo / "scripts" / "cluster" / "run_day.sh")
+    executable(repo / ".venv" / "bin" / "python", PYTHON)
+    executable(repo / "scripts" / "remote" / "queue.sh", QUEUE)
+    for name in ("bootstrap.sh", "tokens_for.sh", "threads.sh"):
+        executable(repo / "scripts" / "remote" / name, "#!/usr/bin/env bash\nexit 0\n" if name != "threads.sh" else "# nothing\n")
+    (repo / "data" / "behaviour" / "manifest.json").write_text("{}\n")
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    executable(tools / "nvidia-smi", NVIDIA_SMI)
+    executable(tools / "df", DF)
+    return repo, tools
+
+
+def day(work, *args: str, **env: str) -> subprocess.CompletedProcess:
+    repo, tools = work
+    environment = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "STUB_RUNS": " ".join(RUNS), "LSAE_STAGGER_SECONDS": "0",
+                   "LSAE_KEEP_CHECKPOINTS": "0", "HF_HOME": str(repo / ".cache"), **env}
+    environment.pop("CUDA_VISIBLE_DEVICES", None)
+    environment.update({k: v for k, v in env.items()})
+    return subprocess.run([bash, "scripts/cluster/run_day.sh", *args], cwd=repo, env=environment, capture_output=True, text=True, timeout=120)
+
+
+def test_the_driver_takes_every_run_to_its_downstream_scores_one_queue_a_gpu(work):
+    repo = work[0]
+    done = day(work, "full")
+    assert done.returncode == 0, done.stdout + done.stderr
+    for n in RUNS:
+        assert (repo / "runs" / n / "final.json").exists() and (repo / "runs" / n / "behaviour.json").exists()
+        assert not (repo / "runs" / n / "checkpoint.pt").exists()            # deleted only once the downstream scores are there
+    first, second = (repo / "logs" / "queue-gpu0.log").read_text(), (repo / "logs" / "queue-gpu1.log").read_text()
+    assert [n for n in RUNS if f"done {n}" in first] == RUNS[0::2] and [n for n in RUNS if f"done {n}" in second] == RUNS[1::2]   # dealt in turn
+    assert all(f"done downstream {n}" in first + second for n in RUNS)
+    assert "all queues finished" in done.stdout and "saved" in done.stdout and (repo / "results.tgz").exists()
+    assert not (repo / "logs" / "day.alive").exists()                         # the driver's sign of life goes with it
+    lines = day(work, "status").stdout.splitlines()
+    assert lines[-2] == "SUMMARY 5 runs: all done" and lines[-1].startswith("DRIVER not running")
+
+
+def test_only_the_gpus_named_or_given_by_the_scheduler_are_used(work):
+    repo = work[0]
+    assert day(work, "full", LSAE_GPUS="1").returncode == 0
+    assert not (repo / "logs" / "queue-gpu0.log").exists() and all(f"done {n}" in (repo / "logs" / "queue-gpu1.log").read_text() for n in RUNS)
+    assert all("on GPU 1" in (repo / "logs" / f"{n}.log").read_text() for n in RUNS)
+    for n in RUNS:
+        shutil.rmtree(repo / "runs" / n)
+    assert day(work, "full", CUDA_VISIBLE_DEVICES="0").returncode == 0        # what a scheduler sets for its job
+    assert all("on GPU 0" in (repo / "logs" / f"{n}.log").read_text() for n in RUNS)
+
+
+def test_failures_are_counted_across_starts_and_a_run_set_aside_is_not_started_again(work):
+    repo = work[0]
+    assert day(work, "full", STUB_FAIL=RUNS[2], STUB_FAIL_DOWNSTREAM=RUNS[3]).returncode == 0
+    lines = day(work, "status").stdout.splitlines()
+    assert lines[2].startswith(f"failed     {RUNS[2]}  (attempt 1; logs/{RUNS[2]}.log)")
+    assert lines[3].startswith(f"failed     {RUNS[3]}") and "downstream tasks failed" in lines[3]
+    assert (repo / "runs" / RUNS[3] / "checkpoint.pt").exists()                # kept for another try at the downstream tasks
+    assert lines[-2] == "SUMMARY 5 runs: 3 done, 0 running, 2 failed, 0 stopped, 0 waiting, 0 set aside"
+    assert day(work, "full", STUB_FAIL=RUNS[2]).returncode == 0               # the second start: the downstream tasks alone for one, the other fails again
+    lines = day(work, "status").stdout.splitlines()
+    assert lines[2].startswith(f"failed     {RUNS[2]}  (attempt 2;") and lines[3].startswith("done")
+    assert len(list((repo / "logs" / "history").glob(f"{RUNS[2]}.*.log"))) == 1 and len(list((repo / "logs" / "history").glob("queue-gpu0.*.log"))) == 1
+    (repo / "logs" / "skip.txt").write_text(RUNS[2] + "\n")
+    done = day(work, "full")                                                    # it would train now, and is not started
+    assert f"set aside (logs/skip.txt): {RUNS[2]}" in done.stdout and not (repo / "runs" / RUNS[2] / "final.json").exists()
+    lines = day(work, "status").stdout.splitlines()
+    assert lines[2].startswith("set aside") and lines[-2] == "SUMMARY 5 runs: 4 done, 0 running, 0 failed, 0 stopped, 0 waiting, 1 set aside"
+
+
+def test_a_run_is_not_started_on_a_disk_too_full_for_its_checkpoint(work):
+    repo = work[0]
+    assert day(work, "full", STUB_FREE_GB="5").returncode == 0
+    assert not any((repo / "runs" / n / "final.json").exists() for n in RUNS)
+    assert "not started: 5 GB free" in (repo / "logs" / f"{RUNS[0]}.log").read_text()
+    assert day(work, "status").stdout.splitlines()[-2].startswith("SUMMARY 5 runs: 0 done, 0 running, 5 failed")
+
+
+def test_a_second_driver_and_an_unknown_argument_start_nothing(work):
+    repo = work[0]
+    (repo / "logs" / "day.alive").write_text("")
+    for mode in ("full", "check"):
+        done = day(work, mode)
+        assert done.returncode == 1 and "already being driven" in done.stdout
+    (repo / "logs" / "day.alive").unlink()
+    for argument in ((), ("--help",), ("stop",), ("fulll",)):
+        done = day(work, *argument)
+        assert done.returncode == 1 and "usage:" in done.stdout and "Nothing was started" in done.stdout
+    assert not (repo / "runs").exists() and not (repo / "logs" / "configs.txt").exists()
+
+
+def test_the_check_trains_and_scores_under_its_own_names_and_moves_what_it_wrote_aside(work):
+    repo = work[0]
+    names = ["il8-a-check-K1-s0", "il14-b-check-K1-s0"]
+    done = day(work, "check", STUB_RUNS=" ".join(names))
+    assert done.returncode == 0, done.stdout + done.stderr
+    for n in names:
+        assert f"done downstream {n}" in done.stdout and f"CHECK FAILED downstream" not in done.stdout
+        assert (repo / "runs-check" / n / "final.json").exists() and (repo / "runs-check" / n / "quick-behaviour.json").exists()
+        assert not (repo / "runs" / n / "final.json").exists()
+    assert "CHECK OK saving" in done.stdout
+
+
+def test_status_tells_a_run_under_way_from_one_that_was_interrupted_by_the_drivers_sign_of_life(tmp_path):
     repo = tmp_path / "repo"
     (repo / "scripts" / "cluster").mkdir(parents=True)
     shutil.copy(ROOT / "scripts" / "cluster" / "run_day.sh", repo / "scripts" / "cluster" / "run_day.sh")
     (repo / "logs").mkdir()
 
-    def status() -> list[str]:
-        done = subprocess.run([bash, "scripts/cluster/run_day.sh", "status"], cwd=repo, capture_output=True, text=True, timeout=60)
+    def status(**env: str) -> list[str]:
+        done = subprocess.run([bash, "scripts/cluster/run_day.sh", "status"], cwd=repo, env={**os.environ, **env}, capture_output=True, text=True, timeout=60)
         assert done.returncode == 0, done.stderr
         return done.stdout.splitlines()
 
-    assert status() == ["SUMMARY no list yet: the runs have not been started (logs/configs.txt is missing)"]
+    assert status() == ["SUMMARY no list yet: the runs have not been started (logs/configs.txt is missing or empty)"]
+    (repo / "logs" / "configs.txt").write_text("")
+    assert status()[0].startswith("SUMMARY no list yet")                       # an empty list is not "all done"
     names = ["il8-a-K1-s0", "il8-b-K1-s0", "il8-c-K1-s0", "il8-d-K1-s0", "il8-e-K1-s0"]
     (repo / "logs" / "configs.txt").write_text("".join(f"configs/cluster2/{n}.yaml\n" for n in names))
     for n in names[:4]:
         (repo / "runs" / n).mkdir(parents=True)
         (repo / "runs" / n / "metrics.jsonl").write_text('{"step": 7, "kl": 1.0}\n')
-    (repo / "runs" / names[0] / "final.json").write_text("{}\n")                       # a: finished, downstream tasks included
-    (repo / "runs" / names[0] / "behaviour.json").write_text("{}\n")
-    old = time.time() - 3 * 3600                                                       # c: begun, then nothing for three hours
-    os.utime(repo / "runs" / names[2] / "metrics.jsonl", (old, old))
+    for f in ("final.json", "behaviour.json"):                                  # a: finished, downstream tasks included
+        (repo / "runs" / names[0] / f).write_text("{}\n")
+    (repo / "runs" / names[2] / "final.json").write_text("{}\n")                # c: trained and scored, its checkpoint there, downstream tasks to come
+    (repo / "runs" / names[2] / "checkpoint.pt").write_text("x")
     (repo / "logs" / "queue-gpu0.log").write_text(f"2026-12-09T00:00:00Z start {names[3]}\n2026-12-09T00:01:00Z FAILED {names[3]}\n")   # d: failed
+    lines = status()                                                            # no driver: what has begun is stopped
+    assert [line.split()[0] for line in lines[:5]] == ["done", "stopped", "stopped", "failed", "waiting"]
+    assert '"step": 7' in lines[1] and "downstream tasks" in lines[2] and f"logs/{names[3]}.log" in lines[3]
+    assert lines[5] == "SUMMARY 5 runs: 1 done, 0 running, 1 failed, 2 stopped, 1 waiting, 0 set aside" and lines[6].startswith("DRIVER not running")
+    (repo / "logs" / "day.alive").write_text("")                                # the driver is alive: the same runs are under way
     lines = status()
-    assert [line.split()[0] for line in lines[:5]] == ["done", "running", "stopped", "failed", "waiting"]
-    assert '"step": 7' in lines[1] and f"logs/{names[3]}.log" in lines[3]
-    assert lines[5] == "SUMMARY 5 runs: 1 done, 1 running, 1 failed, 1 stopped, 1 waiting"
+    assert [line.split()[0] for line in lines[:5]] == ["done", "running", "running", "failed", "waiting"] and lines[6].startswith("DRIVER alive")
+    (repo / "runs" / names[2] / "checkpoint.pt").unlink()                       # trained, and nothing left to score the downstream tasks on
+    assert "checkpoint is gone" in status()[2]
     for n in names:
         (repo / "runs" / n).mkdir(parents=True, exist_ok=True)
-        (repo / "runs" / n / "final.json").write_text("{}\n")
-    # trained and scored is not done: the downstream tasks are part of a run here
-    (repo / "runs" / names[1] / "checkpoint.pt").write_text("x")
-    lines = status()
-    assert lines[0].startswith("done") and lines[1].startswith("running") and "downstream" in lines[1]
-    assert lines[4].startswith("failed") and "checkpoint is gone" in lines[4]
-    assert lines[-1].startswith("SUMMARY 5 runs: 1 done, 1 running, 3 failed")
-    for n in names:
-        (repo / "runs" / n / "behaviour.json").write_text("{}\n")
-    assert status()[-1] == "SUMMARY 5 runs: all done"
-    env = {**os.environ, "LSAE_DOWNSTREAM": "0"}
+        for f in ("final.json", "behaviour.json"):
+            (repo / "runs" / n / f).write_text("{}\n")
+    assert status()[-2] == "SUMMARY 5 runs: all done"
     for n in names[1:]:
         (repo / "runs" / n / "behaviour.json").unlink()
-    done = subprocess.run([bash, "scripts/cluster/run_day.sh", "status"], cwd=repo, env=env, capture_output=True, text=True, timeout=60)
-    assert done.stdout.splitlines()[-1] == "SUMMARY 5 runs: all done"
+    assert status(LSAE_DOWNSTREAM="0")[-2] == "SUMMARY 5 runs: all done"        # with the downstream tasks left out by the lead author
 
 
 def test_the_instruction_names_only_commands_and_files_that_exist():

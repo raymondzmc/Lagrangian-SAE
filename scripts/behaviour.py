@@ -13,6 +13,7 @@ to 43,000 of the OpenWebText token file).
 
 import argparse
 import json
+import os
 import time
 import traceback
 from pathlib import Path
@@ -49,6 +50,7 @@ def main() -> None:
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--dtype", default=None, help="the frozen model's precision (e.g. bfloat16); by default the first run's, from model.dtype in its config.yaml")
+    parser.add_argument("--reference-cache", type=Path, default=None, help="a folder in which the unmodified model's benchmark answers are kept and reused (they depend on the model, its precision and the data only; 20 minutes on Qwen3-14B)")
     parser.add_argument("--reuse-scale", action="store_true", help="take a run's scale from its final.json (eval_matched.gate_scale: solved on the same rows by the same procedure) instead of solving it again")
     args = parser.parse_args()
     if args.dtype is None and args.runs:      # a run is scored on the model as it trained on it: the large models' runs hold it in half precision
@@ -73,10 +75,27 @@ def main() -> None:
     test_rows = TokenStore(TOKEN_FILE).rows(TEST_ROWS)
     unmodified = B.Unmodified(model)
     started = time.time()
-    reference = B.answers(unmodified, args.data, device, args.quick, bos)
-    print(f"unmodified answers in {time.time() - started:.0f} s: " + ", ".join(
+    manifest = json.loads((args.data / "manifest.json").read_text())
+    key = {"model": args.model, "dtype": args.dtype, "quick": args.quick, "bos": bos, "data_sha256": manifest.get("sha256")}
+    cache = None if args.reference_cache is None else args.reference_cache / (
+        f"reference-{args.model.replace('/', '_')}-{args.dtype or 'float32'}{'-quick' if args.quick else ''}{'-bos' if bos is not None else ''}.json")
+    reference = None
+    if cache is not None and cache.exists():
+        kept = json.loads(cache.read_text())
+        if kept.get("key") == key:
+            reference = kept["answers"]
+    if reference is None:
+        reference = B.answers(unmodified, args.data, device, args.quick, bos)
+        if cache is not None:      # written whole or not at all: several GPUs may get here at once
+            part = cache.with_name(f"{cache.name}.{os.getpid()}.part")
+            part.write_text(json.dumps({"key": key, "answers": reference}) + "\n")
+            os.replace(part, cache)
+        source = f"in {time.time() - started:.0f} s"
+    else:
+        source = f"from {cache}"
+    print(f"unmodified answers {source}: " + ", ".join(
         f"{k} {B.benchmark_scores({k: v}, None)[k]['accuracy']:.3f}" for k, v in reference.items()), flush=True)
-    common = {"model": args.model, "dtype": args.dtype, "data_manifest": json.loads((args.data / "manifest.json").read_text()), "quick": args.quick}
+    common = {"model": args.model, "dtype": args.dtype, "data_manifest": manifest, "quick": args.quick}
     if args.unmodified:
         started = time.time()
         result, _ = B.measure(model, unmodified, test_rows, args.data, device, 1, args.batch, reference, args.quick, bos)

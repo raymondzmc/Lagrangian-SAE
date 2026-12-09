@@ -16,69 +16,84 @@ goes. Nothing is analysed here and nothing needs to be copied by hand.
 ## The procedure, start to finish
 
 If you are an agent asked to "run the Qwen3-8B and Qwen3-14B experiments", this is the whole job. Do the steps in
-order. Each says how you know it is done. The sections below hold the details each step points to.
+order. Each says how you know it is done. The sections below hold the details each step points to. "The person" is
+whoever you work for; they pass things on to the lead author.
 
 1. **Read this file to the end.**
 2. **Look at the machine and say what you found.** `nvidia-smi` (how many GPUs, 80 GB each, anything on them),
-   `df -h .`, and which of `docker`, `apptainer`, `singularity`, `sbatch` exist. If `sbatch` exists and `nvidia-smi`
-   shows no GPU, you are on a login node: the runs go through the scheduler ("Under a scheduler"). Ask the person
-   you work for only what they alone can supply: the token, and for a scheduler the partition, account and time
+   `df -h .`, `free -g`, and which of `docker`, `apptainer`, `singularity`, `sbatch` exist. If `sbatch` exists and
+   `nvidia-smi` shows no GPU, you are on a login node: the runs go through the scheduler ("Under a scheduler"). Ask
+   the person only what they alone can supply: the token, and for a scheduler the partition, account and time
    limit. Done when you can name the way you will start it.
 3. **Get the code and the token in place.** Clone, or `git pull` in an existing clone while nothing is running.
-   The person puts the token in `.env`; check it without showing it: `grep -c '^HF_TOKEN=.' .env` prints `1`.
-4. **Start** ("Start"). Done when the check has printed its five `CHECK OK` lines and the script has printed
-   `started` (with `foreground` under a scheduler: when `logs/day.log` has a line for each GPU's queue).
-5. **Wait, and look about once an hour**: `bash scripts/cluster/start_here.sh status`. Its last line is
-   `SUMMARY <N> runs: <a> done, <b> running, <c> failed, <d> stopped, <e> waiting`. A run takes 2.5 to 5 hours, so
-   nothing changes in minutes; do not poll more often. If your harness can wake you when a background command
-   ends, wait on the file instead of sleeping in the foreground:
+   The person puts the token in `.env`; check it without showing it: `grep -c '^HF_TOKEN=.' .env` prints `1`. Then
+   `chmod 600 .env`.
+4. **Start** ("Start"). The command takes about 45 minutes before it returns, longer than a tool call may last, so
+   run it detached and read its output from the file:
+   `mkdir -p logs; LSAE_KEEP_CHECKPOINTS=0 nohup bash scripts/cluster/start_here.sh > logs/start.log 2>&1 &`.
+   Done when `logs/start.log` shows the check's five `CHECK OK` lines and then `the queues are running`. If it ends
+   with `Nothing was started` or `the runs did not start`, read the lines above that.
+5. **Keep notes** in `logs/NOTES.md` from the start: how you started it (engine, variables, a scheduler's job id),
+   each failure and what you did about it. A later session, yours or another's, begins by reading that file.
+6. **Wait, and look about once an hour**: `bash scripts/cluster/start_here.sh status`. Read the two lines that
+   start with `SUMMARY` and `DRIVER`. A run takes 3 to 5 hours, so nothing changes in minutes; do not poll more
+   often. If your harness can wake you when a background command ends, wait on the file:
    `timeout 6h bash -c 'until grep -q "all queues finished" logs/day.log 2> /dev/null; do sleep 300; done'`.
-   Otherwise tell the person when you will look again. Tell them when the first runs finish and whenever a run
-   fails.
-6. **When the queues have ended with runs `failed` or `stopped`** (nothing `running`, `logs/day.log` ends with
-   `all queues finished` or the job is gone): read the end of each failed run's log, act on "When something goes
-   wrong", then give the start command again. It repeats only the runs without a `final.json`. Stop repeating a run
-   that has failed three times, or twice in the same way on a free GPU, and list it in your report.
-7. **Finished** when the last line of `status` is `SUMMARY <N> runs: all done`. Then
-   `bash scripts/cluster/start_here.sh save`, check that the last line of `logs/save.log` says `saved`, and send
-   what "When it has finished" lists.
-8. **If access ends first**, do step 7 for what has finished and say which runs are left.
+   Otherwise tell the person when you will look again. Tell them when the first runs finish and whenever one fails.
+7. **When `DRIVER not running` appears and the summary is not `all done`**, the driver has ended (its list is
+   through, a time limit cut it, or the machine restarted). Read the end of each `failed` run's log and act on
+   "When something goes wrong". Then give the start command again: it trains only the runs without a `final.json`
+   and scores the downstream tasks of those without a `behaviour.json`. A `failed` line shows the attempt number;
+   earlier attempts' logs are in `logs/history/`. A run that has failed three times, or twice in the same way on a
+   free GPU, goes on a line of its own in `logs/skip.txt`: it is then not started again and shows as `set aside`.
+   Tell the person which and why.
+8. **Finished** when the summary is `SUMMARY 72 runs: all done` (or every run is `done` or `set aside`). Then
+   `bash scripts/cluster/start_here.sh save`, which must print `saved to the private dataset repository` and the
+   repository's name, and send what "When it has finished" lists.
+9. **If access ends first**, do step 8 for what has finished and say which runs are left.
 
 All 72 runs are wanted, each with its downstream tasks. If time forces a choice, the list's order is the priority:
 rows 1 to 3 of the table under "What runs" are 64 and 128 neurons a layer (36 runs), the paper's main comparison;
 rows 4 and 5 are 32 and 256 (36 runs), seed 42 first. Do not reorder the list to get there; it is already in that
 order.
 
-Decisions that are the lead author's, not yours: leaving runs out, changing their order, fewer training contexts,
-GPUs under 80 GB, two runs on one GPU, repeating a run that finished, or leaving out the downstream tasks
-(`LSAE_DOWNSTREAM=0`).
+Decisions that are the lead author's, not yours: leaving runs out (other than setting aside one that keeps
+failing), changing their order, fewer training contexts, GPUs under 80 GB, two runs on one GPU, repeating a run
+that finished, or leaving out the downstream tasks (`LSAE_DOWNSTREAM=0`).
 
 ## What you need
 
 - A machine with several GPUs of **80 GB or more**, with nothing else running on them. A Qwen3-14B run peaks at 66
   to 71 GiB of GPU memory and a Qwen3-8B run at 46.
-- Linux on x86-64, and internet access (about 46 GB of model downloads, and the uploads).
+- Linux on x86-64, and internet access from where the runs execute (about 46 GB of model downloads, the benchmark
+  data, and the uploads).
 - Docker with the NVIDIA runtime, or Apptainer/Singularity, or none of them (see "No container" below).
 - Disk in the checkout's folder: about 130 GB with `LSAE_KEEP_CHECKPOINTS=0` (a checkpoint is then deleted as soon
   as its run's downstream tasks are scored), about 540 GB without it. Nothing reads a checkpoint after that, so
-  `LSAE_KEEP_CHECKPOINTS=0` is the sensible choice unless disk is plentiful.
-- Host memory: a run holds about 4 GB once it is training and reads the model from disk when it starts. 32 GB per
-  GPU is ample. (Not measured as a minimum.)
+  `LSAE_KEEP_CHECKPOINTS=0` is the sensible choice unless disk is plentiful. A run is not started with under 20 GB
+  free.
+- Host memory: **about 64 GB per GPU**. A run builds its model in host memory before moving it to the GPU (up to
+  60 GB for a minute for Qwen3-14B), then holds about 4 GB. The queues start two minutes apart so that the loads
+  do not coincide. Under a scheduler, ask for that much.
 - A Hugging Face token with write permission, from the lead author. It goes in the file `.env` at the repository
   root as one line, `HF_TOKEN=<the token>`. `.env` is ignored by git. Never print the token, put it in a command
-  that is logged, or commit it.
+  that is logged, or commit it. The uploads use the token of `.env` even if another `HF_TOKEN` is set in the shell,
+  so that the results reach the lead author's account.
 
 ## Start
 
 ```bash
 git clone -b rewrite/pipeline https://github.com/raymondzmc/Lagrangian-SAE.git lsae && cd lsae
-# put the token in .env (one line: HF_TOKEN=...), with an editor
-LSAE_KEEP_CHECKPOINTS=0 bash scripts/cluster/start_here.sh
+# put the token in .env (one line: HF_TOKEN=...), with an editor; then: chmod 600 .env
+mkdir -p logs
+LSAE_KEEP_CHECKPOINTS=0 nohup bash scripts/cluster/start_here.sh > logs/start.log 2>&1 &
+tail -f logs/start.log        # and logs/check.log for the check's own output
 ```
 
-That one command does the following, in order, and stops with a message if a step fails:
+The command does the following, in order, and stops with a message if a step fails:
 
-1. Looks at the machine: every GPU has 80 GB, the disk, the token. A line starting `PROBLEM` stops it.
+1. Looks at the machine: every GPU has 80 GB, the disk, the host memory, the token. A line starting `PROBLEM` stops
+   it; a line starting `WARNING` does not, so read those.
 2. Builds the container (Docker: a small image on `pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime`).
 3. Runs the **check**, about 45 minutes the first time: installs the Python environment from the lock file, builds
    the token file (10 minutes), downloads the two models (16 and 30 GB), prepares the downstream tasks' data, then
@@ -86,27 +101,35 @@ That one command does the following, in order, and stops with a message if a ste
    must print five lines: `CHECK OK il8 ...`, `CHECK OK downstream il8 ...`, `CHECK OK il14 ...`,
    `CHECK OK downstream il14 ...`, `CHECK OK saving`. If any is missing, nothing else is started; read
    `logs/check.log`.
-4. Starts the runs in the background, one queue per GPU, and returns. You can log out. On its GPU each run trains,
-   is scored (`final.json`), and then has its downstream tasks scored (`behaviour.json`).
+4. Starts the runs in the background, one queue per GPU, waits until the queues have begun, prints
+   `the queues are running`, and returns. You can log out. On its GPU each run trains, is scored (`final.json`),
+   and then has its downstream tasks scored (`behaviour.json`).
 
-The check is not repeated once it has passed (`logs/check2-passed`). The command can be run again at any time, after
-a reboot for example: a run that has its `final.json` is never repeated, and a run that was interrupted starts again
-from its first step.
+The check is not repeated once it has passed (`logs/check2-passed`). After a reboot, a time limit or a failure,
+give the same command again: a run that has its `final.json` is never trained again, and a run that was interrupted
+starts again from its first update. While the runs are going the command refuses to start a second copy and says
+so; that refusal is harmless.
 
 Other commands:
 
 ```bash
-bash scripts/cluster/start_here.sh status       # one line per run (done, running, failed, stopped, waiting), a SUMMARY line, the last uploads
+bash scripts/cluster/start_here.sh status       # one line per run, then a SUMMARY line, a DRIVER line, the last uploads
 bash scripts/cluster/start_here.sh save         # upload everything now
-bash scripts/cluster/start_here.sh stop         # stop the runs; finished ones are kept
-bash scripts/cluster/start_here.sh check        # the check only
+bash scripts/cluster/start_here.sh stop         # stop the runs on this machine; finished ones are kept
+bash scripts/cluster/start_here.sh check        # the check only (refused while the runs are going)
 bash scripts/cluster/start_here.sh foreground   # as no argument, but stays in this shell until the runs end
 ```
 
+Settings, as environment variables on the start command: `LSAE_KEEP_CHECKPOINTS=0` (above);
+`LSAE_GPUS="0 1 2"` to use only those GPUs (to leave out one that is broken or too small); `LSAE_ENGINE` (below).
+The way of running chosen at the first start is remembered in `logs/engine`, so the short commands need not be
+told it again.
+
 ### Under a scheduler (Slurm and the like)
 
-A batch job ends when its script returns, so use `foreground`, on **one node** with all the GPUs you were given.
-A template, to adapt to the site (partition, account, module lines); it has not been run:
+A batch job ends when its script returns, so use `foreground`, on **one node**. A template, to adapt to the site
+(partition, account, GPU count, the constraint that selects 80 GB GPUs); submit it from the repository root. It has
+not been run:
 
 ```bash
 #!/bin/bash
@@ -114,30 +137,36 @@ A template, to adapt to the site (partition, account, module lines); it has not 
 #SBATCH --nodes=1
 #SBATCH --gres=gpu:8
 #SBATCH --cpus-per-task=32
-#SBATCH --mem=256G
+#SBATCH --mem=512G
 #SBATCH --time=48:00:00
 #SBATCH --output=slurm-%j.out
 cd "$SLURM_SUBMIT_DIR" || exit 1
-LSAE_KEEP_CHECKPOINTS=0 bash scripts/cluster/start_here.sh foreground
+LSAE_ENGINE=host LSAE_KEEP_CHECKPOINTS=0 bash scripts/cluster/start_here.sh foreground
 ```
 
-If the job is cut off by its time limit, submit it again: it carries on with the runs that have not finished. The
-script uses every GPU the job can see and gives each one a queue.
+- Ask for 64 GB of memory and 4 CPUs per GPU.
+- The script uses the GPUs the scheduler gave the job (`CUDA_VISIBLE_DEVICES`), one queue each.
+- `status` and `save` work from the login node (same file system). `stop` there stops nothing: cancel the job
+  (`scancel <job id>`).
+- When a time limit cuts the job, the runs in progress are lost (up to 5 hours of each GPU's work) and start again
+  in the next job. Ask for the longest limit you can, and submit again each time `status` shows
+  `DRIVER not running` with runs left. With 4 GPUs the whole list is about 75 hours.
 
 ### No container
 
 `LSAE_ENGINE=host bash scripts/cluster/start_here.sh` runs everything in the current shell with no container. The
-script then builds its own Python 3.12 environment in `.venv` with `uv` (installed to `~/.local/bin` if missing).
-It needs `git`, `curl` and an NVIDIA driver that runs CUDA 12.6. This is the path that was tested on 9 Dec. Use it
-when Docker is not available and building an Apptainer image is not allowed. `LSAE_ENGINE` also accepts `docker`,
-`apptainer` and `singularity` to force one of those.
+script then builds its own Python 3.12 environment in `.venv` with `uv`. It needs `git`, `curl` and an NVIDIA
+driver that runs CUDA 12.6. This is the path that was tested on 9 Dec, and the one to use when Docker is not
+available or building an Apptainer image is not allowed. It writes outside the checkout: `uv` itself to
+`~/.local/bin`, its Python to `~/.local/share/uv`, and about 10 GB of packages to `~/.cache/uv`
+(`UV_CACHE_DIR` and `UV_PYTHON_INSTALL_DIR` move the last two if the home directory is small). `LSAE_ENGINE` also
+accepts `docker`, `apptainer` and `singularity` to force one of those.
 
 ## What runs
 
-The list and its order are made by `scripts/cluster/plan.py` (print it with
-`.venv/bin/python scripts/cluster/plan.py`, after the check has built the environment). Three arms (run names
-contain `topk`, `cutoff-track` or `joint-cut-track`, which is the method) on two models (`il8` is Qwen3-8B, `il14`
-is Qwen3-14B):
+The list and its order are made by `scripts/cluster/plan.py`; once the runs have been started it is in
+`logs/configs.txt`, one config a line. Three arms (run names contain `topk`, `cutoff-track` or `joint-cut-track`,
+which is the method) on two models (`il8` is Qwen3-8B, `il14` is Qwen3-14B):
 
 | Order | Runs | What |
 |---|---|---|
@@ -149,8 +178,8 @@ is Qwen3-14B):
 
 The full list has 72 runs: three arms, four budgets (32, 64, 128 and 256 neurons a layer), three seeds, two models.
 A run named in `scripts/cluster/done.txt` is left out because it finished elsewhere with its downstream scores (none
-at the moment). The list is dealt to the GPUs in turn, so the top of the list starts first. If access ends early, whatever has finished
-is the most useful part, and every finished run counts.
+at the moment). The list is dealt to the GPUs in turn, so the top of the list starts first. If access ends early,
+whatever has finished is the most useful part, and every finished run counts.
 
 In a run's name, `K` is the number of neurons kept per token over all layers (128 a layer is `K4608` on Qwen3-8B's
 36 layers and `K5120` on Qwen3-14B's 40) and `s` is the seed. Every run has 5,000 updates.
@@ -158,35 +187,42 @@ In a run's name, `K` is the number of neurons kept per token over all layers (12
 ### How long
 
 Measured on an A100 80 GB, from a run's start to its `final.json`: 2.5 to 3.1 hours for Qwen3-8B, about 4.4 for
-Qwen3-14B. The downstream tasks add an estimated 20 to 40 minutes a run (not yet measured on these models). All 72
-are then about 300 GPU-hours on such cards: about 40 hours on 8 of them, about 75 on 4. The cards of the first
-round (5 Dec) were 2.4 times faster than an A100 on Qwen3-8B.
+Qwen3-14B. The downstream tasks add an estimated 20 to 40 minutes a run. All 72 are then about 300 GPU-hours on
+such cards: about 40 hours on 8 of them, about 75 on 4. The cards of the first round (5 Dec) were 2.4 times faster
+than an A100 on Qwen3-8B.
 
 ## While it runs
 
-Look with `bash scripts/cluster/start_here.sh status`. Each run of the list is in one of five states:
+Look with `bash scripts/cluster/start_here.sh status`. Each run of the list is in one of six states:
 
 | State | Meaning |
 |---|---|
 | `done` | its `final.json` and its `behaviour.json` (the downstream tasks) are written |
-| `running` | it has begun and its process is alive (the line ends with its last logged update), or it is trained and scored and its downstream tasks are next or under way |
-| `failed` | its queue logged `FAILED` for it since the last start; the reason is at the end of `logs/<run name>.log`, or of `logs/downstream-<run name>.log` if the line says the downstream tasks failed |
-| `stopped` | it had begun and has no process now: it was interrupted, and starts again from its first update at the next start |
-| `waiting` | not begun |
+| `running` | it has begun and the driver is alive: it is training (the line ends with its last logged update), being scored, or having its downstream tasks scored |
+| `failed` | its queue logged `FAILED` for it since the last start; the line gives the attempt number and the log to read |
+| `stopped` | it had begun and the driver is not alive: it was interrupted. The next start trains it again from its first update, or only scores its downstream tasks if it already has its `final.json` |
+| `set aside` | it is named in `logs/skip.txt` and is not started |
+| `waiting` | not begun (a run also shows `waiting` for its first minutes, while it loads its model) |
+
+Then two lines. `SUMMARY` counts the states, or says `all done`. `DRIVER alive` means the runs are being driven
+now, from this machine, a container or another node on the same file system (the driver touches `logs/day.alive`
+every minute); `DRIVER not running` means nothing is, and the start command is what continues.
 
 Files, all under the checkout:
 
 | File | What it holds |
 |---|---|
+| `logs/start.log` | the start command's own output, if you started it as above |
 | `logs/check.log` | the check |
 | `logs/day.log` | one line per stage, then one line per GPU's queue, then `all queues finished` |
-| `logs/queue-gpu<N>.log` | `start`, `done` or `FAILED` for each run of that GPU, with UTC times |
+| `logs/queue-gpu<N>.log` | that GPU's runs in order: `start`, `done` or `FAILED`, then `start downstream`, `done downstream` or `FAILED downstream`, with UTC times (`skip` for a run already trained) |
 | `logs/<run name>.log` | that run's own output; a failure's traceback is at its end |
+| `logs/downstream-<run name>.log` | the downstream tasks' own output |
+| `logs/history/` | the logs of earlier attempts and earlier starts |
 | `runs/<run name>/metrics.jsonl` | one line per update: `step`, `kl` (training loss, nats), `active` (neurons kept), `grad_norm` |
 | `runs/<run name>/final.json` | written after training and scoring |
 | `runs/<run name>/behaviour.json` | the downstream tasks, written last; with it the run is finished |
-| `logs/downstream-<run name>.log` | the downstream tasks' own output |
-| `logs/save.log` | one line per upload, every 20 minutes |
+| `logs/save.log` | one line per upload, every 20 minutes, with the repository's name |
 
 A healthy run:
 
@@ -204,6 +240,7 @@ For comparison, seed 42 on rented A100s (test KL at exactly K, `eval_matched.kl`
 | Model | Neurons a layer | The method | Tracked cut-off |
 |---|---|---|---|
 | Qwen3-14B | 128 | 0.5201 | 0.5675 |
+| Qwen3-14B | 64 | 0.6616 | 0.7020 |
 | Qwen3-8B | 128 | 0.5390 | (run lost before scoring) |
 
 In a finished run, `eval_matched.gate_scale` is between 0.98 and 1.02 and `peak_memory_gb` is under 72.
@@ -212,33 +249,43 @@ In a finished run, `eval_matched.gate_scale` is between 0.98 and 1.02 and `peak_
 
 | What you see | Likely cause | What to do |
 |---|---|---|
-| `PROBLEM: N GPUs have under 80 GB` | wrong node type | Move to a node whose GPUs all have 80 GB. Do not edit the check out. |
-| `PROBLEM: no HF_TOKEN in .env` | the token file is missing | Ask the lead author for the token. |
-| `environment failed` in `logs/check.log` | no internet, or `uv`/`pip` blocked | Fix the network access (a proxy, a login node); the lock file must install unchanged. |
-| `token file failed` | the dataset download failed | Read `logs/tokens*.log`; usually the network. Run again. |
+| `PROBLEM: N GPUs have under 80 GB` | wrong node type, or a mixed node | Move to a node whose GPUs all have 80 GB, or name the large ones with `LSAE_GPUS`. Do not edit the check out. |
+| `PROBLEM: no HF_TOKEN in .env` | the token file is missing | Ask the person for the token. |
+| `the runs are already going in this checkout` | a second start while the first is alive | Nothing to do: look with `status`. If the driver really is gone (a killed job), the message clears within 3 minutes, or use `stop`. |
+| `environment failed` in `logs/check.log` | no internet where the runs execute, or the package index is blocked | The lock file must install unchanged; fix the network access. |
+| `token file failed` | the dataset download failed | Read `logs/tokens*.log`; usually the network. Start again. |
 | `model download failed` | network, or the disk is full | `df -h .`; the models need 46 GB in `.cache/huggingface` in the checkout. With `LSAE_ENGINE=host`, `HF_HOME` moves that folder to another disk. |
-| `CHECK FAILED il14` with `CUDA out of memory` in the named log | something else is on the GPU, or it has under 80 GB | `nvidia-smi`; free the GPU. The run itself fits. |
-| `CHECK FAILED saving` | the token cannot write, or Hugging Face is unreachable | Fix the token. Do not start the runs without a working upload unless the lead author agrees to a copy by hand (below). |
+| `downstream data failed` | a benchmark could not be downloaded | Read `logs/downstream-data.log`; usually the network. Start again. |
 | `downstream data differs from the lead author's copy` | a benchmark's files changed upstream since the lead author made the data | Send `logs/downstream-data.log` and `data/behaviour/manifest.json` to the lead author and wait for the answer. Do not edit the expected hashes. |
-| `FAILED downstream <run>` in a queue log | read the end of `logs/downstream-<run name>.log` | Give the start command again: with its checkpoint still there, only the downstream tasks are repeated, not the training. |
-| `status` says a run's checkpoint is gone | the checkpoint was deleted before the downstream tasks were scored | Tell the lead author; the run would have to be trained again, which is their decision. |
-| `FAILED <run>` in a queue log | read the end of `logs/<run name>.log` | Out of memory: another process took the GPU. A hardware error (`CUDA error`, `Xid`): that GPU or node. Then run the start command again; only unfinished runs are repeated. |
-| A run failed twice in the same way, with the GPU free | a real bug | Stop repeating it. Send the lead author the last 40 lines of its log. Leave the other runs going. |
+| `CHECK FAILED il8` or `il14`, `CUDA out of memory` in the named log | something else is on the GPU, or it has under 80 GB | `nvidia-smi`; free the GPU. The run itself fits. |
+| `CHECK FAILED downstream ...` | read the lines printed under it | If it is `CUDA out of memory` with the GPU otherwise free, send those lines to the lead author: this step was first run at this size on 9 Dec. |
+| `CHECK FAILED saving` | the token cannot write, or Hugging Face is unreachable | Fix the token. The runs are not started without a working upload. |
+| `the runs did not start` | a stage before the queues failed | The lines printed under it are the end of `logs/day.log`; they name the stage. |
+| `FAILED <run>` in a queue log, `CUDA out of memory` in its log | another process took the GPU | `nvidia-smi`; free it; start again when the driver has ended. |
+| `FAILED <run>`, a hardware error in its log (`CUDA error`, `Xid`, `ECC`) | that GPU | Start again with `LSAE_GPUS` naming the other GPUs. |
+| `FAILED <run>`, its log ends with no error, or with `Killed` | host memory ran out while models were loading | Fewer GPUs at once (`LSAE_GPUS`), or more memory from the scheduler. |
+| `FAILED <run>`, `not started: N GB free` in its log | the disk is nearly full | Free disk. With `LSAE_KEEP_CHECKPOINTS=0`, checkpoints remain only for runs whose downstream tasks failed. |
+| `FAILED <run>`, `FileExistsError` in its log | two drivers wrote the same run | Stop, make sure one copy is running, start again. Never pass `--force` and never delete the run's folder. |
+| `FAILED downstream <run>` in a queue log | read the end of `logs/downstream-<run name>.log` | Start again when the driver has ended: with its checkpoint still there, only the downstream tasks are repeated, not the training. |
+| `status` says a run's checkpoint is gone | the checkpoint was deleted before the downstream tasks were scored | Tell the person; training it again is the lead author's decision. |
+| The same run fails again in the same way | a real bug | Put its name in `logs/skip.txt`, keep the last 40 lines of each attempt's log for the lead author, and let the rest run. |
 | `SAVE FAILED` in `logs/save.log` | a network blip | The next upload, 20 minutes later, sends what this one did not. If it persists: `bash scripts/cluster/start_here.sh save`. |
-| The machine rebooted, or the job hit its time limit | | Run the start command again. |
-| Hugging Face cannot be reached from the cluster at all | | After the runs: `bash scripts/cluster/run_day.sh pack` writes `results.tgz` (every run's files and the logs, no checkpoints; a few hundred MB). Send that file to the lead author. |
-| A run's `kl` rises to several nats and stays there for hundreds of updates, or its `active` falls far below `K` | this is a result, and what the gradient clip is there to prevent | Let it finish. Tell the lead author which run and at which step. Do not restart or change it. |
+| The uploads keep failing after the runs have started | Hugging Face unreachable, or the token was withdrawn | Let the runs finish, then `bash scripts/cluster/run_day.sh pack` writes `results.tgz` (every run's files and the logs, no checkpoints). Send that file. |
+| The machine rebooted, or the job hit its time limit | | Give the start command again (under a scheduler, submit again). |
+| A run's `kl` rises to several nats and stays there for hundreds of updates, or its `active` falls far below `K` | this is a result, and what the gradient clip is there to prevent | Let it finish. Tell the person which run and at which step. Do not restart or change it. |
 
 ## Rules
 
-These keep the results usable. If one of them seems to stand in the way, ask the lead author first.
+These keep the results usable. If one of them seems to stand in the way, ask first.
 
-1. **Change nothing that defines a run**: the configs, seeds, learning rates, the clip, the number of contexts, or
-   anything under `src/`. A run that trains badly is a measurement. It is reported as it came out.
+1. **Change nothing that defines a run**: the configs, seeds, learning rates, the clip, the number of contexts, the
+   downstream data's expected hashes, or anything under `src/`. A run that trains badly is a measurement. It is
+   reported as it came out.
 2. **Leave the list alone**: `scripts/cluster/plan.py` and `scripts/cluster/done.txt` decide what runs and in what
-   order.
+   order. `logs/skip.txt` is the one way to leave a run out, for one that keeps failing.
 3. **Delete nothing under `runs/`.** To run a finished run again, ask first.
-4. **One copy at a time** in a checkout. Two would train the same runs twice and write to the same folders.
+4. **One driver at a time** in a checkout. The script refuses a second; do not work around the refusal, and do not
+   call `scripts/cluster/run_day.sh` yourself except for `status` and `pack`.
 5. **Nothing else on these GPUs** while it runs.
 6. **The token stays in `.env`.** Not in a command line, a log, a message or a commit.
 7. **Do not commit or push** from the cluster. If the scripts in `scripts/cluster/` or `scripts/remote/` need a
@@ -247,23 +294,30 @@ These keep the results usable. If one of them seems to stand in the way, ask the
 
 ## When it has finished
 
-`logs/day.log` ends with `all queues finished` and a line for `results.tgz`, and `status` shows every run `done`.
-Send the lead author:
+`logs/day.log` ends with `all queues finished`, `saved` and a line for `results.tgz`, and `status` shows
+`SUMMARY 72 runs: all done`. Give the person, for the lead author:
 
-- the name of the dataset repository the results went to (the last line of `logs/save.log`; it is
-  `<account of the token>/lsae-cluster`, private),
+- the name of the dataset repository the results went to, as `save` printed it (`<account>/lsae-cluster`, private),
 - the output of `bash scripts/cluster/start_here.sh status`,
 - the commit (`git rev-parse HEAD`), the GPU model, and how many GPUs were used,
-- any run that did not finish, with the last 40 lines of its log,
-- the `git diff`, if anything was changed.
+- any run that did not finish or was set aside, with the last 40 lines of each attempt's log,
+- the `git diff`, if anything was changed, and `logs/NOTES.md`.
 
-If access ends before the list does, send the same things for what has finished. The uploads every 20 minutes mean
-nothing finished is lost.
+If access ends before the list does, send the same things for what has finished. What finished more than 20
+minutes before the end is already uploaded; run `save` once more if you still can.
 
 ## For the lead author: getting the results back
 
 ```bash
-hf download <account>/lsae-cluster --repo-type dataset --local-dir .
+hf download <account>/lsae-cluster --repo-type dataset --local-dir cluster-results    # a folder of its own
+```
+
+Download into a folder of its own, not the repository root: the cluster trains again three runs of 9 Dec that the
+laptop already holds under the same names (their checkpoints were not kept, so their downstream tasks could not be
+scored), and a download onto the root would overwrite them. Move those three aside first if the cluster's are to
+replace them, copy `cluster-results/runs/*` into `runs/`, then:
+
+```bash
 python scripts/refresh_report.py                                   # the report's generated tables
 python scripts/improve_tables.py > plans/2026-11-27-improvement-loop-tables.md
 python scripts/paper_tables.py --out Lagrangian-Neural-Mask        # the paper's tables
@@ -274,15 +328,23 @@ python scripts/paper_tables.py --out Lagrangian-Neural-Mask        # the paper's
 | File | What it explains |
 |---|---|
 | `scripts/cluster/start_here.sh` | the wrapper: machine check, container, the check, starting the runs |
-| `scripts/cluster/run_day.sh` | what runs inside: stages, queues, settings |
+| `scripts/cluster/run_day.sh` | what runs inside: stages, queues, the downstream tasks, status |
 | `scripts/cluster/plan.py` | the list of runs and its order |
 | `scripts/cluster/save.py` | the upload |
+| `scripts/behaviour.py` | the downstream tasks |
 | `src/lsae/experiments/improve.py` | `large_configs()`: every setting of these runs |
 | `plans/2026-12-08-large-models.md` | why these runs, what was checked on rented GPUs first, what is still open |
 | `plans/2026-11-27-improvement-loop-report.md` | the method, every result so far, the caveats |
 
-What was tested before this was handed over (9 Dec, one rented A100 80 GB, no container): the check end to end for
-both models, and short runs of every arm on Qwen3-14B at 128 and 256 neurons a layer. The wrapper's own steps are
-covered by `tests/test_cluster_scripts.py` with stand-ins for the GPU tools. Not tested: the Docker and Apptainer
-commands with this list, the upload with the new file patterns, the Slurm template, and eight queues at once with
-these runs (the first round ran eight queues of Qwen3-8B runs on 5 Dec through this wrapper's Docker path).
+What was tested before this was handed over (9 Dec, rented A100 80 GB cards, no container):
+
+- the check end to end through `start_here.sh` for both models, downstream tasks and the rebuilt downstream data
+  included (the data came out byte for byte the lead author's);
+- the downstream tasks at full size on a real Qwen3-14B checkpoint;
+- short runs of every arm on Qwen3-14B at 128 and 256 neurons a layer;
+- the driver (queues, restarts, failures, the skip list, GPU selection, status) in `tests/test_cluster_scripts.py`,
+  with stand-ins for the programs it calls.
+
+Not tested: the Docker and Apptainer commands, the upload itself (a rented machine is never given the token), the
+Slurm template, and eight queues at once with these runs. The first round (5 Dec) ran eight queues of Qwen3-8B runs
+through this wrapper's Docker path as it then was.

@@ -3,7 +3,7 @@
     python scripts/cluster/save.py            # once
     python scripts/cluster/save.py --every 20 # again every 20 minutes, until stopped
 
-Needs HF_TOKEN (with write permission) in the environment or in .env. The repository is ``<your account>/lsae-cluster``
+Needs HF_TOKEN (with write permission) in .env, or failing that in the environment. The repository is ``<the token's account>/lsae-cluster``
 (private; created if missing) unless LSAE_SAVE_REPO names another. Sent: every run folder of the two models (config,
 metrics, final.json, and the trained checkpoint unless LSAE_SAVE_CHECKPOINTS=0), the configs and the logs. A file
 already sent and unchanged is not sent again. Get it back with:  hf download <repo> --repo-type dataset --local-dir .
@@ -16,11 +16,13 @@ from pathlib import Path
 
 
 def token() -> str:
-    value = os.environ.get("HF_TOKEN", "")
-    if not value and Path(".env").exists():
+    """The token of ``.env`` (the one the lead author sent: results must reach their account), else the environment's."""
+    value = ""
+    if Path(".env").exists():
         for line in Path(".env").read_text().splitlines():
             if line.startswith("HF_TOKEN="):
-                value = line.split("=", 1)[1].strip()
+                value = line.split("=", 1)[1].strip().strip("'\"")
+    value = value or os.environ.get("HF_TOKEN", "")
     if not value:
         raise SystemExit("no HF_TOKEN in the environment or in .env: results cannot be saved off this machine")
     return value
@@ -52,7 +54,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     while True:
         try:
-            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "saved to a private dataset repository:", save().split("/")[-1], flush=True)
+            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "saved to the private dataset repository", save(), flush=True)
         except SystemExit:
             raise
         except Exception as error:      # a failed upload must not stop the loop: the next one sends what this one did not

@@ -67,8 +67,11 @@ def ordered(contexts: int, first8: bool = False) -> list[dict]:
 
 
 def check(first8: bool = False) -> list[dict]:
+    """Two short runs, one a model. Their names end the arm with ``-check``, so that a check can never be taken for,
+    skip, or move aside the run of the list it is a short form of."""
     recipe = "first" if first8 else "stable"
-    return [improve.large_configs("il8", 120, check=True, counts=(64,), recipe=recipe)[0], improve.large_configs("il14", 120, check=True, counts=(128,))[0]]
+    two = [improve.large_configs("il8", 120, check=True, counts=(64,), recipe=recipe)[0], improve.large_configs("il14", 120, check=True, counts=(128,))[0]]
+    return [improve.named(c, c["run"]["arm"] + "-check") for c in two]
 
 
 def main() -> None:

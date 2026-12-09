@@ -4,7 +4,7 @@
 #   git clone -b rewrite/pipeline https://github.com/raymondzmc/Lagrangian-SAE.git lsae && cd lsae
 #   # put the token you were sent in .env as one line, HF_TOKEN=..., and: chmod 600 .env
 #   mkdir -p logs
-#   LSAE_KEEP_CHECKPOINTS=0 nohup bash scripts/cluster/start_here.sh > logs/start.log 2>&1 &
+#   nohup bash scripts/cluster/start_here.sh > logs/start.log 2>&1 &      # or plainly: bash scripts/cluster/start_here.sh
 #       checks the machine, builds the container, runs the 45-minute check, and only if that passes starts the
 #       runs in the background and waits until their queues have begun
 #
@@ -24,8 +24,8 @@
 # <account of the token>/lsae-cluster every 20 minutes. The command can be given again after any interruption: a
 # finished run is never repeated, and a second copy is refused while the first is alive.
 #
-# Settings (environment variables): LSAE_KEEP_CHECKPOINTS=0 (delete a run's checkpoint once its downstream tasks are
-# scored), LSAE_GPUS="0 1 2" (use only these GPUs), LSAE_ENGINE (docker, apptainer, singularity or host; remembered
+# Settings (environment variables): LSAE_KEEP_CHECKPOINTS=1 (keep each run's checkpoint; by default it is deleted
+# once the run's downstream tasks are scored, since nothing reads it after), LSAE_GPUS="0 1 2" (use only these GPUs), LSAE_ENGINE (docker, apptainer, singularity or host; remembered
 # in logs/engine), LSAE_DOWNSTREAM=0 (leave the downstream tasks out; the lead author's decision), LSAE_FIRST8=1
 # (Qwen3-8B as first planned: the method only, not clipped), LSAE_IMAGE and LSAE_CONTAINER (Docker names).
 set -uo pipefail
@@ -158,9 +158,9 @@ if command -v nvidia-smi > /dev/null 2>&1; then
   fi
 fi
 free="$(df -Pk . | awk 'NR == 2 {print int($4 / 1048576)}')"
-need=540
-[ "${LSAE_KEEP_CHECKPOINTS:-1}" = 0 ] && need=130
-[ "${free:-0}" -lt "$need" ] && echo "WARNING: ${free:-?} GB free here; the whole list needs about $need GB (130 with LSAE_KEEP_CHECKPOINTS=0, which deletes a run's checkpoint once its downstream tasks are scored; 540 without). A run is not started with under 20 GB free."
+need=130
+[ "${LSAE_KEEP_CHECKPOINTS:-0}" = 1 ] && need=540
+[ "${free:-0}" -lt "$need" ] && echo "WARNING: ${free:-?} GB free here; the whole list needs about $need GB (130 as it is, with each run's checkpoint deleted once its downstream tasks are scored; 540 with LSAE_KEEP_CHECKPOINTS=1). A run is not started with under 20 GB free."
 grep -Eq '^HF_TOKEN=.+' .env 2> /dev/null || { echo "PROBLEM: no HF_TOKEN in .env at the repository root: results could not be saved off this machine"; problems=1; }
 [ "$problems" -eq 0 ] || exit 1
 

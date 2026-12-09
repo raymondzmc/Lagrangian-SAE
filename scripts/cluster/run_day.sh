@@ -28,8 +28,8 @@
 # 3.1 hours a run, 46 GiB. Nothing else may use these GPUs.
 #
 # Settings (environment variables): CONTEXTS (training contexts a run, 20000), LSAE_GPUS (the GPUs to use; else the
-# scheduler's CUDA_VISIBLE_DEVICES; else all), LSAE_KEEP_CHECKPOINTS=0 (delete a checkpoint once its run has its
-# downstream scores), LSAE_SAVE_CHECKPOINTS=1 (upload checkpoints too), LSAE_STAGGER_SECONDS (120: the queues' starts
+# scheduler's CUDA_VISIBLE_DEVICES; else all), LSAE_KEEP_CHECKPOINTS=1 (keep a checkpoint after its run has its
+# downstream scores; by default it is deleted then), LSAE_SAVE_CHECKPOINTS=1 (upload checkpoints too), LSAE_STAGGER_SECONDS (120: the queues' starts
 # are spread, because every run builds its model in host memory first), LSAE_MIN_FREE_GB (20: a run is not started
 # on a fuller disk), HF_HOME (where the models and the datasets are downloaded, about 50 GB; by default
 # .cache/huggingface in the checkout, so that a container's own home, which is lost with the container, does not
@@ -213,9 +213,9 @@ one() {   # one <gpu> <config>: a run (the frozen model's precision is in the co
   fi
   CUDA_VISIBLE_DEVICES="$1" LSAE_MODEL_DTYPE="" bash scripts/remote/queue.sh "$2"
   downstream "$1" "$n" ${3:-}
-  # a checkpoint is 5 to 8.4 GB and nothing reads it after the downstream tasks: with LSAE_KEEP_CHECKPOINTS=0 it is
+  # a checkpoint is 5 to 8.4 GB and nothing reads it after the downstream tasks: unless LSAE_KEEP_CHECKPOINTS=1 it is
   # deleted once the run has both its final.json and its downstream scores
-  if [ "${LSAE_KEEP_CHECKPOINTS:-1}" = 0 ] && [ -f "runs/$n/final.json" ] && { [ -f "runs/$n/behaviour.json" ] || [ "${LSAE_DOWNSTREAM:-1}" = 0 ]; }; then
+  if [ "${LSAE_KEEP_CHECKPOINTS:-0}" = 0 ] && [ -f "runs/$n/final.json" ] && { [ -f "runs/$n/behaviour.json" ] || [ "${LSAE_DOWNSTREAM:-1}" = 0 ]; }; then
     rm -f "runs/$n/checkpoint.pt"
   fi
 }

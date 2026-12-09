@@ -107,10 +107,10 @@ def test_nothing_is_started_when_any_part_of_the_check_fails(checkout, failing):
 
 
 def test_no_argument_checks_then_starts_the_runs_in_the_background_and_returns(checkout):
-    began = time.time()
-    done = start(checkout, STUB_SECONDS="2")
+    done = start(checkout, STUB_SECONDS="8")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert time.time() - began < 2 and "It needs no terminal" in done.stdout
+    assert "It needs no terminal" in done.stdout and "the queues are running" in done.stdout
+    assert "all queues finished" not in (checkout[0] / "logs" / "day.log").read_text()      # it returned while the runs were going
     for _ in range(100):
         if (checkout[0] / "logs" / "day.log").exists() and "all queues finished" in (checkout[0] / "logs" / "day.log").read_text():
             break
@@ -269,6 +269,14 @@ def test_the_driver_takes_every_run_to_its_downstream_scores_one_queue_a_gpu(wor
     assert all(f"done downstream {n}" in first + second for n in RUNS)
     assert "all queues finished" in done.stdout and "saved" in done.stdout and (repo / "results.tgz").exists()
     assert not (repo / "logs" / "day.alive").exists()                         # the driver's sign of life goes with it
+    for n in RUNS:
+        shutil.rmtree(repo / "runs" / n)
+    assert day(work, "full", LSAE_KEEP_CHECKPOINTS="").returncode == 0        # asked for nothing: checkpoints are still deleted
+    assert not any((repo / "runs" / n / "checkpoint.pt").exists() for n in RUNS)
+    for n in RUNS:
+        shutil.rmtree(repo / "runs" / n)
+    assert day(work, "full", LSAE_KEEP_CHECKPOINTS="1").returncode == 0       # asked to keep them
+    assert all((repo / "runs" / n / "checkpoint.pt").exists() for n in RUNS)
     lines = day(work, "status").stdout.splitlines()
     assert lines[-2] == "SUMMARY 5 runs: all done" and lines[-1].startswith("DRIVER not running")
 

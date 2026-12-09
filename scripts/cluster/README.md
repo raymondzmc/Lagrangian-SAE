@@ -30,7 +30,7 @@ whoever you work for; they pass things on to the lead author.
    `chmod 600 .env`.
 4. **Start** ("Start"). The command takes about 45 minutes before it returns, longer than a tool call may last, so
    run it detached and read its output from the file:
-   `mkdir -p logs; LSAE_KEEP_CHECKPOINTS=0 nohup bash scripts/cluster/start_here.sh > logs/start.log 2>&1 &`.
+   `mkdir -p logs; nohup bash scripts/cluster/start_here.sh > logs/start.log 2>&1 &`.
    Done when `logs/start.log` shows the check's five `CHECK OK` lines and then `the queues are running`. If it ends
    with `Nothing was started` or `the runs did not start`, read the lines above that.
 5. **Keep notes** in `logs/NOTES.md` from the start: how you started it (engine, variables, a scheduler's job id),
@@ -68,10 +68,9 @@ that finished, or leaving out the downstream tasks (`LSAE_DOWNSTREAM=0`).
 - Linux on x86-64, and internet access from where the runs execute (about 46 GB of model downloads, the benchmark
   data, and the uploads).
 - Docker with the NVIDIA runtime, or Apptainer/Singularity, or none of them (see "No container" below).
-- Disk in the checkout's folder: about 130 GB with `LSAE_KEEP_CHECKPOINTS=0` (a checkpoint is then deleted as soon
-  as its run's downstream tasks are scored), about 540 GB without it. Nothing reads a checkpoint after that, so
-  `LSAE_KEEP_CHECKPOINTS=0` is the sensible choice unless disk is plentiful. A run is not started with under 20 GB
-  free.
+- Disk in the checkout's folder: about 130 GB. A run's checkpoint (5 to 8.4 GB) is deleted as soon as its
+  downstream tasks are scored, since nothing reads it after that; `LSAE_KEEP_CHECKPOINTS=1` keeps them all and needs
+  about 540 GB. A run is not started with under 20 GB free.
 - Host memory: **about 64 GB per GPU**. A run builds its model in host memory before moving it to the GPU (up to
   60 GB for a minute for Qwen3-14B), then holds about 4 GB. The queues start two minutes apart so that the loads
   do not coincide. Under a scheduler, ask for that much.
@@ -86,9 +85,12 @@ that finished, or leaving out the downstream tasks (`LSAE_DOWNSTREAM=0`).
 git clone -b rewrite/pipeline https://github.com/raymondzmc/Lagrangian-SAE.git lsae && cd lsae
 # put the token in .env (one line: HF_TOKEN=...), with an editor; then: chmod 600 .env
 mkdir -p logs
-LSAE_KEEP_CHECKPOINTS=0 nohup bash scripts/cluster/start_here.sh > logs/start.log 2>&1 &
+nohup bash scripts/cluster/start_here.sh > logs/start.log 2>&1 &
 tail -f logs/start.log        # and logs/check.log for the check's own output
 ```
+
+`bash scripts/cluster/start_here.sh` typed plainly does the same and keeps the terminal for about 45 minutes, until
+the queues are running; after that it needs no terminal.
 
 The command does the following, in order, and stops with a message if a step fails:
 
@@ -120,7 +122,7 @@ bash scripts/cluster/start_here.sh check        # the check only (refused while 
 bash scripts/cluster/start_here.sh foreground   # as no argument, but stays in this shell until the runs end
 ```
 
-Settings, as environment variables on the start command: `LSAE_KEEP_CHECKPOINTS=0` (above);
+Settings, as environment variables on the start command: `LSAE_KEEP_CHECKPOINTS=1` to keep checkpoints (above);
 `LSAE_GPUS="0 1 2"` to use only those GPUs (to leave out one that is broken or too small); `LSAE_ENGINE` (below).
 The way of running chosen at the first start is remembered in `logs/engine`, so the short commands need not be
 told it again.
@@ -141,7 +143,7 @@ not been run:
 #SBATCH --time=48:00:00
 #SBATCH --output=slurm-%j.out
 cd "$SLURM_SUBMIT_DIR" || exit 1
-LSAE_ENGINE=host LSAE_KEEP_CHECKPOINTS=0 bash scripts/cluster/start_here.sh foreground
+LSAE_ENGINE=host bash scripts/cluster/start_here.sh foreground
 ```
 
 - Ask for 64 GB of memory and 4 CPUs per GPU.
@@ -265,7 +267,7 @@ In a finished run, `eval_matched.gate_scale` is between 0.98 and 1.02 and `peak_
 | `FAILED <run>` in a queue log, `CUDA out of memory` in its log | another process took the GPU | `nvidia-smi`; free it; start again when the driver has ended. |
 | `FAILED <run>`, a hardware error in its log (`CUDA error`, `Xid`, `ECC`) | that GPU | Start again with `LSAE_GPUS` naming the other GPUs. |
 | `FAILED <run>`, its log ends with no error, or with `Killed` | host memory ran out while models were loading | Fewer GPUs at once (`LSAE_GPUS`), or more memory from the scheduler. |
-| `FAILED <run>`, `not started: N GB free` in its log | the disk is nearly full | Free disk. With `LSAE_KEEP_CHECKPOINTS=0`, checkpoints remain only for runs whose downstream tasks failed. |
+| `FAILED <run>`, `not started: N GB free` in its log | the disk is nearly full | Free disk. Checkpoints remain only for runs whose downstream tasks failed (and for all runs with `LSAE_KEEP_CHECKPOINTS=1`). |
 | `FAILED <run>`, `FileExistsError` in its log | two drivers wrote the same run | Stop, make sure one copy is running, start again. Never pass `--force` and never delete the run's folder. |
 | `FAILED downstream <run>` in a queue log | read the end of `logs/downstream-<run name>.log` | Start again when the driver has ended: with its checkpoint still there, only the downstream tasks are repeated, not the training. |
 | `status` says a run's checkpoint is gone | the checkpoint was deleted before the downstream tasks were scored | Tell the person; training it again is the lead author's decision. |

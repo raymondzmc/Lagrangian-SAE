@@ -1,20 +1,25 @@
 """The cluster's run list for Qwen3-8B and Qwen3-14B (9 Dec), in order of priority: one config path a line.
 
-    python scripts/cluster/plan.py [--contexts 20000] [--out configs/cluster2] [--check]
+    python scripts/cluster/plan.py [--contexts 20000] [--out configs/cluster2] [--check] [--first8]
 
-Writes each config and prints its path. The method is the form with its cut-off following the batch
-(``improve.large_configs``); on Qwen3-14B every arm takes the correction at 2e-5 and the three settings that let a
-run fit an 80 GB card. A run named in ``scripts/cluster/done.txt`` is left out: it has finished elsewhere and its
-results are with the lead author.
+Writes each config and prints its path. Both models run in the stable recipe of ``improve.large_configs``: the
+method with its cut-off following the batch, every arm with its update's gradient norm clipped at 10, the frozen
+model in half precision, and the three settings that keep a run inside an 80 GB card; the correction at 3e-5 on
+Qwen3-8B and 2e-5 on Qwen3-14B. A run named in ``scripts/cluster/done.txt`` is left out: it has finished elsewhere
+and its results are with the lead author.
 
-Order (what finishes first matters most if access ends early):
+Order (what finishes first matters most if access ends early), at 128 then at 64 neurons a layer:
 
-1. Qwen3-14B at 128 a layer, seeds 0 and 1: the method, the tracked cut-off, top-k.
-2. Qwen3-8B, the method only (its baselines ran on 5 to 7 Dec): seed 0 at 64 a layer (the seed that collapsed without
-   tracking), seed 0 at 128, seed 1 at 64, seed 1 at 128.
-3. Qwen3-14B at 64 a layer, seeds 0 and 1: the three arms.
-4. Seed 42 of anything above that is not done.
-5. 32 and 256 a layer on seed 42: Qwen3-14B's three arms, then Qwen3-8B's method.
+1. Qwen3-14B, seeds 0 and 1: the method, top-k, the tracked cut-off.
+2. Qwen3-8B, seeds 42, 0 and 1: the same three arms. (Its runs of 5 to 8 Dec were not clipped, and two top-k runs
+   and one run of the method went through excursions of several nats after single outlier updates; they stay as the
+   record of the first recipe.)
+3. Seed 42 of Qwen3-14B where it is not done.
+4. 32 and 256 a layer on seed 42: Qwen3-14B's three arms, then Qwen3-8B's.
+
+``--first8``: Qwen3-8B as first planned instead: only the method, in the first recipe (not clipped, the frozen
+model in single precision), on the seeds and counts its baselines of 5 to 7 Dec have. Shorter, and exposed to the
+excursions above.
 
 ``--check``: two short runs, one a model, for the check before the queues.
 """
@@ -39,24 +44,29 @@ def done() -> set[str]:
     return {line.split("#")[0].strip() for line in DONE.read_text().splitlines()} - {""}
 
 
-def ordered(contexts: int) -> list[dict]:
+def ordered(contexts: int, first8: bool = False) -> list[dict]:
     """Every run of the plan, in order, the done ones included."""
 
-    def large(test: str, seeds, counts, method_only: bool = False) -> list[dict]:
-        runs = improve.large_configs(test, contexts, tuple(seeds), tuple(counts))
-        return [c for c in runs if not method_only or c["run"]["arm"].startswith(METHOD)]
+    def large(test: str, seeds, counts, **more) -> list[dict]:
+        return improve.large_configs(test, contexts, tuple(seeds), tuple(counts), **more)
 
-    eight = {(c["run"]["seed"], round(c["eval"]["matched"]["target_l0"]) // 36): c for c in large("il8", (42, 0, 1), (64, 128), method_only=True)}
-    out = large("il14", (0, 1), (128,))
-    out += [eight[0, 64], eight[0, 128], eight[1, 64], eight[1, 128]]
-    out += large("il14", (0, 1), (64,))
-    out += [eight[42, 64], eight[42, 128]] + large("il14", (42,), (128, 64))
-    out += large("il14", (42,), (32, 256)) + large("il8", (42,), (32, 256), method_only=True)
+    def eight(seeds, counts) -> list[dict]:
+        if first8:      # the method only, as the baselines of 5 to 7 Dec were run
+            return [c for c in large("il8", seeds, counts, recipe="first") if c["run"]["arm"].startswith(METHOD)]
+        return large("il8", seeds, counts, recipe="stable")
+
+    out = []
+    for count in (128, 64):
+        out += large("il14", (0, 1), (count,))
+        out += eight((42, 0, 1) if not first8 else (0, 1, 42), (count,))
+    out += large("il14", (42,), (128, 64))
+    out += large("il14", (42,), (32, 256)) + eight((42,), (32, 256))
     return out
 
 
-def check() -> list[dict]:
-    return [improve.large_configs("il8", 120, check=True, counts=(64,))[0], improve.large_configs("il14", 120, check=True, counts=(128,))[0]]
+def check(first8: bool = False) -> list[dict]:
+    recipe = "first" if first8 else "stable"
+    return [improve.large_configs("il8", 120, check=True, counts=(64,), recipe=recipe)[0], improve.large_configs("il14", 120, check=True, counts=(128,))[0]]
 
 
 def main() -> None:
@@ -64,11 +74,12 @@ def main() -> None:
     parser.add_argument("--contexts", type=int, default=20000)
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--first8", action="store_true", help="Qwen3-8B as first planned: the method only, not clipped")
     args = parser.parse_args()
     out = args.out or Path("configs/cluster2-check" if args.check else "configs/cluster2")
     out.mkdir(parents=True, exist_ok=True)
     finished = done()
-    for c in check() if args.check else ordered(args.contexts):
+    for c in check(args.first8) if args.check else ordered(args.contexts, args.first8):
         if not args.check and c["run"]["name"] in finished:
             continue
         path = out / f"{c['run']['name']}.yaml"

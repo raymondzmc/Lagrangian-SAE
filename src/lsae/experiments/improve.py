@@ -1087,38 +1087,46 @@ def repair_cluster(counts=(MAIN, 128), contexts: int = 20000) -> list[dict]:
 
 # ----------------------------------------------------------------------------------- Qwen3-8B and Qwen3-14B with the tracked form (8 Dec)
 
-LEAN = ("il14",)     # models whose correction does not fit an 80 GB card with the probe's copies and Adam's temporaries
 # The correction's rate on a large model, every arm. Qwen3-8B: the cluster's 3e-5. Qwen3-14B: at 3e-5 the method's
 # first run left 0.9 nats for 5.5 at step 600 and stayed there for 200 updates (9 Dec); 2e-5 is the rate the plan
 # named beforehand for that case, the one that keeps rate x width where the tuned rate has it on Qwen3-0.6B
 # (1e-4 x 1,024 = 2e-5 x 5,120 = 0.10; Qwen3-8B at 3e-5 is 0.12, Qwen3-14B at 3e-5 is 0.15).
 LARGE_RATE = {"il8": CLUSTER_RATE, "il14": 2e-5}
-# The largest norm an update's gradient may have, every arm (9 Dec). On every model about one update in a thousand
-# has a gradient 20 to 200 times the median's norm; Adam, unclipped, turns one such gradient into a coherent step of
-# about 3 times the rate on every entry it touches for ten updates. Nothing follows on Qwen3-0.6B and 1.7B (largest
-# 24 to 29 times the median); on Qwen3-8B one excursion and one collapse follow gradient norms of 331 to 1,803
-# (median 5 to 9); and on Qwen3-14B the method's run left 0.7 nats for 5.6 at step 840 at 2e-5 (gradient norm 631
-# against a median of 4.9) as it had at step 600 at 3e-5 (341). 10 is about
-# twice the median of an update on Qwen3-14B and above 97% of its updates (steps 100 to 800 at 2e-5: median 4.9,
-# 95% under 7.4). Qwen3-8B's runs, which are finished for the baselines, are left without it.
-LARGE_CLIP = {"il14": 10.0}
+# The largest norm an update's gradient may have, every arm, in the stable recipe (9 Dec). On every model about one
+# update in a thousand has a gradient 20 to 200 times the median's norm; Adam, unclipped, turns one such gradient
+# into a coherent step of about 3 times the rate on every entry it touches for ten updates. Nothing follows on
+# Qwen3-0.6B and 1.7B (largest 24 to 29 times the median); on Qwen3-8B excursions of several nats in two top-k runs
+# and one collapse of the method follow gradient norms of 331 to 1,803 (median 4 to 9); on Qwen3-14B the method's
+# run left 0.7 nats for 5.6 at step 840 at 2e-5 (gradient norm 631 against a median of 4.9) as it had at step 600 at
+# 3e-5 (341), and the cut-off's had 1,483 at step 857. 10 is about twice the median of an update on both models and
+# above 97% of Qwen3-14B's updates (steps 100 to 800 at 2e-5: median 4.9, 95% under 7.4).
+LARGE_CLIP = 10.0
+# "first": the cluster's settings with the method's cut-off tracked (Qwen3-8B's runs of 5 to 8 Dec). "stable": also
+# the clip, the frozen model in half precision (the precision its weights are released in), and the three settings
+# that keep a run inside an 80 GB card and change nothing trained (Adam's fused step, the lean probe, the sliced
+# gradients). Qwen3-14B runs only in the stable recipe.
+RECIPE = {"il8": "first", "il14": "stable"}
 
 
-def large_configs(test: str, contexts: int, seeds=(SEED,), counts=(MAIN, 128), check: bool = False, rate: float | None = None) -> list[dict]:
+def large_configs(test: str, contexts: int, seeds=(SEED,), counts=(MAIN, 128), check: bool = False, rate: float | None = None,
+                  recipe: str | None = None) -> list[dict]:
     """The three arms on a large model, the method with its cut-off following the batch (the form that holds the
-    count on Qwen3-8B): ``cluster_configs`` with that one change to the method's runs. On Qwen3-14B every arm also
-    takes Adam's fused step, the lean probe and the sliced gradients, so that a run fits an 80 GB card (none changes
-    what is trained; the fused step differs from the default one in rounding only), and the method's averaged thresholds are not kept
-    (their scoring is a second solve and a second pass over the test rows that no table reads)."""
+    count on Qwen3-8B): ``cluster_configs`` with that one change to the method's runs, and in the stable recipe
+    (``RECIPE``) every arm with its update's gradient norm clipped at ``LARGE_CLIP``, the frozen model in half
+    precision, Adam's fused step, the lean probe and the sliced gradients. The method's averaged thresholds are not
+    kept there (their scoring is a second solve and a second pass over the test rows that no table reads)."""
+    recipe = recipe or RECIPE[test]
+    if recipe not in ("first", "stable") or (test == "il14" and recipe != "stable"):
+        raise ValueError(f"no recipe {recipe!r} for {test}")
     out = []
     for c in cluster_configs(test, contexts, seeds, check, counts, rate=LARGE_RATE[test] if rate is None else rate):
         if c["run"]["arm"].startswith("joint-cut-bw"):
             c["trainable"]["mask"]["track_cut"] = TRACK
             c = named(c, c["run"]["arm"].replace("joint-cut-bw", "joint-cut-track-bw"))
-        if test in LARGE_CLIP:
-            c["optim"]["max_grad_norm"] = LARGE_CLIP[test]
-            c = named(c, f"{c['run']['arm']}-clip{LARGE_CLIP[test]:g}")
-        if test in LEAN:
+        if recipe == "stable":
+            c["optim"]["max_grad_norm"] = LARGE_CLIP
+            c = named(c, f"{c['run']['arm']}-clip{LARGE_CLIP:g}")
+            c["model"]["dtype"] = "bfloat16"
             c["optim"]["fused"] = True
             c["log"]["probe"]["lean"] = True
             c["trainable"]["slice_gradients"] = True

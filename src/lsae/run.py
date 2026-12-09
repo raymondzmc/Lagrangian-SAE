@@ -24,12 +24,12 @@ from lsae.training.loop import checkpoint, train
 from lsae.training.runlog import RunDir, environment
 
 
-def load_model(name: str, device: str):
+def load_model(name: str, device: str, dtype: str | None = None):
     if name == TOY_MODEL:
         return ToyModel()
     from transformer_lens import HookedTransformer
 
-    dtype = os.environ.get("LSAE_MODEL_DTYPE")      # e.g. bfloat16: the frozen model in half precision, for the largest models
+    dtype = dtype or os.environ.get("LSAE_MODEL_DTYPE")      # e.g. bfloat16: the frozen model in half precision, for the largest models
     if dtype:
         import torch
 
@@ -123,7 +123,7 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
     store, digest = (None, None) if cfg.is_toy else _token_store(cfg)
     run = RunDir(cfg.run.out_dir, cfg.run.name, force=force)
     run.write_config(cfg)
-    model = model if model is not None else load_model(cfg.model.name, cfg.run.device)
+    model = model if model is not None else load_model(cfg.model.name, cfg.run.device, cfg.model.dtype)
 
     val_tokens = None
     if cfg.log.validate_at:
@@ -178,7 +178,7 @@ def load_run(run_dir: str | Path, model=None):
     run_dir = Path(run_dir)
     cfg = RunConfig.model_validate(yaml.safe_load((run_dir / "config.yaml").read_text()))
     store = None if cfg.is_toy else _token_store(cfg)[0]
-    model = model if model is not None else load_model(cfg.model.name, cfg.run.device)
+    model = model if model is not None else load_model(cfg.model.name, cfg.run.device, cfg.model.dtype)
     state = torch.load(run_dir / "checkpoint.pt", map_location=cfg.run.device, weights_only=True)
     trainable = build_trainable(cfg, model).to(cfg.run.device)
     trainable.load_state_dict(state["trainable"])

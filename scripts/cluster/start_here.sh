@@ -15,12 +15,13 @@
 # nothing else on them (a Qwen3-8B run uses 76 GB, a Qwen3-14B run 71 GiB), about 300 GB of free disk here (60 GB
 # with LSAE_KEEP_CHECKPOINTS=0), internet access, and .env with HF_TOKEN.
 #
-# What happens (second round, 9 Dec; the list and its order are scripts/cluster/plan.py): on Qwen3-8B the method with
-# its cut-off following the batch, the form that holds its count on that model (the baselines of 5 to 7 Dec stand);
-# on Qwen3-14B the method, the tracked cut-off and top-k with the correction; 64 and 128 neurons a layer on three
-# seeds, then 32 and 256 on seed 42; less the runs that have finished elsewhere (scripts/cluster/done.txt). About 30
-# runs: 9.2 hours each for Qwen3-8B and 4.9 for Qwen3-14B on an A100, about 170 GPU-hours, so about 21 hours on 8
-# GPUs. The list is dealt to the GPUs in order of priority. Results go to the private Hugging Face dataset
+# What happens (second round, 9 Dec; the list and its order are scripts/cluster/plan.py): on Qwen3-8B and Qwen3-14B
+# the method with its cut-off following the batch, the tracked cut-off and top-k with the correction, every arm with
+# its gradient clipped and the frozen model in half precision (the first round's Qwen3-8B runs, which were not
+# clipped, stay as the record of the first recipe); 64 and 128 neurons a layer on three seeds, then 32 and 256 on
+# seed 42; less the runs that have finished elsewhere (scripts/cluster/done.txt). About 45 runs; the hours are in
+# plans/2026-12-08-large-models.md. LSAE_FIRST8=1 runs Qwen3-8B as first planned instead (the method only, not
+# clipped). The list is dealt to the GPUs in order of priority. Results go to the private Hugging Face dataset
 # <account of the token>/lsae-cluster every 20 minutes, so whatever has finished when access ends is safe. Nothing
 # has to be copied by hand. Get it back with:
 #   hf download <account>/lsae-cluster --repo-type dataset --local-dir .
@@ -144,11 +145,11 @@ case "$engine" in
   docker)
     docker rm -f "$name" > /dev/null 2>&1
     docker run -d --name "$name" --gpus all --ipc=host -v "$PWD":/workspace/lsae -w /workspace/lsae \
-      -e CONTEXTS -e LSAE_SAVE_CHECKPOINTS -e LSAE_KEEP_CHECKPOINTS -e LSAE_SAVE_REPO "$image" \
+      -e CONTEXTS -e LSAE_FIRST8 -e LSAE_SAVE_CHECKPOINTS -e LSAE_KEEP_CHECKPOINTS -e LSAE_SAVE_REPO "$image" \
       bash -c 'bash scripts/cluster/run_day.sh full > logs/day.log 2>&1' > /dev/null || { echo "the container did not start"; exit 1; } ;;
   inside) nohup bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 < /dev/null & ;;
   *) nohup "$engine" exec --nv --bind "$PWD":/workspace/lsae --pwd /workspace/lsae lsae.sif bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 < /dev/null & ;;
 esac
 say "started. It needs no terminal: you can log out."
 echo "  progress:  bash scripts/cluster/start_here.sh status"
-echo "  expected:  first results after about 5 hours, the whole list after about 21 on 8 GPUs; every 20 minutes what exists is uploaded"
+echo "  expected:  first results after about 5 hours, the whole list after about a day on 8 GPUs; every 20 minutes what exists is uploaded"

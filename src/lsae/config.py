@@ -32,6 +32,10 @@ class RunSection(Strict):
 
 class ModelSection(Strict):
     name: str  # TransformerLens name
+    # large models, 9 Dec: the frozen model's precision, e.g. "bfloat16" (the precision Qwen3's weights are released
+    # in); everything trained stays in single precision. Absent: single precision, unless LSAE_MODEL_DTYPE names one
+    # (how the first Qwen3-14B runs were given it).
+    dtype: str | None = None
 
 
 class SiteSection(Strict):

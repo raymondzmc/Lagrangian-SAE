@@ -17,9 +17,12 @@ parser.add_argument("--check", action="store_true", help="a few minutes a run: f
 parser.add_argument("--tracked", action="store_true", help="the method with its cut-off following the batch (8 Dec); on Qwen3-14B also the settings that fit an 80 GB card")
 parser.add_argument("--arms", nargs="+", default=None, help="only the arms whose name starts with one of these (e.g. joint-cut-track)")
 parser.add_argument("--rate", type=float, default=None, help="with --tracked: the correction's rate for every arm, in place of the model's own (improve.LARGE_RATE)")
+parser.add_argument("--recipe", choices=("first", "stable"), default=None, help="with --tracked: improve.RECIPE's by default (first on Qwen3-8B, stable on Qwen3-14B)")
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 more = {"rate": args.rate} if args.tracked and args.rate is not None else {}
+if args.tracked and args.recipe is not None:
+    more["recipe"] = args.recipe
 build = improve.large_configs if args.tracked else improve.cluster_configs
 for c in build(args.test, args.contexts, tuple(args.seeds), check=args.check, counts=tuple(args.counts), **more):
     if args.arms is not None and not any(c["run"]["arm"].startswith(a) for a in args.arms):

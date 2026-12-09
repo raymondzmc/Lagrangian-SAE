@@ -222,9 +222,11 @@ def test_a_checkpoint_scored_afterwards_gives_the_numbers_the_run_itself_would_h
     assert again["validation"][0]["gate_scale"] == 1.0 and again["validation"][0]["active"] > 0
 
 
-def test_the_large_models_take_the_tracked_form_and_qwen3_14b_the_settings_that_fit_an_80_gb_card():
-    """8 Dec: on Qwen3-8B the configs are the cluster's with the method's cut-off tracked (so the two runs of the repair
-    are these); on Qwen3-14B every arm also takes the fused step and the lean probe, and nothing else differs."""
+def test_the_large_models_take_the_tracked_form_and_the_stable_recipe_adds_the_clip_and_what_fits_an_80_gb_card():
+    """8 and 9 Dec. First recipe on Qwen3-8B: the cluster's configs with the method's cut-off tracked (so the two runs
+    of the repair are these). Stable recipe (the only one for Qwen3-14B; also there for Qwen3-8B): every arm also
+    takes the clip, the frozen model in half precision, the fused step, the lean probe and the sliced gradients, and
+    nothing else differs."""
     repair = {c["run"]["name"]: c for c in improve.repair_cluster()}
     large8 = improve.large_configs("il8", 20000)
     assert [c["run"]["arm"] for c in large8[:3]] == ["joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05", "topk-rcorr-fresh-b1-lr3e-05",
@@ -233,23 +235,27 @@ def test_the_large_models_take_the_tracked_form_and_qwen3_14b_the_settings_that_
     for c in large8:
         RunConfig.model_validate(c)
         assert c == repair.get(c["run"]["name"], cluster8.get(c["run"]["name"]))
-    large14 = improve.large_configs("il14", 20000)
-    assert len(large14) == 6 and all(c["model"]["name"] == "Qwen/Qwen3-14B" for c in large14)
-    assert improve.LARGE_RATE == {"il8": 3e-5, "il14": 2e-5}
-    assert all("2e-05-clip10-K" in c["run"]["name"] and c["optim"]["max_grad_norm"] == 10.0 for c in large14)
-    assert all(c["optim"]["max_grad_norm"] is None for c in large8)
-    for c, twin in zip(large14, improve.cluster_configs("il14", 20000, rate=2e-5)):
-        cfg = RunConfig.model_validate(c)
-        assert cfg.n_steps == 5000 and c["data"]["batch_contexts"] == 1 and c["optim"]["accumulate"] == 4
-        assert c["optim"]["fused"] is True and c["log"]["probe"]["lean"] is True and c["trainable"]["slice_gradients"] is True
-        assert round(c["eval"]["matched"]["target_l0"]) in (64 * 40, 128 * 40)
-        a, b = json.loads(json.dumps(c)), json.loads(json.dumps(twin))
-        for d in (a, b):
-            d["run"].pop("name"); d["run"].pop("arm"); d["optim"].pop("fused", None); d["log"]["probe"].pop("lean", None)
-            d["trainable"].pop("slice_gradients", None); d["optim"].pop("max_grad_norm", None)
-            d["trainable"]["mask"].pop("track_cut", None); d["trainable"]["mask"].pop("average_from_step", None)
-        assert a == b
-    assert [c["trainable"]["mask"].get("track_cut") for c in large14[:3]] == [improve.TRACK, None, improve.TRACK]
+        assert c["optim"]["max_grad_norm"] is None and "dtype" not in c["model"]
+    assert improve.LARGE_RATE == {"il8": 3e-5, "il14": 2e-5} and improve.LARGE_CLIP == 10.0
+    with pytest.raises(ValueError):
+        improve.large_configs("il14", 20000, recipe="first")
+    for test, rate, batch, accumulate, layers in (("il14", 2e-5, 1, 4, 40), ("il8", 3e-5, 2, 2, 36)):
+        stable = improve.large_configs(test, 20000, recipe="stable")
+        assert len(stable) == 6 and all(f"{rate:g}".replace("e-0", "e-0") in c["run"]["name"] and "-clip10-K" in c["run"]["name"] for c in stable)
+        for c, twin in zip(stable, improve.cluster_configs(test, 20000, rate=rate)):
+            cfg = RunConfig.model_validate(c)
+            assert cfg.n_steps == 5000 and c["data"]["batch_contexts"] == batch and c["optim"]["accumulate"] == accumulate
+            assert c["optim"]["fused"] is True and c["log"]["probe"]["lean"] is True and c["trainable"]["slice_gradients"] is True
+            assert c["optim"]["max_grad_norm"] == 10.0 and c["model"]["dtype"] == "bfloat16"
+            assert round(c["eval"]["matched"]["target_l0"]) in (64 * layers, 128 * layers)
+            a, b = json.loads(json.dumps(c)), json.loads(json.dumps(twin))
+            for d in (a, b):
+                d["run"].pop("name"); d["run"].pop("arm"); d["optim"].pop("fused", None); d["log"]["probe"].pop("lean", None)
+                d["trainable"].pop("slice_gradients", None); d["optim"].pop("max_grad_norm", None); d["model"].pop("dtype", None)
+                d["trainable"]["mask"].pop("track_cut", None); d["trainable"]["mask"].pop("average_from_step", None)
+            assert a == b
+        assert [c["trainable"]["mask"].get("track_cut") for c in stable[:3]] == [improve.TRACK, None, improve.TRACK]
+    assert improve.large_configs("il14", 20000) == improve.large_configs("il14", 20000, recipe="stable")
 
 
 def test_the_lean_probe_reads_what_the_full_probe_reads_except_what_needs_a_copy_of_the_correction(tmp_path):
@@ -298,13 +304,17 @@ def test_the_clusters_plan_lists_every_large_model_run_once_in_priority_order_an
     assert len(names) == len(set(names))
     assert all(RunConfig.model_validate(c).n_steps == 5000 for c in runs)
     fourteen, eight = [n for n in names if n.startswith("il14-")], [n for n in names if n.startswith("il8-")]
-    assert len(fourteen) == 3 * 2 * 3 + 3 * 2 and len(eight) == 2 * 3 + 2            # three arms, 64 and 128, three seeds; 32 and 256 on seed 42
-    assert all("joint-cut-track" in n for n in eight) and all("2e-05" in n for n in fourteen) and all("3e-05" in n for n in eight)
-    assert all(n.endswith(("K5120-s0", "K5120-s1")) for n in names[:6])            # first: Qwen3-14B at 128 a layer, the new seeds
-    assert names[6] == "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s0"   # then the seed that collapsed without tracking
-    assert all(n.endswith(("K1152-s42", "K9216-s42", "K1280-s42", "K10240-s42")) for n in names[-8:])
+    assert len(fourteen) == len(eight) == 3 * 2 * 3 + 3 * 2          # three arms, 64 and 128, three seeds; 32 and 256 on seed 42
+    assert all("-clip10-K" in n for n in names) and all("2e-05" in n for n in fourteen) and all("3e-05" in n for n in eight)
+    assert all(c["model"]["dtype"] == "bfloat16" and c["optim"]["max_grad_norm"] == 10.0 for c in runs)
+    assert all(n.startswith("il14-") and n.endswith(("K5120-s0", "K5120-s1")) for n in names[:6])       # first: Qwen3-14B at 128 a layer, the new seeds
+    assert all(n.startswith("il8-") and "-K4608-s" in n for n in names[6:15])                             # then Qwen3-8B at 128 a layer, three seeds
+    assert all(n.endswith(("K1152-s42", "K9216-s42", "K1280-s42", "K10240-s42")) for n in names[-12:])
+    first = [c["run"]["name"] for c in plan.ordered(20000, first8=True)]
+    assert sum(n.startswith("il8-") for n in first) == 2 * 3 + 2 and all("joint-cut-track" in n and "clip" not in n for n in first if n.startswith("il8-"))
     monkeypatch.setattr(plan, "DONE", tmp_path / "done.txt")
     (tmp_path / "done.txt").write_text("# a comment\n" + names[0] + "   # finished elsewhere\n")
     assert plan.done() == {names[0]}
     two = plan.check()
     assert [c["model"]["name"] for c in two] == ["Qwen/Qwen3-8B", "Qwen/Qwen3-14B"] and all(RunConfig.model_validate(c).n_steps == 30 for c in two)
+    assert all(c["model"]["dtype"] == "bfloat16" for c in two)

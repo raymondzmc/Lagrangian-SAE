@@ -8,16 +8,17 @@
 #   bash scripts/cluster/run_day.sh save      # send everything to a private Hugging Face dataset repository now
 #   bash scripts/cluster/run_day.sh pack      # results.tgz (no checkpoints), to copy a file by hand
 #
-# The runs and their order are scripts/cluster/plan.py (9 Dec): the method with its cut-off following the batch on
-# Qwen3-8B (its baselines ran on 5 to 7 Dec), and the method, the tracked cut-off and top-k on Qwen3-14B, at 64 and
-# 128 neurons a layer on three seeds, then 32 and 256 on seed 42. Runs that finished elsewhere are left out
-# (scripts/cluster/done.txt). The list is dealt to the GPUs in turn, so the first lines start first: whatever has
-# finished when access ends is the most important part. A finished run is never repeated: the command can be started
-# again after an interruption.
+# The runs and their order are scripts/cluster/plan.py (9 Dec): on both models the method with its cut-off following
+# the batch, the tracked cut-off and top-k, every arm in the stable recipe (each update's gradient norm clipped at 10,
+# the frozen model in half precision; the configs carry both), at 64 and 128 neurons a layer on three seeds, then 32
+# and 256 on seed 42. Runs that finished elsewhere are left out (scripts/cluster/done.txt). The list is dealt to the
+# GPUs in turn, so the first lines start first: whatever has finished when access ends is the most important part. A
+# finished run is never repeated: the command can be started again after an interruption. With LSAE_FIRST8=1
+# Qwen3-8B runs as first planned instead (the method only, not clipped, single precision; 9.2 hours a run, 76 GB).
 #
-# Measured on an A100 80 GB. Qwen3-8B: 4.9 s an update, about 9.2 hours a run from start to its final.json (7.1 of
-# updates, 2 of scoring), 76 of 80 GB. Qwen3-14B (the frozen model in half precision, set here by LSAE_MODEL_DTYPE for
-# its runs): 2.2 s an update, about 4.9 hours a run, 69 to 71 GiB. Nothing else may use these GPUs.
+# Measured on an A100 80 GB (9 Dec). Qwen3-14B: 2.2 s an update, about 4.9 hours a run from start to its final.json
+# (3.0 of updates, 1.2 of the probe, 0.7 of scoring), 69 to 71 GiB. Qwen3-8B in the stable recipe: see
+# plans/2026-12-08-large-models.md for the measured time. Nothing else may use these GPUs.
 #
 # Saving: put HF_TOKEN (write permission) in .env at the repository root. "check" proves the upload works; "full"
 # uploads every 20 minutes while it runs and once more at the end, so nothing is lost when access ends. Checkpoints
@@ -61,10 +62,10 @@ gpus="$(nvidia-smi -L | wc -l)"
 echo "$(stamp) $gpus GPUs"
 
 if [ "$mode" = check ]; then
-  .venv/bin/python scripts/cluster/plan.py --check > logs/configs-check.txt || exit 1
+  .venv/bin/python scripts/cluster/plan.py --check ${LSAE_FIRST8:+--first8} > logs/configs-check.txt || exit 1
   list=logs/configs-check.txt
 else
-  .venv/bin/python scripts/cluster/plan.py --contexts "$CONTEXTS" > logs/configs.txt || exit 1
+  .venv/bin/python scripts/cluster/plan.py --contexts "$CONTEXTS" ${LSAE_FIRST8:+--first8} > logs/configs.txt || exit 1
   list=logs/configs.txt
 fi
 echo "$(stamp) $(wc -l < "$list") runs listed"
@@ -80,11 +81,10 @@ for name in ("Qwen/Qwen3-8B", "Qwen/Qwen3-14B"):
     print("here:", name)
 PY
 
-one() {   # one <gpu> <config>: a run, with the frozen model in half precision if it is Qwen3-14B
-  local dtype="" n
+one() {   # one <gpu> <config>: a run (the frozen model's precision is in the config)
+  local n
   n="$(basename "$2" .yaml)"
-  case "$n" in il14-*) dtype=bfloat16 ;; esac
-  CUDA_VISIBLE_DEVICES="$1" LSAE_MODEL_DTYPE="$dtype" bash scripts/remote/queue.sh "$2"
+  CUDA_VISIBLE_DEVICES="$1" LSAE_MODEL_DTYPE="" bash scripts/remote/queue.sh "$2"
   # a checkpoint is 5 to 8.4 GB and no table reads it: with LSAE_KEEP_CHECKPOINTS=0 a finished run's is deleted
   if [ "${LSAE_KEEP_CHECKPOINTS:-1}" = 0 ] && [ -f "runs/$n/final.json" ]; then rm -f "runs/$n/checkpoint.pt"; fi
 }

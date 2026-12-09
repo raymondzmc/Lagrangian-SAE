@@ -236,7 +236,8 @@ def test_the_large_models_take_the_tracked_form_and_qwen3_14b_the_settings_that_
     large14 = improve.large_configs("il14", 20000)
     assert len(large14) == 6 and all(c["model"]["name"] == "Qwen/Qwen3-14B" for c in large14)
     assert improve.LARGE_RATE == {"il8": 3e-5, "il14": 2e-5}
-    assert all("2e-05" in c["run"]["name"] for c in large14)
+    assert all("2e-05-clip10-K" in c["run"]["name"] and c["optim"]["max_grad_norm"] == 10.0 for c in large14)
+    assert all(c["optim"]["max_grad_norm"] is None for c in large8)
     for c, twin in zip(large14, improve.cluster_configs("il14", 20000, rate=2e-5)):
         cfg = RunConfig.model_validate(c)
         assert cfg.n_steps == 5000 and c["data"]["batch_contexts"] == 1 and c["optim"]["accumulate"] == 4
@@ -245,7 +246,7 @@ def test_the_large_models_take_the_tracked_form_and_qwen3_14b_the_settings_that_
         a, b = json.loads(json.dumps(c)), json.loads(json.dumps(twin))
         for d in (a, b):
             d["run"].pop("name"); d["run"].pop("arm"); d["optim"].pop("fused", None); d["log"]["probe"].pop("lean", None)
-            d["trainable"].pop("slice_gradients", None)
+            d["trainable"].pop("slice_gradients", None); d["optim"].pop("max_grad_norm", None)
             d["trainable"]["mask"].pop("track_cut", None); d["trainable"]["mask"].pop("average_from_step", None)
         assert a == b
     assert [c["trainable"]["mask"].get("track_cut") for c in large14[:3]] == [improve.TRACK, None, improve.TRACK]

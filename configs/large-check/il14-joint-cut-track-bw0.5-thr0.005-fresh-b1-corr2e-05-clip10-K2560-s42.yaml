@@ -1,7 +1,7 @@
 run:
-  name: il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-K5120-s42
+  name: il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K2560-s42
   test: il14
-  arm: joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05
+  arm: joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10
   seed: 42
   out_dir: runs
   device: cuda
@@ -33,7 +33,7 @@ trainable:
   mask:
     kind: threshold
     bandwidth: 0.5
-    initial_active: 5120.0
+    initial_active: 2560.0
     average_from_step: null
     units: layer_cut
     track_cut: 0.05
@@ -44,7 +44,7 @@ trainable:
 objective:
   terms:
   - count: active
-    target: 5120.0
+    target: 2560.0
     sense: upper
     penalty:
       kind: hinge
@@ -63,7 +63,7 @@ optim:
   schedule: cosine
   warmup_steps: 100
   min_lr_factor: 0.1
-  max_grad_norm: null
+  max_grad_norm: 10.0
   train_contexts: 120
   accumulate: 4
   repeat: false
@@ -91,7 +91,7 @@ eval:
   batch_contexts: 1
   spliced_loss: false
   matched:
-    target_l0: 5120.0
+    target_l0: 2560.0
     split: val
     contexts: 16
     tolerance: 0.001

@@ -607,8 +607,8 @@ def repair() -> None:
 # ----------------------------------------------------------------------------------- Qwen3-14B (9 Dec; seed 42 on rented cards)
 
 LAYERS14 = 40
-ARMS14 = (("topk", "Top-k + correction", "il14-topk-rcorr-fresh-b1-lr2e-05"), ("cutoff", "Tracked cut-off + correction", "il14-cutoff-track-rcorr-fresh-b1-lr2e-05"),
-          ("form", "The method, cut-off tracked", "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05"))
+ARMS14 = (("topk", "Top-k + correction", "il14-topk-rcorr-fresh-b1-lr2e-05-clip10"), ("cutoff", "Tracked cut-off + correction", "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10"),
+          ("form", "The method, cut-off tracked", "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10"))
 
 
 def run14(arm: str, count: int, seed: int) -> str:
@@ -616,7 +616,7 @@ def run14(arm: str, count: int, seed: int) -> str:
 
 
 def large14() -> None:
-    print("### Qwen3-14B (40 layers of 17,408 neurons; 20,000 contexts, four batches of one context an update; every arm's correction at 2e-5)\n")
+    print("### Qwen3-14B (40 layers of 17,408 neurons; 20,000 contexts, four batches of one context an update; every arm's correction at 2e-5, every update's gradient norm clipped at 10)\n")
     print("The frozen model in half precision; the method with its cut-off following the batch. KL at exactly K; mask arms keep K "
           "neurons a token on average over tokens; top-k keeps the same count at every token. A cell is empty until its run has finished.\n")
     print("| Neurons a layer | Seed | Split | Top-k + correction | Tracked cut-off + correction | The method, cut-off tracked | Method against top-k | Method against the tracked cut-off | Tracked cut-off against top-k |")

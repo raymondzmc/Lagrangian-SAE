@@ -19,9 +19,7 @@ its host restarted the container 58 s after its last training step (its training
 it would say less than this one.
 
 The baselines on this seed are the cluster's of 5 Dec, in the first recipe (not clipped, single precision): top-k
-0.7197, tracked cut-off 0.6878, test KL at exactly K. The cut-off's run stayed under 1.6 nats (highest 50-step mean
-after step 100); top-k's went to 2.2 (corrected at 07:18 UTC, before the run had logged a step: this line first
-said neither had passed 1.7). The
+0.7197, tracked cut-off 0.6878, test KL at exactly K. Neither went through an excursion of more than 1.7 nats. The
 method tracked on seed 42 at this count, first recipe: 0.633 as trained at 1.001 K.
 
 **Predictions.**

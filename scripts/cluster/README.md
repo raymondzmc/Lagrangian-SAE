@@ -150,7 +150,7 @@ LSAE_ENGINE=host LSAE_KEEP_CHECKPOINTS=0 bash scripts/cluster/start_here.sh fore
   (`scancel <job id>`).
 - When a time limit cuts the job, the runs in progress are lost (up to 5 hours of each GPU's work) and start again
   in the next job. Ask for the longest limit you can, and submit again each time `status` shows
-  `DRIVER not running` with runs left. With 4 GPUs the whole list is about 85 hours.
+  `DRIVER not running` with runs left. With 4 GPUs the whole list is 75 to 85 hours.
 
 ### No container
 
@@ -187,9 +187,9 @@ In a run's name, `K` is the number of neurons kept per token over all layers (12
 ### How long
 
 Measured on an A100 80 GB, from a run's start to its `final.json`: 2.5 to 3.1 hours for Qwen3-8B, about 4.4 for
-Qwen3-14B. The downstream tasks add about 1.3 hours to a Qwen3-14B run (measured in part: its per-token passes
-alone take 55 minutes) and an estimated half hour to a Qwen3-8B run. All 72 are then about 330 GPU-hours on such
-cards: about 45 hours on 8 of them, about 85 on 4. The cards of the first round (5 Dec) were 2.4 times faster
+Qwen3-14B. The downstream tasks add 12 minutes to a Qwen3-8B run (measured) and somewhere between 20 minutes and
+an hour to a Qwen3-14B run (not measured in one go with the batch size now used). All 72 are then 290 to 330
+GPU-hours on such cards: 40 to 45 hours on 8 of them, 75 to 85 on 4. The cards of the first round (5 Dec) were 2.4 times faster
 than an A100 on Qwen3-8B.
 
 ## While it runs
@@ -234,7 +234,7 @@ A healthy run:
 - Single updates with a `kl` of 2 or 3 and a `grad_norm` in the hundreds happen a few times a run and pass within
   an update or two. That is expected; the gradient is clipped.
 - After the last update there are 20 to 40 minutes with no new line in `metrics.jsonl` while the run is scored,
-  and then up to an hour and a half for its downstream tasks (Qwen3-14B). It is not hung.
+  and then 10 minutes to an hour for its downstream tasks. It is not hung.
 
 For comparison, seed 42 on rented A100s (test KL at exactly K, `eval_matched.kl` in `final.json`):
 
@@ -351,7 +351,8 @@ What was tested before this was handed over (9 Dec, rented A100 80 GB cards, no 
 - the downstream tasks at full size on a real Qwen3-14B checkpoint, in two parts: the per-token passes completed
   (55 minutes); the benchmark passes ran out of GPU memory at 8,192 tokens a batch and then passed at the 2,048 the
   script now uses (6 minutes, peak 41 GiB), with the two circuit tasks (32 seconds). The whole of it in one go has
-  not been run on Qwen3-14B;
+  not been run on Qwen3-14B. On Qwen3-8B it ran in one go on a real checkpoint (10 minutes, plus 97 seconds once
+  for the unmodified model's answers), and its test KL equalled the run's own;
 - short runs of every arm on Qwen3-14B at 128 and 256 neurons a layer;
 - the driver (queues, restarts, failures, the skip list, GPU selection, status) in `tests/test_cluster_scripts.py`,
   with stand-ins for the programs it calls.

@@ -309,3 +309,57 @@ The count's control (columns as in "Where the method's runs trained"):
 | Qwen3-8B, 128 a layer, cut-off tracked | 1.20 | 1.4 | 1.04 | 1.00 | 0.12 | 1.000 | 0.5386 | 1.00 |
 
 Scored from its checkpoint by `scripts/score_checkpoint.py` (the machine reached its deadline after training and before the run's own scoring finished; the same scoring function on the same test rows, with the thresholds as trained and no scale solved, for lack of time): the tracked form on Qwen3-8B at 64 a layer. Where both were scored, the two readings agree: Qwen3-0.6B at 64 a layer 0.3596 as trained against 0.3601 at exactly K; Qwen3-1.7B at 64 a layer 0.4658 as trained against 0.4662 at exactly K; Qwen3-8B at 128 a layer 0.5369 as trained against 0.5370 at exactly K.
+### Qwen3-8B in the stable recipe (36 layers of 12,288 neurons; 20,000 contexts, two batches of two contexts an update; every arm's correction at 3e-5, every update's gradient norm clipped at 10)
+
+The frozen model in half precision; the method with its cut-off following the batch. KL at exactly K; mask arms keep K neurons a token on average over tokens; top-k keeps the same count at every token. A cell is empty until its run has finished.
+
+| Neurons a layer | Seed | Split | Top-k + correction | Tracked cut-off + correction | The method, cut-off tracked | Method against top-k | Method against the tracked cut-off | Tracked cut-off against top-k |
+|---|---|---|---|---|---|---|---|---|
+| 64 | 0 | validation | - | - | 0.6484 | - | - | - |
+| 64 | 0 | test | - | - | 0.6438 | - | - | - |
+| 128 | 42 | validation | - | - | 0.5419 | - | - | - |
+| 128 | 42 | test | - | - | 0.5390 | - | - | - |
+
+The count's control and the run's health (columns as in "Where the method's runs trained"; windows of 50 steps; the gradient norm is an update's before the clip):
+
+| Run | Highest count in the first 1,000 steps (times K) | Highest multiplier there | Mean threshold at the end | Count over the last 500 steps (share of K) | Multiplier at the end | Scale solved at scoring | Validation KL at its own count | Its own count (share of K) | Highest 50-step mean of the training KL after step 100 (nats) | Median and highest gradient norm after step 100 | Share of updates clipped | Peak memory (GiB) | Hours of training |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Qwen3-8B, 64 a layer, seed 0, the method, cut-off tracked | 1.27 | 1.7 | 1.04 | 1.00 | 0.14 | 0.999 | 0.6485 | 1.00 | 1.16 | 3.7, 254 | 0.016 | 45.7 | 2.17 |
+| Qwen3-8B, 128 a layer, seed 42, the method, cut-off tracked | 1.22 | 1.4 | 1.03 | 1.00 | 0.10 | 0.999 | 0.5418 | 1.00 | 0.90 | 3.9, 519 | 0.013 | 45.7 | 2.74 |
+
+Qwen3-8B's stable-recipe runs beside the first recipe's runs of the same seed (test KL at exactly K; the first recipe is not clipped and has the frozen model in single precision; "as trained" is a run scored from its checkpoint with no scale solved, its count within 0.2% of K):
+
+| Neurons a layer | Seed | Top-k, first recipe | Tracked cut-off, first recipe | The method, cut-off not tracked, first recipe | The method, cut-off tracked, first recipe | The method, cut-off tracked, stable recipe | Stable method against first-recipe top-k | Stable method against first-recipe cut-off | Stable method against its first-recipe run |
+|---|---|---|---|---|---|---|---|---|---|
+| 64 | 0 | 0.7197 | 0.6878 | 1.1149 | - | 0.6438 | -10.5% | -6.4% | - |
+| 128 | 42 | 0.6150 | 0.5505 | 0.5642 | 0.5370 | 0.5390 | -12.3% | -2.1% | +0.4% |
+
+The training KL over a run's last 500 updates (nats; the contexts are new to the run, and no scoring is involved; the one reading of a run that trained to its last step and has no score):
+
+| Neurons a layer | Seed | Arm | First recipe | Stable recipe | Stable against first | Scored in the stable recipe |
+|---|---|---|---|---|---|---|
+| 64 | 0 | Top-k + correction | 0.7288 | - | - | - |
+| 64 | 0 | Tracked cut-off + correction | 0.6931 | - | - | - |
+| 64 | 0 | The method, cut-off tracked | - | 0.6498 | - | yes |
+| 128 | 42 | Top-k + correction | 0.6280 | - | - | - |
+| 128 | 42 | Tracked cut-off + correction | 0.5644 | 0.5800 | +2.8% | no |
+| 128 | 42 | The method, cut-off tracked | 0.5472 | 0.5499 | +0.5% | yes |
+### Qwen3-14B in the stable recipe (40 layers of 17,408 neurons; 20,000 contexts, four batches of one context an update; every arm's correction at 2e-5, every update's gradient norm clipped at 10)
+
+The frozen model in half precision; the method with its cut-off following the batch. KL at exactly K; mask arms keep K neurons a token on average over tokens; top-k keeps the same count at every token. A cell is empty until its run has finished.
+
+| Neurons a layer | Seed | Split | Top-k + correction | Tracked cut-off + correction | The method, cut-off tracked | Method against top-k | Method against the tracked cut-off | Tracked cut-off against top-k |
+|---|---|---|---|---|---|---|---|---|
+| 64 | 42 | validation | - | 0.6974 | 0.6576 | - | -5.7% | - |
+| 64 | 42 | test | - | 0.7020 | 0.6616 | - | -5.8% | - |
+| 128 | 42 | validation | - | 0.5659 | 0.5180 | - | -8.5% | - |
+| 128 | 42 | test | - | 0.5675 | 0.5201 | - | -8.4% | - |
+
+The count's control and the run's health (columns as in "Where the method's runs trained"; windows of 50 steps; the gradient norm is an update's before the clip):
+
+| Run | Highest count in the first 1,000 steps (times K) | Highest multiplier there | Mean threshold at the end | Count over the last 500 steps (share of K) | Multiplier at the end | Scale solved at scoring | Validation KL at its own count | Its own count (share of K) | Highest 50-step mean of the training KL after step 100 (nats) | Median and highest gradient norm after step 100 | Share of updates clipped | Peak memory (GiB) | Hours of training |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Qwen3-14B, 64 a layer, seed 42, tracked cut-off + correction | 1.16 | - | 1.00 | 1.00 | - | 1.005 | 0.6984 | 1.01 | 1.07 | 3.8, 201 | 0.014 | 71.1 | 3.96 |
+| Qwen3-14B, 64 a layer, seed 42, the method, cut-off tracked | 1.16 | 1.0 | 1.08 | 1.00 | 0.18 | 1.003 | 0.6616 | 1.01 | 1.19 | 3.7, 656 | 0.043 | 69.2 | 4.13 |
+| Qwen3-14B, 128 a layer, seed 42, tracked cut-off + correction | 1.11 | - | 1.00 | 1.00 | - | 1.004 | 0.5660 | 1.01 | 0.89 | 3.8, 670 | 0.027 | 71.1 | 3.83 |
+| Qwen3-14B, 128 a layer, seed 42, the method, cut-off tracked | 1.11 | 0.7 | 1.05 | 1.00 | 0.09 | 1.003 | 0.5206 | 1.01 | 0.95 | 3.6, 140 | 0.021 | 69.2 | 3.90 |

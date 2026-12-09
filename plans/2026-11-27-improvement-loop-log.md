@@ -1718,3 +1718,27 @@ with a pattern that was in my own command line, again; it killed my shell and no
 Cost $19.76. Digests, postmortems and index lines for the four runs; the report has the section "The count control
 repaired" with generated tables.
 
+## Qwen3-14B, and both large models in a stable recipe (8 to 9 Dec; asked for by the lead author, $50)
+
+Plan and rules: `2026-12-08-large-models.md`. **Hypotheses along the way:** (a) Qwen3-14B does not fit for three
+separable reasons, none of them the model itself (confirmed: Adam's temporary, the probe's copies, autograd's
+zero tensor per layer slice); (b) the runs that break do so at the rate (refuted: 2e-5 broke later and harder);
+(c) they break after single updates with gradients 20 to 200 times the median, which Adam turns into a coherent
+step (confirmed for the baselines' excursions and Qwen3-14B; a clip at 10 removes them); (d) the collapsed Qwen3-8B
+seed is an instance of (c) (refuted: on the same batches the tracked run's gradients are 4 to 7; the collapse was
+the count's failure alone).
+
+| Run (stable recipe unless said) | Result | Decision |
+|---|---|---|
+| Qwen3-14B, 128 a layer, seed 42, four unclipped runs at 3e-5 and 2e-5 | all stopped by hand within 1,050 updates; three had left 1 nat for 3 or more | every arm clipped at 10 |
+| Qwen3-14B, 128 a layer, seed 42 | the method 0.5201, tracked cut-off 0.5675 (-8.4%) | keep |
+| Qwen3-14B, 64 a layer, seed 42 | 0.6616 against 0.7020 (-5.8%) | keep |
+| Qwen3-8B, 128 a layer, seed 42 | the method 0.5390 (first recipe 0.5370); the cut-off's run lost before scoring (training KL 5.2% above the method's) | keep; the cell is the cluster's |
+| Qwen3-8B, 64 a layer, seed 0 (the collapsed cell) | 0.6438 (1.1149 collapsed; first-recipe top-k 0.7197, cut-off 0.6878) | keep |
+| Short runs of every arm on Qwen3-14B at 128 and 256 | fit: 66.5 to 71.1 GiB | the cluster's list takes all four counts |
+| Downstream tasks at full size | Qwen3-14B: out of memory at 8,192 tokens a batch, 6 minutes and 41 GiB at 2,048; Qwen3-8B: 10 minutes in one go | batch sizes set by model |
+
+**For the cluster:** 72 runs with downstream tasks from one command; an instruction file an agent can follow; its
+check and a real start run on a rented card at the final code; a fresh agent's dry run of the instruction, 25
+findings fixed. **Mistakes of mine** are listed in the report's section. Cost $46.05 of $50.69.
+

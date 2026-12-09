@@ -8,9 +8,10 @@ you have not seen this project before. Read all of it before starting anything.
 The paper compares three ways of keeping only a few MLP neurons per layer of a language model: top-k, a tracked
 cut-off, and the paper's method (thresholds trained per neuron), each with a trained linear correction. The lead
 author has three-seed results on two small models and one seed on Qwen3-8B and Qwen3-14B from rented GPUs. This job
-produces the full tables for the two large models: **45 training runs**, each on one whole GPU of 80 GB or more.
-You start one script; it checks the machine, runs everything, and uploads the results as it goes. Nothing is
-analysed here and nothing needs to be copied by hand.
+produces the full tables for the two large models: **72 training runs**, each on one whole GPU of 80 GB or more,
+and after each run a short evaluation of the trained model on downstream tasks (question answering benchmarks and
+two circuit tasks). You start one script; it checks the machine, runs everything, and uploads the results as it
+goes. Nothing is analysed here and nothing needs to be copied by hand.
 
 ## The procedure, start to finish
 
@@ -25,7 +26,7 @@ order. Each says how you know it is done. The sections below hold the details ea
    limit. Done when you can name the way you will start it.
 3. **Get the code and the token in place.** Clone, or `git pull` in an existing clone while nothing is running.
    The person puts the token in `.env`; check it without showing it: `grep -c '^HF_TOKEN=.' .env` prints `1`.
-4. **Start** ("Start"). Done when the check has printed its three `CHECK OK` lines and the script has printed
+4. **Start** ("Start"). Done when the check has printed its five `CHECK OK` lines and the script has printed
    `started` (with `foreground` under a scheduler: when `logs/day.log` has a line for each GPU's queue).
 5. **Wait, and look about once an hour**: `bash scripts/cluster/start_here.sh status`. Its last line is
    `SUMMARY <N> runs: <a> done, <b> running, <c> failed, <d> stopped, <e> waiting`. A run takes 2.5 to 5 hours, so
@@ -43,12 +44,14 @@ order. Each says how you know it is done. The sections below hold the details ea
    what "When it has finished" lists.
 8. **If access ends first**, do step 7 for what has finished and say which runs are left.
 
-All 45 runs are wanted. If time forces a choice, the list's order is the priority: rows 1 to 3 of the table under
-"What runs" are the paper's three-seed tables (33 runs); row 4 is the sweep over budgets on one seed (12 runs) and
-comes last for that reason. Do not reorder the list to get there; it is already in that order.
+All 72 runs are wanted, each with its downstream tasks. If time forces a choice, the list's order is the priority:
+rows 1 to 3 of the table under "What runs" are 64 and 128 neurons a layer (36 runs), the paper's main comparison;
+rows 4 and 5 are 32 and 256 (36 runs), seed 42 first. Do not reorder the list to get there; it is already in that
+order.
 
 Decisions that are the lead author's, not yours: leaving runs out, changing their order, fewer training contexts,
-GPUs under 80 GB, two runs on one GPU, or repeating a run that finished.
+GPUs under 80 GB, two runs on one GPU, repeating a run that finished, or leaving out the downstream tasks
+(`LSAE_DOWNSTREAM=0`).
 
 ## What you need
 
@@ -56,8 +59,9 @@ GPUs under 80 GB, two runs on one GPU, or repeating a run that finished.
   to 71 GiB of GPU memory and a Qwen3-8B run at 46.
 - Linux on x86-64, and internet access (about 46 GB of model downloads, and the uploads).
 - Docker with the NVIDIA runtime, or Apptainer/Singularity, or none of them (see "No container" below).
-- Disk in the checkout's folder: about 60 GB with `LSAE_KEEP_CHECKPOINTS=0`, about 350 GB without it. No table
-  reads the checkpoints, so `LSAE_KEEP_CHECKPOINTS=0` is the sensible choice unless disk is plentiful.
+- Disk in the checkout's folder: about 130 GB with `LSAE_KEEP_CHECKPOINTS=0` (a checkpoint is then deleted as soon
+  as its run's downstream tasks are scored), about 540 GB without it. Nothing reads a checkpoint after that, so
+  `LSAE_KEEP_CHECKPOINTS=0` is the sensible choice unless disk is plentiful.
 - Host memory: a run holds about 4 GB once it is training and reads the model from disk when it starts. 32 GB per
   GPU is ample. (Not measured as a minimum.)
 - A Hugging Face token with write permission, from the lead author. It goes in the file `.env` at the repository
@@ -76,11 +80,14 @@ That one command does the following, in order, and stops with a message if a ste
 
 1. Looks at the machine: every GPU has 80 GB, the disk, the token. A line starting `PROBLEM` stops it.
 2. Builds the container (Docker: a small image on `pytorch/pytorch:2.7.1-cuda12.6-cudnn9-runtime`).
-3. Runs the **check**, about 40 minutes the first time: installs the Python environment from the lock file, builds
-   the token file (10 minutes), downloads the two models (16 and 30 GB), trains one short run of each model with
-   scoring, and uploads. It must print three lines: `CHECK OK il8 ...`, `CHECK OK il14 ...`, `CHECK OK saving`. If
-   any is missing, nothing else is started; read `logs/check.log`.
-4. Starts the runs in the background, one queue per GPU, and returns. You can log out.
+3. Runs the **check**, about 45 minutes the first time: installs the Python environment from the lock file, builds
+   the token file (10 minutes), downloads the two models (16 and 30 GB), prepares the downstream tasks' data, then
+   for each model trains one short run with scoring and scores the downstream tasks on a few rows, and uploads. It
+   must print five lines: `CHECK OK il8 ...`, `CHECK OK downstream il8 ...`, `CHECK OK il14 ...`,
+   `CHECK OK downstream il14 ...`, `CHECK OK saving`. If any is missing, nothing else is started; read
+   `logs/check.log`.
+4. Starts the runs in the background, one queue per GPU, and returns. You can log out. On its GPU each run trains,
+   is scored (`final.json`), and then has its downstream tasks scored (`behaviour.json`).
 
 The check is not repeated once it has passed (`logs/check2-passed`). The command can be run again at any time, after
 a reboot for example: a run that has its `final.json` is never repeated, and a run that was interrupted starts again
@@ -134,13 +141,15 @@ is Qwen3-14B):
 
 | Order | Runs | What |
 |---|---|---|
-| 1 | 4 | Qwen3-14B, seed 42: top-k at 128 neurons a layer, and all three arms at 64 |
-| 2 | 6 + 8 | 128 a layer: Qwen3-14B seeds 0 and 1, then Qwen3-8B seeds 42, 0 and 1 |
+| 1 | 6 | Qwen3-14B, seed 42, at 128 and 64 neurons a layer |
+| 2 | 6 + 9 | 128 a layer: Qwen3-14B seeds 0 and 1, then Qwen3-8B seeds 42, 0 and 1 |
 | 3 | 6 + 9 | 64 a layer: the same |
 | 4 | 6 + 6 | 32 and 256 a layer, seed 42, both models |
+| 5 | 12 + 12 | 32 and 256 a layer, seeds 0 and 1, both models |
 
-The full list has 48 runs; 3 of them are left out because they finished on rented GPUs (`scripts/cluster/done.txt`).
-The list is dealt to the GPUs in turn, so the top of the list starts first. If access ends early, whatever has finished
+The full list has 72 runs: three arms, four budgets (32, 64, 128 and 256 neurons a layer), three seeds, two models.
+A run named in `scripts/cluster/done.txt` is left out because it finished elsewhere with its downstream scores (none
+at the moment). The list is dealt to the GPUs in turn, so the top of the list starts first. If access ends early, whatever has finished
 is the most useful part, and every finished run counts.
 
 In a run's name, `K` is the number of neurons kept per token over all layers (128 a layer is `K4608` on Qwen3-8B's
@@ -149,8 +158,9 @@ In a run's name, `K` is the number of neurons kept per token over all layers (12
 ### How long
 
 Measured on an A100 80 GB, from a run's start to its `final.json`: 2.5 to 3.1 hours for Qwen3-8B, about 4.4 for
-Qwen3-14B. The runs are about 165 GPU-hours on such cards: about 24 hours on 8 of them, about 43 on 4. The cards
-of the first round (5 Dec) were 2.4 times faster than an A100 on Qwen3-8B.
+Qwen3-14B. The downstream tasks add an estimated 20 to 40 minutes a run (not yet measured on these models). All 72
+are then about 300 GPU-hours on such cards: about 40 hours on 8 of them, about 75 on 4. The cards of the first
+round (5 Dec) were 2.4 times faster than an A100 on Qwen3-8B.
 
 ## While it runs
 
@@ -158,9 +168,9 @@ Look with `bash scripts/cluster/start_here.sh status`. Each run of the list is i
 
 | State | Meaning |
 |---|---|
-| `done` | its `final.json` is written |
-| `running` | it has begun and its process is alive (the line ends with its last logged update) |
-| `failed` | its queue logged `FAILED` for it since the last start; the reason is at the end of `logs/<run name>.log` |
+| `done` | its `final.json` and its `behaviour.json` (the downstream tasks) are written |
+| `running` | it has begun and its process is alive (the line ends with its last logged update), or it is trained and scored and its downstream tasks are next or under way |
+| `failed` | its queue logged `FAILED` for it since the last start; the reason is at the end of `logs/<run name>.log`, or of `logs/downstream-<run name>.log` if the line says the downstream tasks failed |
 | `stopped` | it had begun and has no process now: it was interrupted, and starts again from its first update at the next start |
 | `waiting` | not begun |
 
@@ -173,7 +183,9 @@ Files, all under the checkout:
 | `logs/queue-gpu<N>.log` | `start`, `done` or `FAILED` for each run of that GPU, with UTC times |
 | `logs/<run name>.log` | that run's own output; a failure's traceback is at its end |
 | `runs/<run name>/metrics.jsonl` | one line per update: `step`, `kl` (training loss, nats), `active` (neurons kept), `grad_norm` |
-| `runs/<run name>/final.json` | written last, after scoring; its presence is what "finished" means |
+| `runs/<run name>/final.json` | written after training and scoring |
+| `runs/<run name>/behaviour.json` | the downstream tasks, written last; with it the run is finished |
+| `logs/downstream-<run name>.log` | the downstream tasks' own output |
 | `logs/save.log` | one line per upload, every 20 minutes |
 
 A healthy run:
@@ -184,8 +196,8 @@ A healthy run:
   exactly `K`).
 - Single updates with a `kl` of 2 or 3 and a `grad_norm` in the hundreds happen a few times a run and pass within
   an update or two. That is expected; the gradient is clipped.
-- After the last update there are 20 to 40 minutes with no new line in `metrics.jsonl` while the run is scored.
-  It is not hung.
+- After the last update there are 20 to 40 minutes with no new line in `metrics.jsonl` while the run is scored,
+  and as long again for its downstream tasks. It is not hung.
 
 For comparison, seed 42 on rented A100s (test KL at exactly K, `eval_matched.kl` in `final.json`):
 
@@ -207,6 +219,9 @@ In a finished run, `eval_matched.gate_scale` is between 0.98 and 1.02 and `peak_
 | `model download failed` | network, or the disk is full | `df -h .`; the models need 46 GB in `.cache/huggingface` in the checkout. With `LSAE_ENGINE=host`, `HF_HOME` moves that folder to another disk. |
 | `CHECK FAILED il14` with `CUDA out of memory` in the named log | something else is on the GPU, or it has under 80 GB | `nvidia-smi`; free the GPU. The run itself fits. |
 | `CHECK FAILED saving` | the token cannot write, or Hugging Face is unreachable | Fix the token. Do not start the runs without a working upload unless the lead author agrees to a copy by hand (below). |
+| `downstream data differs from the lead author's copy` | a benchmark's files changed upstream since the lead author made the data | Send `logs/downstream-data.log` and `data/behaviour/manifest.json` to the lead author and wait for the answer. Do not edit the expected hashes. |
+| `FAILED downstream <run>` in a queue log | read the end of `logs/downstream-<run name>.log` | Give the start command again: with its checkpoint still there, only the downstream tasks are repeated, not the training. |
+| `status` says a run's checkpoint is gone | the checkpoint was deleted before the downstream tasks were scored | Tell the lead author; the run would have to be trained again, which is their decision. |
 | `FAILED <run>` in a queue log | read the end of `logs/<run name>.log` | Out of memory: another process took the GPU. A hardware error (`CUDA error`, `Xid`): that GPU or node. Then run the start command again; only unfinished runs are repeated. |
 | A run failed twice in the same way, with the GPU free | a real bug | Stop repeating it. Send the lead author the last 40 lines of its log. Leave the other runs going. |
 | `SAVE FAILED` in `logs/save.log` | a network blip | The next upload, 20 minutes later, sends what this one did not. If it persists: `bash scripts/cluster/start_here.sh save`. |

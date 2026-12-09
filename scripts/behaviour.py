@@ -48,7 +48,13 @@ def main() -> None:
     parser.add_argument("--prepend-bos", action="store_true", help="put <|endoftext|> (151643, TransformerLens's BOS for Qwen) before every context and prompt; the same original tokens are scored")
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--device", default="cuda")
+    parser.add_argument("--dtype", default=None, help="the frozen model's precision (e.g. bfloat16); by default the first run's, from model.dtype in its config.yaml")
+    parser.add_argument("--reuse-scale", action="store_true", help="take a run's scale from its final.json (eval_matched.gate_scale: solved on the same rows by the same procedure) instead of solving it again")
     args = parser.parse_args()
+    if args.dtype is None and args.runs:      # a run is scored on the model as it trained on it: the large models' runs hold it in half precision
+        import yaml
+        args.dtype = (yaml.safe_load((args.runs[0] / "config.yaml").read_text()).get("model") or {}).get("dtype")
+        args.dtype_from_runs = True
     device, prefix = args.device, ("quick-" if args.quick else "") + ("bos-" if args.prepend_bos else "")
     bos = 151643 if args.prepend_bos else None
     if bos is not None and args.runs:
@@ -63,14 +69,14 @@ def main() -> None:
         for p in model.parameters():
             p.requires_grad_(False)
     else:
-        model = load_model(args.model, device)
+        model = load_model(args.model, device, args.dtype)
     test_rows = TokenStore(TOKEN_FILE).rows(TEST_ROWS)
     unmodified = B.Unmodified(model)
     started = time.time()
     reference = B.answers(unmodified, args.data, device, args.quick, bos)
     print(f"unmodified answers in {time.time() - started:.0f} s: " + ", ".join(
         f"{k} {B.benchmark_scores({k: v}, None)[k]['accuracy']:.3f}" for k, v in reference.items()), flush=True)
-    common = {"model": args.model, "data_manifest": json.loads((args.data / "manifest.json").read_text()), "quick": args.quick}
+    common = {"model": args.model, "dtype": args.dtype, "data_manifest": json.loads((args.data / "manifest.json").read_text()), "quick": args.quick}
     if args.unmodified:
         started = time.time()
         result, _ = B.measure(model, unmodified, test_rows, args.data, device, 1, args.batch, reference, args.quick, bos)
@@ -111,17 +117,27 @@ def score_run(run: Path, model, args, reference: dict, common: dict, prefix: str
     cfg, store, _, mask = load_run(run, model)
     if cfg.model.name != args.model:
         raise SystemExit(f"{run.name} is a run of {cfg.model.name}, not {args.model}")
+    if getattr(args, "dtype_from_runs", False) and (cfg.model.dtype or None) != (args.dtype or None):
+        raise SystemExit(f"{run.name} trained with the model in {cfg.model.dtype or 'single precision'}, and the model here is loaded in "
+                         f"{args.dtype or 'single precision'}: score runs of one precision in one call")
     first = 1 if cfg.data.drop_first_position else 0
     target = mask_budget(cfg)
-    with torch.no_grad():
-        solved = solve_mask_scale(model, mask, store.rows(cfg.data.val)[:cfg.eval.matched.contexts], cfg.eval.batch_contexts,
-                                  first, target)
+    solved = None
+    if args.reuse_scale and (run / "final.json").exists():
+        matched = json.loads((run / "final.json").read_text()).get("eval_matched") or {}
+        if "gate_scale" in matched and cfg.eval.matched is not None and cfg.eval.matched.split == "val":
+            solved = {"gate_scale": matched["gate_scale"], "active": None, "from": "final.json"}
+    if solved is None:
+        with torch.no_grad():
+            solved = solve_mask_scale(model, mask, store.rows(cfg.data.val)[:cfg.eval.matched.contexts], cfg.eval.batch_contexts,
+                                      first, target)
     mask.gate_scale = solved["gate_scale"]
     rows = store.rows(cfg.data.test)
     result, _ = B.measure(model, B.MaskArm(mask), rows, args.data, device, first, cfg.eval.batch_contexts, reference, args.quick)
     write(run / f"{prefix}behaviour.json", {**common, "replacement": "mask", "run": run.name, "gate_scale": solved["gate_scale"],
                                             "solved_on": {"split": "val", "contexts": cfg.eval.matched.contexts,
-                                                          "active": solved["active"], "target": target},
+                                                          "active": solved["active"], "target": target,
+                                                          "taken_from": solved.get("from", "solved here")},
                                             **result, "seconds": time.time() - started, "environment": environment(device)})
 
 

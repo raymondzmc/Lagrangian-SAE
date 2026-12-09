@@ -21,6 +21,8 @@ case "$1" in
   check)
     echo "CHECK OK il8 a-run: KL at K 1.6"
     [ "${STUB_CHECK:-ok}" = no14 ] || echo "CHECK OK il14 a-run: KL at K 1.0"
+    echo "CHECK OK downstream il8 a-run: mmlu agreement 0.9"
+    [ "${STUB_CHECK:-ok}" = nodown ] || echo "CHECK OK downstream il14 a-run: mmlu agreement 0.9"
     [ "${STUB_CHECK:-ok}" = nosave ] && echo "CHECK FAILED saving: results would stay on this machine" || echo "CHECK OK saving" ;;
   full) sleep "${STUB_SECONDS:-0.3}"; echo "all queues finished"; exit "${STUB_EXIT:-0}" ;;
   status) echo "done     a-run" ;;
@@ -81,7 +83,7 @@ def test_the_check_alone_runs_the_check_and_records_that_it_passed(checkout):
     assert "CHECK OK saving" in done.stdout
 
 
-@pytest.mark.parametrize("failing", ["nosave", "no14"])
+@pytest.mark.parametrize("failing", ["nosave", "no14", "nodown"])
 def test_nothing_is_started_when_any_part_of_the_check_fails(checkout, failing):
     done = start(checkout, STUB_CHECK=failing)
     assert done.returncode == 1
@@ -155,7 +157,8 @@ def test_status_gives_each_run_one_state_and_a_summary_line_that_says_when_all_a
     for n in names[:4]:
         (repo / "runs" / n).mkdir(parents=True)
         (repo / "runs" / n / "metrics.jsonl").write_text('{"step": 7, "kl": 1.0}\n')
-    (repo / "runs" / names[0] / "final.json").write_text("{}\n")                       # a: finished
+    (repo / "runs" / names[0] / "final.json").write_text("{}\n")                       # a: finished, downstream tasks included
+    (repo / "runs" / names[0] / "behaviour.json").write_text("{}\n")
     old = time.time() - 3 * 3600                                                       # c: begun, then nothing for three hours
     os.utime(repo / "runs" / names[2] / "metrics.jsonl", (old, old))
     (repo / "logs" / "queue-gpu0.log").write_text(f"2026-12-09T00:00:00Z start {names[3]}\n2026-12-09T00:01:00Z FAILED {names[3]}\n")   # d: failed
@@ -166,7 +169,20 @@ def test_status_gives_each_run_one_state_and_a_summary_line_that_says_when_all_a
     for n in names:
         (repo / "runs" / n).mkdir(parents=True, exist_ok=True)
         (repo / "runs" / n / "final.json").write_text("{}\n")
+    # trained and scored is not done: the downstream tasks are part of a run here
+    (repo / "runs" / names[1] / "checkpoint.pt").write_text("x")
+    lines = status()
+    assert lines[0].startswith("done") and lines[1].startswith("running") and "downstream" in lines[1]
+    assert lines[4].startswith("failed") and "checkpoint is gone" in lines[4]
+    assert lines[-1].startswith("SUMMARY 5 runs: 1 done, 1 running, 3 failed")
+    for n in names:
+        (repo / "runs" / n / "behaviour.json").write_text("{}\n")
     assert status()[-1] == "SUMMARY 5 runs: all done"
+    env = {**os.environ, "LSAE_DOWNSTREAM": "0"}
+    for n in names[1:]:
+        (repo / "runs" / n / "behaviour.json").unlink()
+    done = subprocess.run([bash, "scripts/cluster/run_day.sh", "status"], cwd=repo, env=env, capture_output=True, text=True, timeout=60)
+    assert done.stdout.splitlines()[-1] == "SUMMARY 5 runs: all done"
 
 
 def test_the_instruction_names_only_commands_and_files_that_exist():
@@ -188,10 +204,10 @@ def test_the_instruction_names_only_commands_and_files_that_exist():
     names = [c["run"]["name"] for c in plan.ordered(20000)]
     left = [n for n in names if n not in plan.done()]
     assert int(re.search(r"\*\*(\d+) training runs\*\*", text).group(1)) == len(left)
-    assert f"The full list has {len(names)} runs; {len(names) - len(left)} of them are left out" in text
+    assert f"The full list has {len(names)} runs" in text and ("none\nat the moment" in text or "none at the moment" in text) == (len(left) == len(names))
     sweep = [n for n in left if n.rsplit("-K", 1)[1].split("-")[0] in ("1152", "9216", "1280", "10240")]      # 32 and 256 a layer
     assert f"All {len(left)} runs are wanted" in text
-    assert f"three-seed tables ({len(left) - len(sweep)} runs)" in text and f"one seed ({len(sweep)} runs)" in text
+    assert f"neurons a layer ({len(left) - len(sweep)} runs)" in text and f"32 and 256 ({len(sweep)} runs)" in text
     rows = [int(a) + int(b or 0) for a, b in re.findall(r"^\| \d \| (\d+)(?: \+ (\d+))? \|", text, flags=re.M)]
-    assert sum(rows) == len(left) and rows[-1] == len(sweep)
+    assert sum(rows) == len(left) and sum(rows[-2:]) == len(sweep)
     assert (ROOT / "scripts" / "cluster" / "CLAUDE.md").read_text().count("scripts/cluster/README.md") >= 1

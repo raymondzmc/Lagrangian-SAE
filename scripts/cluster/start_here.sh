@@ -88,7 +88,7 @@ esac
 
 inside() {   # inside <command>...: in the foreground
   case "$engine" in
-    docker) docker run --rm --gpus all --ipc=host -v "$PWD":/workspace/lsae -w /workspace/lsae "$image" "$@" ;;
+    docker) docker run --rm --gpus all --ipc=host -v "$PWD":/workspace/lsae -w /workspace/lsae -e LSAE_FIRST8 -e LSAE_DOWNSTREAM "$image" "$@" ;;
     inside) "$@" ;;
     *) "$engine" exec --nv --bind "$PWD":/workspace/lsae --pwd /workspace/lsae lsae.sif "$@" ;;
   esac
@@ -147,7 +147,7 @@ if command -v nvidia-smi > /dev/null 2>&1; then
   [ "$busy" -gt 0 ] && echo "WARNING: $busy GPUs already hold more than 2 GB; runs on them will run out of memory"
 fi
 free="$(df -BG --output=avail . | tail -1 | tr -dc '0-9')"
-[ "${free:-0}" -lt 300 ] && [ "${LSAE_KEEP_CHECKPOINTS:-1}" != 0 ] && echo "WARNING: ${free:-?} GB free here; the runs write about 275 GB of checkpoints beside 50 GB of models (start with LSAE_KEEP_CHECKPOINTS=0 to delete each run's checkpoint as it finishes; no table reads them)"
+[ "${free:-0}" -lt 300 ] && [ "${LSAE_KEEP_CHECKPOINTS:-1}" != 0 ] && echo "WARNING: ${free:-?} GB free here; the runs write about 480 GB of checkpoints beside 50 GB of models (start with LSAE_KEEP_CHECKPOINTS=0 to delete each run's checkpoint as it finishes; no table reads them)"
 grep -Eq '^HF_TOKEN=.+' .env 2> /dev/null || { echo "PROBLEM: no HF_TOKEN in .env at the repository root: results could not be saved off this machine"; problems=1; }
 [ "$problems" -eq 0 ] || exit 1
 
@@ -157,10 +157,11 @@ build
 if { [ "$mode" = all ] || [ "$mode" = foreground ]; } && [ -f logs/check2-passed ]; then
   say "the check passed before ($(cat logs/check2-passed)); not repeated"
 else
-  say "check: environment, token file, the two models (16 and 30 GB), one short run of each, the upload; about 40 minutes; log in logs/check.log"
+  say "check: environment, token file, the two models (16 and 30 GB), the downstream tasks' data, one short run of each model with its downstream tasks, the upload; about 45 minutes; log in logs/check.log"
   inside bash scripts/cluster/run_day.sh check > logs/check.log 2>&1
   grep "CHECK" logs/check.log
-  if grep -q "CHECK OK il8" logs/check.log && grep -q "CHECK OK il14" logs/check.log && grep -q "CHECK OK saving" logs/check.log; then
+  if grep -q "CHECK OK il8" logs/check.log && grep -q "CHECK OK il14" logs/check.log && grep -q "CHECK OK saving" logs/check.log \
+     && { [ "${LSAE_DOWNSTREAM:-1}" = 0 ] || { grep -q "CHECK OK downstream il8" logs/check.log && grep -q "CHECK OK downstream il14" logs/check.log; }; }; then
     date -u +%Y-%m-%dT%H:%M:%SZ > logs/check2-passed
   else
     echo "the check did not pass: read logs/check.log (and the log it names). Nothing was started."; exit 1
@@ -174,7 +175,7 @@ if [ "$mode" = foreground ]; then
     docker)
       docker rm -f "$name" > /dev/null 2>&1
       docker run --rm --name "$name" --gpus all --ipc=host -v "$PWD":/workspace/lsae -w /workspace/lsae \
-        -e CONTEXTS -e LSAE_FIRST8 -e LSAE_SAVE_CHECKPOINTS -e LSAE_KEEP_CHECKPOINTS -e LSAE_SAVE_REPO "$image" \
+        -e CONTEXTS -e LSAE_FIRST8 -e LSAE_SAVE_CHECKPOINTS -e LSAE_KEEP_CHECKPOINTS -e LSAE_SAVE_REPO -e LSAE_DOWNSTREAM "$image" \
         bash -c 'bash scripts/cluster/run_day.sh full > logs/day.log 2>&1' ;;
     inside) bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 ;;
     *) "$engine" exec --nv --bind "$PWD":/workspace/lsae --pwd /workspace/lsae lsae.sif bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 ;;
@@ -189,7 +190,7 @@ case "$engine" in
   docker)
     docker rm -f "$name" > /dev/null 2>&1
     docker run -d --name "$name" --gpus all --ipc=host -v "$PWD":/workspace/lsae -w /workspace/lsae \
-      -e CONTEXTS -e LSAE_FIRST8 -e LSAE_SAVE_CHECKPOINTS -e LSAE_KEEP_CHECKPOINTS -e LSAE_SAVE_REPO "$image" \
+      -e CONTEXTS -e LSAE_FIRST8 -e LSAE_SAVE_CHECKPOINTS -e LSAE_KEEP_CHECKPOINTS -e LSAE_SAVE_REPO -e LSAE_DOWNSTREAM "$image" \
       bash -c 'bash scripts/cluster/run_day.sh full > logs/day.log 2>&1' > /dev/null || { echo "the container did not start"; exit 1; } ;;
   inside) nohup bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 < /dev/null & ;;
   *) nohup "$engine" exec --nv --bind "$PWD":/workspace/lsae --pwd /workspace/lsae lsae.sif bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 < /dev/null & ;;

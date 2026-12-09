@@ -16,6 +16,12 @@
 # finished run is never repeated: the command can be started again after an interruption. With LSAE_FIRST8=1
 # Qwen3-8B runs as first planned instead (the method only, not clipped, single precision; 9.2 hours a run, 76 GB).
 #
+# After a run has its final.json, the downstream tasks are scored on its checkpoint on the same GPU
+# (scripts/behaviour.py: agreement with the unmodified model on ARC-Easy, HellaSwag and MMLU, the logit difference
+# kept on IOI and MCQA, KL on a second text, per-token KL), into the run's behaviour.json. LSAE_DOWNSTREAM=0 leaves
+# that out. The tasks' data is made once by scripts/prepare_behaviour_data.py and must match the lead author's copy
+# byte for byte (scripts/cluster/downstream_data.json).
+#
 # Measured on an A100 80 GB (9 Dec). Qwen3-14B: 2.2 s an update, about 4.4 hours a run from start to its final.json
 # (3.0 of updates, 0.85 of the probe, about 0.5 of scoring), 66 to 71 GiB. Qwen3-8B in the stable recipe: 1.2 to 1.6 s
 # an update, 2.5 to 3.1 hours a run (0.57 of it the probe, 0.3 scoring), 46 GiB. Nothing else may use these GPUs.
@@ -40,7 +46,7 @@ mkdir -p logs
 
 if [ "$mode" = status ]; then
   # One line per run of the list, then one SUMMARY line. A run is:
-  #   done     its final.json is there
+  #   done     its final.json and its behaviour.json (the downstream tasks) are there
   #   failed   its queue logged FAILED for it since the last start (the reason is at the end of logs/<run>.log)
   #   running  it has begun and its process is alive, or its log of updates changed in the last 5 minutes
   #   stopped  it has begun, has no process and no recent update: it was interrupted, and starts again from its
@@ -53,8 +59,14 @@ if [ "$mode" = status ]; then
   for d in $(cat logs/configs.txt); do
     n="$(basename "$d" .yaml)"
     total=$((total + 1))
-    if [ -f "runs/$n/final.json" ]; then
+    if [ -f "runs/$n/final.json" ] && { [ -f "runs/$n/behaviour.json" ] || [ "${LSAE_DOWNSTREAM:-1}" = 0 ]; }; then
       echo "done     $n"; done_n=$((done_n + 1))
+    elif [ -f "runs/$n/final.json" ] && grep -qsh "FAILED downstream $n\$" logs/queue-gpu*.log; then
+      echo "failed   $n  (trained and scored; its downstream tasks failed: logs/downstream-$n.log)"; failed_n=$((failed_n + 1))
+    elif [ -f "runs/$n/final.json" ] && [ ! -f "runs/$n/checkpoint.pt" ]; then
+      echo "failed   $n  (trained and scored, but its checkpoint is gone, so its downstream tasks cannot be scored: ask the lead author)"; failed_n=$((failed_n + 1))
+    elif [ -f "runs/$n/final.json" ]; then
+      echo "running  $n  (trained and scored; downstream tasks next or under way)"; running_n=$((running_n + 1))
     elif grep -qsh "FAILED $n\$" logs/queue-gpu*.log; then
       echo "failed   $n  (logs/$n.log)"; failed_n=$((failed_n + 1))
     elif [ -f "runs/$n/metrics.jsonl" ]; then
@@ -106,19 +118,57 @@ for name in ("Qwen/Qwen3-8B", "Qwen/Qwen3-14B"):
     print("here:", name)
 PY
 
-one() {   # one <gpu> <config>: a run (the frozen model's precision is in the config)
+if [ "${LSAE_DOWNSTREAM:-1}" != 0 ]; then
+  echo "$(stamp) downstream tasks' data"
+  if [ ! -f data/behaviour/manifest.json ]; then
+    .venv/bin/python scripts/prepare_behaviour_data.py > logs/downstream-data.log 2>&1 || { echo "downstream data failed: logs/downstream-data.log"; exit 1; }
+  fi
+  .venv/bin/python - <<'PY' || { echo "downstream data differs from the lead author's copy (a dataset changed upstream?): send logs/downstream-data.log and data/behaviour/manifest.json to the lead author, or start with LSAE_DOWNSTREAM=0 if they agree"; exit 1; }
+import hashlib, json
+from pathlib import Path
+want = json.loads(Path("scripts/cluster/downstream_data.json").read_text())["sha256"]
+have = {name: hashlib.sha256((Path("data/behaviour") / name).read_bytes()).hexdigest() for name in want}
+bad = sorted(name for name in want if have[name] != want[name])
+print("downstream data:", "the same as the lead author's" if not bad else f"DIFFERENT in {', '.join(bad)}")
+raise SystemExit(1 if bad else 0)
+PY
+fi
+
+downstream() {   # downstream <gpu> <run name> [--quick]: the downstream tasks on a finished run's checkpoint
+  local n="$2" model out="behaviour.json"
+  [ "${LSAE_DOWNSTREAM:-1}" = 0 ] && return 0
+  [ "${3:-}" = --quick ] && out="quick-behaviour.json"
+  [ -f "runs/$n/final.json" ] || return 0
+  [ -f "runs/$n/$out" ] && return 0
+  [ -f "runs/$n/checkpoint.pt" ] || { echo "$(stamp) FAILED downstream $n"; echo "no checkpoint in runs/$n" > "logs/downstream-$n.log"; return 0; }
+  case "$n" in il8-*) model=Qwen/Qwen3-8B ;; il14-*) model=Qwen/Qwen3-14B ;; *) return 0 ;; esac
+  echo "$(stamp) start downstream $n"
+  if ( source scripts/remote/threads.sh; export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
+       CUDA_VISIBLE_DEVICES="$1" LSAE_MODEL_DTYPE="" .venv/bin/python scripts/behaviour.py --model "$model" --reuse-scale ${3:-} "runs/$n" ) > "logs/downstream-$n.log" 2>&1 \
+     && [ -f "runs/$n/$out" ]; then
+    echo "$(stamp) done downstream $n"
+  else
+    echo "$(stamp) FAILED downstream $n"
+  fi
+}
+
+one() {   # one <gpu> <config>: a run (the frozen model's precision is in the config), then its downstream tasks
   local n
   n="$(basename "$2" .yaml)"
   CUDA_VISIBLE_DEVICES="$1" LSAE_MODEL_DTYPE="" bash scripts/remote/queue.sh "$2"
-  # a checkpoint is 5 to 8.4 GB and no table reads it: with LSAE_KEEP_CHECKPOINTS=0 a finished run's is deleted
-  if [ "${LSAE_KEEP_CHECKPOINTS:-1}" = 0 ] && [ -f "runs/$n/final.json" ]; then rm -f "runs/$n/checkpoint.pt"; fi
+  downstream "$1" "$n" ${3:-}
+  # a checkpoint is 5 to 8.4 GB and nothing reads it after the downstream tasks: with LSAE_KEEP_CHECKPOINTS=0 it is
+  # deleted once the run has both its final.json and its downstream scores
+  if [ "${LSAE_KEEP_CHECKPOINTS:-1}" = 0 ] && [ -f "runs/$n/final.json" ] && { [ -f "runs/$n/behaviour.json" ] || [ "${LSAE_DOWNSTREAM:-1}" = 0 ]; }; then
+    rm -f "runs/$n/checkpoint.pt"
+  fi
 }
 
 if [ "$mode" = check ]; then
   : > logs/queue-check.log
   for config in $(cat "$list"); do
     n="$(basename "$config" .yaml)"
-    one 0 "$config" | tee -a logs/queue-check.log
+    one 0 "$config" --quick | tee -a logs/queue-check.log
     if [ -f "runs/$n/final.json" ]; then
       .venv/bin/python -c "import json; f = json.load(open('runs/$n/final.json')); print('CHECK OK ${n%%-*} $n: KL at K', round(f['eval_matched']['kl'], 3), '| train seconds', round(f['train_seconds']), '| peak memory GiB', round(f.get('peak_memory_gb') or 0, 1))"
     else
@@ -127,7 +177,14 @@ if [ "$mode" = check ]; then
     # a check's results must not stand in for the run of the same name: what it wrote is moved aside (and nothing else
     # of the folder, which may hold a tracked hypothesis.md)
     mkdir -p "runs-check/$n"
-    for f in config.yaml metrics.jsonl metrics.parquet final.json checkpoint.pt; do
+    if [ "${LSAE_DOWNSTREAM:-1}" != 0 ]; then
+      if [ -f "runs/$n/quick-behaviour.json" ]; then
+        .venv/bin/python -c "import json; b = json.load(open('runs/$n/quick-behaviour.json')); print('CHECK OK downstream ${n%%-*} $n:', ', '.join(f'{k} agreement {v[\"agreement_with_unmodified\"]:.2f}' for k, v in b['benchmarks'].items()), '| seconds', round(b['seconds']))"
+      else
+        echo "CHECK FAILED downstream ${n%%-*} $n: tail of logs/downstream-$n.log"; tail -5 "logs/downstream-$n.log"
+      fi
+    fi
+    for f in config.yaml metrics.jsonl metrics.parquet final.json checkpoint.pt quick-behaviour.json; do
       if [ -e "runs/$n/$f" ]; then mv -f "runs/$n/$f" "runs-check/$n/$f"; fi
     done
   done

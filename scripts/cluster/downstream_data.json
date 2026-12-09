@@ -1,0 +1,13 @@
+{
+  "made_by": "scripts/prepare_behaviour_data.py",
+  "tokenizer": "Qwen/Qwen3-0.6B",
+  "seed": 0,
+  "sha256": {
+    "arc_easy.json": "e2056a52cf7f315c9474a0abaff061846d850ecb02aa715c0989d80d9f680735",
+    "hellaswag.json": "2f0f2bbd625aadbc752614926922da54ab778249b682e28158e2a4ffb6ac9901",
+    "ioi.json": "2e864f64894cc7d2d9284951c96e49bfb24b9a2ce38cace9050ebc5d8854f55a",
+    "mcqa.json": "41c5e87129e517329fd10059d3c7a23eebf7a0f55b350f1fcca59bf0baa72868",
+    "mmlu.json": "ba7f7777518e6e693f8b50c6c0cbaf7e8f9f6d02a9c106cc9f0dcba77a46ec8e",
+    "wikitext103-test-c256.npy": "cbcdbd59e381ba89ab60785a1270b1eab099e3ec5a241aa3860760aea92a13e8"
+  }
+}

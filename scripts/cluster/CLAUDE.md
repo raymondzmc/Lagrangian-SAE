@@ -9,9 +9,10 @@ finished run to `done.txt`, changing the plan) is the lead author's own work and
 
 The rules that matter most, repeated here so that they are in front of you:
 
-- The job is to run the experiments as they are. Do not change configs, seeds, learning rates, the gradient clip,
-  `scripts/cluster/plan.py`, `scripts/cluster/done.txt`, or anything under `src/`. A run that trains badly is a
-  result: let it finish and report it.
+- The job is to run the experiments as they are: 72 training runs, each followed by its downstream tasks. Do not
+  change configs, seeds, learning rates, the gradient clip, `scripts/cluster/plan.py`, `scripts/cluster/done.txt`,
+  the downstream data's expected hashes, or anything under `src/`. A run that trains badly is a result: let it
+  finish and report it.
 - Delete nothing under `runs/`. Do not start a second copy in the same checkout.
 - The Hugging Face token lives in `.env` only. Never print it, pass it on a command line, or commit it.
 - Do not commit or push from the cluster. If a script here needs a change to work on this machine, make the

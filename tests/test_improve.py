@@ -304,13 +304,14 @@ def test_the_clusters_plan_lists_every_large_model_run_once_in_priority_order_an
     assert len(names) == len(set(names))
     assert all(RunConfig.model_validate(c).n_steps == 5000 for c in runs)
     fourteen, eight = [n for n in names if n.startswith("il14-")], [n for n in names if n.startswith("il8-")]
-    assert len(fourteen) == len(eight) == 3 * 2 * 3 + 3 * 2          # three arms, 64 and 128, three seeds; 32 and 256 on seed 42
+    assert len(fourteen) == len(eight) == 3 * 4 * 3                  # three arms, four counts, three seeds
     assert all("-clip10-K" in n for n in names) and all("2e-05" in n for n in fourteen) and all("3e-05" in n for n in eight)
     assert all(c["model"]["dtype"] == "bfloat16" and c["optim"]["max_grad_norm"] == 10.0 for c in runs)
     assert all(n.startswith("il14-") and n.endswith(("K5120-s42", "K2560-s42")) for n in names[:6])     # first: what is missing of seed 42 on Qwen3-14B
     assert all(n.startswith("il14-") and n.endswith(("K5120-s0", "K5120-s1")) for n in names[6:12])     # then Qwen3-14B at 128 a layer, the new seeds
     assert all(n.startswith("il8-") and "-K4608-s" in n for n in names[12:21])                            # then Qwen3-8B at 128 a layer, three seeds
-    assert all(n.endswith(("K1152-s42", "K9216-s42", "K1280-s42", "K10240-s42")) for n in names[-12:])
+    assert all(n.endswith(("K1152-s42", "K9216-s42", "K1280-s42", "K10240-s42")) for n in names[-36:-24])      # 32 and 256 on seed 42 ...
+    assert all(n.split("-K")[1].split("-")[0] in ("1152", "9216", "1280", "10240") and n.endswith(("-s0", "-s1")) for n in names[-24:])   # ... then on the other two
     first = [c["run"]["name"] for c in plan.ordered(20000, first8=True)]
     assert sum(n.startswith("il8-") for n in first) == 2 * 3 + 2 and all("joint-cut-track" in n and "clip" not in n for n in first if n.startswith("il8-"))
     monkeypatch.setattr(plan, "DONE", tmp_path / "done.txt")

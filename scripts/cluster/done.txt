@@ -1,5 +1,7 @@
 # Runs of the cluster's plan (scripts/cluster/plan.py) that have finished elsewhere; one name a line.
+# A run belongs here only if the lead author holds both its final.json and its behaviour.json (the downstream tasks,
+# which need the checkpoint). Three stable-recipe runs of 9 Dec on rented A100s have a final.json and no checkpoint
+# (Qwen3-14B at 128 a layer, seed 42: the method 0.5201 and the tracked cut-off 0.5675; Qwen3-8B at 128 a layer,
+# seed 42: the method 0.5390). They are not listed, so the cluster trains them again; the two results are then an
+# independent repeat on other hardware.
 il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K4608-s42   # first recipe (--first8): 8 Dec, rented A100, final.json with the lead author
-il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K5120-s42   # stable recipe: 9 Dec, rented A100, final.json with the lead author
-il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K5120-s42   # stable recipe: 9 Dec, rented A100, final.json with the lead author
-il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K4608-s42   # stable recipe: 9 Dec, rented A100, final.json with the lead author

@@ -10,13 +10,13 @@ and its results are with the lead author.
 
 Order (what finishes first matters most if access ends early):
 
-1. Seed 42 of Qwen3-14B at 128 and 64 a layer where it is not done. The method and the tracked cut-off ran on rented
-   cards on 9 Dec, so this is top-k twice: the arm missing from the one-seed comparison on that model.
-2. At 128 a layer, then at 64: Qwen3-14B's seeds 0 and 1 (the method, top-k, the tracked cut-off), then Qwen3-8B's
-   seeds 42, 0 and 1 (the same three arms; its runs of 5 to 8 Dec were not clipped, and 8 of the 26 went through a
-   50-step window above 2 nats: five of top-k's eight, two of the method's, one of the cut-off's; they stay as the
-   record of the first recipe).
+1. Seed 42 of Qwen3-14B at 128 and 64 a layer: the method, top-k, the tracked cut-off.
+2. At 128 a layer, then at 64: Qwen3-14B's seeds 0 and 1, then Qwen3-8B's seeds 42, 0 and 1 (the same three arms; its
+   runs of 5 to 8 Dec were not clipped, and 8 of the 26 went through a 50-step window above 2 nats: five of top-k's
+   eight, two of the method's, one of the cut-off's; they stay as the record of the first recipe).
 3. 32 and 256 a layer on seed 42: Qwen3-14B's three arms, then Qwen3-8B's.
+4. 32 and 256 a layer on seeds 0 and 1, the same way: with them every count has three seeds, as on the two small
+   models.
 
 ``--first8``: Qwen3-8B as first planned instead: only the method, in the first recipe (not clipped, the frozen
 model in single precision), on the seeds and counts its baselines of 5 to 7 Dec have. Shorter, and exposed to the
@@ -61,6 +61,8 @@ def ordered(contexts: int, first8: bool = False) -> list[dict]:
         out += large("il14", (0, 1), (count,))
         out += eight((42, 0, 1) if not first8 else (0, 1, 42), (count,))
     out += large("il14", (42,), (32, 256)) + eight((42,), (32, 256))
+    if not first8:      # the first plan's baselines at 32 and 256 are on seed 42 only
+        out += large("il14", (0, 1), (32, 256)) + eight((0, 1), (32, 256))
     return out
 
 

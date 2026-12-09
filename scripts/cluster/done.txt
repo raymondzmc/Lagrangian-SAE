@@ -1,0 +1,2 @@
+# Runs of the cluster's plan (scripts/cluster/plan.py) that have finished elsewhere; one name a line.
+il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K4608-s42   # 8 Dec, rented A100, final.json with the lead author

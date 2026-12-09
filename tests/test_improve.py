@@ -283,3 +283,27 @@ def test_the_fused_step_trains_the_same_run_up_to_rounding(tmp_path):
         finals[name] = execute(RunConfig.model_validate(d), model=model)
     assert finals["fused"]["eval_matched"]["kl"] == pytest.approx(finals["default"]["eval_matched"]["kl"], rel=1e-3)
     assert finals["fused"]["eval_matched"]["active"] == pytest.approx(finals["default"]["eval_matched"]["active"], rel=1e-3)
+
+
+def test_the_clusters_plan_lists_every_large_model_run_once_in_priority_order_and_leaves_out_what_is_done(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("cluster_plan", Path(__file__).resolve().parents[1] / "scripts" / "cluster" / "plan.py")
+    plan = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plan)
+
+    runs = plan.ordered(20000)
+    names = [c["run"]["name"] for c in runs]
+    assert len(names) == len(set(names))
+    assert all(RunConfig.model_validate(c).n_steps == 5000 for c in runs)
+    fourteen, eight = [n for n in names if n.startswith("il14-")], [n for n in names if n.startswith("il8-")]
+    assert len(fourteen) == 3 * 2 * 3 + 3 * 2 and len(eight) == 2 * 3 + 2            # three arms, 64 and 128, three seeds; 32 and 256 on seed 42
+    assert all("joint-cut-track" in n for n in eight) and all("2e-05" in n for n in fourteen) and all("3e-05" in n for n in eight)
+    assert all(n.endswith(("K5120-s0", "K5120-s1")) for n in names[:6])            # first: Qwen3-14B at 128 a layer, the new seeds
+    assert names[6] == "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s0"   # then the seed that collapsed without tracking
+    assert all(n.endswith(("K1152-s42", "K9216-s42", "K1280-s42", "K10240-s42")) for n in names[-8:])
+    monkeypatch.setattr(plan, "DONE", tmp_path / "done.txt")
+    (tmp_path / "done.txt").write_text("# a comment\n" + names[0] + "   # finished elsewhere\n")
+    assert plan.done() == {names[0]}
+    two = plan.check()
+    assert [c["model"]["name"] for c in two] == ["Qwen/Qwen3-8B", "Qwen/Qwen3-14B"] and all(RunConfig.model_validate(c).n_steps == 30 for c in two)

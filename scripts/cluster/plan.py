@@ -8,14 +8,15 @@ model in half precision, and the three settings that keep a run inside an 80 GB 
 Qwen3-8B and 2e-5 on Qwen3-14B. A run named in ``scripts/cluster/done.txt`` is left out: it has finished elsewhere
 and its results are with the lead author.
 
-Order (what finishes first matters most if access ends early), at 128 then at 64 neurons a layer:
+Order (what finishes first matters most if access ends early):
 
-1. Qwen3-14B, seeds 0 and 1: the method, top-k, the tracked cut-off.
-2. Qwen3-8B, seeds 42, 0 and 1: the same three arms. (Its runs of 5 to 8 Dec were not clipped, and two top-k runs
-   and one run of the method went through excursions of several nats after single outlier updates; they stay as the
-   record of the first recipe.)
-3. Seed 42 of Qwen3-14B where it is not done.
-4. 32 and 256 a layer on seed 42: Qwen3-14B's three arms, then Qwen3-8B's.
+1. Seed 42 of Qwen3-14B at 128 and 64 a layer where it is not done. The method and the tracked cut-off ran on rented
+   cards on 9 Dec, so this is top-k twice: the arm missing from the one-seed comparison on that model.
+2. At 128 a layer, then at 64: Qwen3-14B's seeds 0 and 1 (the method, top-k, the tracked cut-off), then Qwen3-8B's
+   seeds 42, 0 and 1 (the same three arms; its runs of 5 to 8 Dec were not clipped, and 8 of the 26 went through a
+   50-step window above 2 nats: five of top-k's eight, two of the method's, one of the cut-off's; they stay as the
+   record of the first recipe).
+3. 32 and 256 a layer on seed 42: Qwen3-14B's three arms, then Qwen3-8B's.
 
 ``--first8``: Qwen3-8B as first planned instead: only the method, in the first recipe (not clipped, the frozen
 model in single precision), on the seeds and counts its baselines of 5 to 7 Dec have. Shorter, and exposed to the
@@ -55,11 +56,10 @@ def ordered(contexts: int, first8: bool = False) -> list[dict]:
             return [c for c in large("il8", seeds, counts, recipe="first") if c["run"]["arm"].startswith(METHOD)]
         return large("il8", seeds, counts, recipe="stable")
 
-    out = []
+    out = large("il14", (42,), (128, 64))
     for count in (128, 64):
         out += large("il14", (0, 1), (count,))
         out += eight((42, 0, 1) if not first8 else (0, 1, 42), (count,))
-    out += large("il14", (42,), (128, 64))
     out += large("il14", (42,), (32, 256)) + eight((42,), (32, 256))
     return out
 

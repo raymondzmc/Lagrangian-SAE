@@ -10,6 +10,8 @@ import json
 import statistics
 from pathlib import Path
 
+import yaml
+
 RUNS = Path("runs")
 SEEDS = (42, 0, 1)
 COUNTS = {32: 896, 64: 1792, 128: 3584, 256: 7168}
@@ -660,6 +662,73 @@ def stable(test: str) -> None:
                     print(line + more)
 
 
+FIRST8 = (("topk", "Top-k + correction", "il8-topk-rcorr-fresh-b1-lr3e-05"), ("cutoff", "Tracked cut-off + correction", "il8-cutoff-track-rcorr-fresh-b1-lr3e-05"),
+          ("form", "The method, cut-off tracked", "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05"))
+
+
+def last_updates(run: str, updates: int = 500) -> float | None:
+    """The mean training KL over a run's last ``updates`` updates, from its log; None unless the log reaches the last step.
+    The reading left for a run that trained to the end and has no score."""
+    path = RUNS / run / "metrics.jsonl"
+    config = RUNS / run / "config.yaml"
+    if not path.exists() or not config.exists():
+        return None
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    c = yaml.safe_load(config.read_text())
+    steps = c["optim"]["train_contexts"] // (c["data"]["batch_contexts"] * c["optim"].get("accumulate", 1))
+    if not rows or rows[-1]["step"] < steps - 1:
+        return None
+    return statistics.mean(r["kl"] for r in rows[-updates:])
+
+
+def stable_beside_first() -> None:
+    """Qwen3-8B: the stable recipe's runs beside the first recipe's runs of the same seed (the cluster's of 5 to 7 Dec and
+    the repair's of 8 Dec), on the test KL and on the training KL of the last 500 updates."""
+    _, layers, rate, _ = STABLE["il8"]
+    cells = [(count, seed) for count in (32, 64, 128, 256) for seed in SEEDS
+             if any((RUNS / stable_run("il8", arm, count, seed) / "metrics.jsonl").exists() for arm, _, _ in STABLE_ARMS)]
+    if not cells:
+        return
+
+    def test_kl(run: str) -> tuple[float | None, str]:
+        f = final(run)
+        if f is None:
+            return None, "-"
+        if "eval_matched" in f:
+            return f["eval_matched"]["kl"], f"{f['eval_matched']['kl']:.4f}"
+        return f["eval"]["kl"], f"{f['eval']['kl']:.4f} (as trained)"
+
+    print("\nQwen3-8B's stable-recipe runs beside the first recipe's runs of the same seed (test KL at exactly K; the first recipe is "
+          "not clipped and has the frozen model in single precision; \"as trained\" is a run scored from its checkpoint with no scale "
+          "solved, its count within 0.2% of K):\n")
+    print("| Neurons a layer | Seed | Top-k, first recipe | Tracked cut-off, first recipe | The method, cut-off not tracked, first recipe | "
+          "The method, cut-off tracked, first recipe | The method, cut-off tracked, stable recipe | Stable method against first-recipe top-k | "
+          "Stable method against first-recipe cut-off | Stable method against its first-recipe run |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for count, seed in cells:
+        k = count * layers
+        runs = {"topk": f"il8-topk-rcorr-fresh-b1-lr{rate}-K{k}-s{seed}", "cutoff": f"il8-cutoff-track-rcorr-fresh-b1-lr{rate}-K{k}-s{seed}",
+                "untracked": f"il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr{rate}-K{k}-s{seed}",
+                "tracked": f"il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr{rate}-K{k}-s{seed}", "stable": stable_run("il8", "form", count, seed)}
+        v = {key: test_kl(run) for key, run in runs.items()}
+        against = lambda b: "-" if v["stable"][0] is None or v[b][0] is None else pct(v["stable"][0], v[b][0])          # noqa: E731
+        print(f"| {count} | {seed} | " + " | ".join(v[key][1] for key in ("topk", "cutoff", "untracked", "tracked", "stable"))
+              + f" | {against('topk')} | {against('cutoff')} | {against('tracked')} |")
+    print("\nThe training KL over a run's last 500 updates (nats; the contexts are new to the run, and no scoring is involved; the one "
+          "reading of a run that trained to its last step and has no score):\n")
+    print("| Neurons a layer | Seed | Arm | First recipe | Stable recipe | Stable against first | Scored in the stable recipe |")
+    print("|---|---|---|---|---|---|---|")
+    for count, seed in cells:
+        k = count * layers
+        for arm, label, stem in FIRST8:
+            first, second = last_updates(f"{stem}-K{k}-s{seed}"), last_updates(stable_run("il8", arm, count, seed))
+            if first is None and second is None:
+                continue
+            show = lambda x: "-" if x is None else f"{x:.4f}"          # noqa: E731
+            scored = "-" if second is None else ("yes" if final(stable_run("il8", arm, count, seed)) is not None else "no")
+            print(f"| {count} | {seed} | {label} | {show(first)} | {show(second)} | {'-' if first is None or second is None else pct(second, first)} | {scored} |")
+
+
 if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["cluster8"]:      # only the Qwen3-8B section, for the report's marked block
@@ -670,6 +739,8 @@ if __name__ == "__main__":
         raise SystemExit
     if sys.argv[1:] in (["stable14"], ["stable8"]):       # one large model in the stable recipe, for the report's marked blocks
         stable("il14" if sys.argv[1] == "stable14" else "il8")
+        if sys.argv[1] == "stable8":
+            stable_beside_first()
         raise SystemExit
     print("# Improvement loop: tables\n")
     print("Generated by `scripts/improve_tables.py` from `runs/`. Test KL from the original model. Mask arms keep K neurons a token "
@@ -688,4 +759,5 @@ if __name__ == "__main__":
     cluster8()
     repair()
     stable("il8")
+    stable_beside_first()
     stable("il14")

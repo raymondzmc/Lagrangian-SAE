@@ -122,6 +122,58 @@ the log showed. But it does mean the recipe for Qwen3-14B was found on Qwen3-14B
 For Qwen3-8B this opens a question that is the lead author's: its baselines ran without a clip, one of them through
 such an event, and the method's remaining seeds would be exposed to the same. See the hand-over.
 
+## Qwen3-8B in the same recipe, one run lost, and what the last run is (9 Dec, 03:45 to 07:15 UTC)
+
+**The stable recipe on Qwen3-8B.** With the clip, the frozen model in half precision, fused Adam, the lean probe and
+the sliced gradients (`large_configs(recipe="stable")`), a Qwen3-8B run takes 2.1 to 2.7 hours of training and 45.7
+GiB, against 7.25 hours and 76 GB in the first recipe. A pair at 128 a layer on seed 42 (the method and the tracked
+cut-off) was launched at 03:50 to check that the method is still the best arm when every arm is clipped.
+
+**The cut-off's run was lost.** It took its last training step at 06:05:45; its host restarted the container at
+06:06:43, during the run's final probe and before its checkpoint was written. Nothing was left to score. Its
+training log is on the laptop. The machine is recorded as a bad host and was destroyed at 07:06 (3.36 hours, about
+$4.80).
+
+**What is known without it** (seed 42, 128 a layer):
+
+- The method in the stable recipe: test KL at exactly K 0.5390, against 0.5370 in the first recipe (+0.4%).
+- The cut-off in the stable recipe: training KL over its last 500 updates 0.5800, against the method's 0.5499 (the
+  method 5.2% lower; lower in every 500-step window from step 500). On Qwen3-14B at 128 a layer the same quantity
+  gave the test difference (8.4% both).
+- The cut-off's training KL is 2.8% higher in the stable recipe than in the first (0.5644), and the method's is
+  not (+0.5%). One run each; the cut-off's three first-recipe seeds span 2.5% on test. Read as: not established
+  whether the stable recipe costs the baseline something. Against the better of the cut-off's two recipes the
+  method's margin on this seed is 2.1% to 2.5%.
+
+**The last run.** At 07:05 the credit was $13.83, with $4.9 committed to runs in flight: one more Qwen3-8B run
+(about $3.50) fits above the $4 floor, a Qwen3-14B run (about $5.40) does not. Three candidates, and what each would
+add:
+
+1. The lost cut-off run again. Turns a training-KL difference of 5.2% into a test number. Predictable.
+2. Top-k in the stable recipe at 128 a layer on seed 42. The arm has not run clipped on either model. Its
+   first-recipe runs on Qwen3-8B that went through no excursion are 3.6% to 9.9% above the cut-off (seed 0 at 128:
+   0.5846 against 0.5641); it would have to gain more than 8% from the clip to reach the method. Unlikely, not
+   measured.
+3. **The method on seed 0 at 64 a layer**: the cell that collapsed on the cluster on 5 Dec (count 6.41 times K,
+   multiplier 192, the mask ending at 0.46 of its budget, 1.1149 against top-k's 0.7197). Its log shows both
+   failures named since: the overshoot from the first updates, and gradients of norm 658 and 1,803 at steps 395 to
+   407. The report of 8 Dec lists "whether tracking prevents that collapse" as not known. The same seed gives the
+   same batches, so the run meets the same updates.
+
+Chosen: 3. It is the outcome least predictable from what is measured, and the one that decides whether the
+cluster's Qwen3-8B runs can be expected to hold on every seed ("lower in every seed" is half of the pass rule). Its
+baselines on that seed are the cluster's first-recipe runs (top-k 0.7197, tracked cut-off 0.6878). Predictions:
+`runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K2304-s0/hypothesis.md`.
+
+**Not run for lack of credit:** top-k in the stable recipe on either model; the cut-off in the stable recipe on
+Qwen3-8B to a score. Both are in the cluster's list.
+
+**The cluster's check on a rented machine (06:58 to 07:13).** `bash scripts/cluster/run_day.sh check` at commit
+155fd2e on an A100 80 GB: `CHECK OK il8` (30 updates and a small scoring; peak 45.7 GiB), `CHECK OK il14` (peak
+69.2 GiB), and the saving step refusing because no token is on a rented machine, as intended. The script downloaded
+Qwen3-8B itself. Not exercised there: the environment's installation and the token file's build (both were on the
+machine already; both ran on the cluster on 5 Dec from the same lines).
+
 ## Settings on the large models
 
 The cluster's, unchanged on Qwen3-8B: the correction at 3e-5 for every arm (not tuned on either model; on Qwen3-14B

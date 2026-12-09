@@ -1,7 +1,7 @@
 run:
-  name: il14-cutoff-track-rcorr-fresh-b1-lr3e-05-K2560-s42
+  name: il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-K2560-s42
   test: il14
-  arm: cutoff-track-rcorr-fresh-b1-lr3e-05
+  arm: joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05
   seed: 42
   out_dir: runs
   device: cuda
@@ -32,19 +32,30 @@ trainable:
   off_value: mean
   mask:
     kind: threshold
-    bandwidth: 0.2
+    bandwidth: 0.5
     initial_active: 2560.0
     average_from_step: null
     units: layer_cut
     track_cut: 0.05
   correction: recon_skip
-  train: correction
-  correction_lr: null
+  train: both
+  correction_lr: 2.0e-05
   slice_gradients: true
 objective:
-  terms: []
+  terms:
+  - count: active
+    target: 2560.0
+    sense: upper
+    penalty:
+      kind: hinge
+      rho: 0.0
+    controller:
+      kind: pi
+      step_size: 0.1
+      proportional_gain: 1.0
+      initial: 0.0
 optim:
-  lr: 3.0e-05
+  lr: 0.005
   betas:
   - 0.9
   - 0.999

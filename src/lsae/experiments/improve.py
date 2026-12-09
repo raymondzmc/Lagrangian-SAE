@@ -823,15 +823,17 @@ def tracked06_seeds_128(test: str = "il06") -> list[dict]:
 CLUSTER_RATE = 3e-5      # the correction's rate for every arm: no grid fits in one day; 3e-5 was best or tied on Qwen3-1.7B
 
 
-def cluster_configs(test: str, contexts: int, seeds=(SEED,), check: bool = False, counts=(MAIN, 128)) -> list[dict]:
+def cluster_configs(test: str, contexts: int, seeds=(SEED,), check: bool = False, counts=(MAIN, 128),
+                    rate: float = CLUSTER_RATE) -> list[dict]:
     """The main result on a large model, in order of priority: at 64 then 128 a layer, the method, top-k with the
-    correction and the cut-off baseline kept calibrated, every arm at 3e-5, reading ``contexts`` fresh contexts."""
+    correction and the cut-off baseline kept calibrated, every arm at ``rate`` (3e-5 unless given), reading
+    ``contexts`` fresh contexts."""
     out = []
     for seed in seeds:
         for count in counts:
-            runs = [kept_form(test, count, seed, CLUSTER_RATE, bandwidth=0.5, arm=f"joint-cut-bw0.5-thr0.005-fresh-b1-corr{CLUSTER_RATE:g}"),
-                    named(fresh(baseline(test, k_for(test, count), seed, CLUSTER_RATE)), curve_arm("topk-rcorr", 1, CLUSTER_RATE)),
-                    tracked_cutoff(test, count, seed, CLUSTER_RATE)]
+            runs = [kept_form(test, count, seed, rate, bandwidth=0.5, arm=f"joint-cut-bw0.5-thr0.005-fresh-b1-corr{rate:g}"),
+                    named(fresh(baseline(test, k_for(test, count), seed, rate)), curve_arm("topk-rcorr", 1, rate)),
+                    tracked_cutoff(test, count, seed, rate)]
             for c in runs:
                 c["optim"]["train_contexts"] = contexts
                 n = contexts // (c["data"]["batch_contexts"] * c["optim"]["accumulate"])
@@ -1086,16 +1088,21 @@ def repair_cluster(counts=(MAIN, 128), contexts: int = 20000) -> list[dict]:
 # ----------------------------------------------------------------------------------- Qwen3-8B and Qwen3-14B with the tracked form (8 Dec)
 
 LEAN = ("il14",)     # models whose correction does not fit an 80 GB card with the probe's copies and Adam's temporaries
+# The correction's rate on a large model, every arm. Qwen3-8B: the cluster's 3e-5. Qwen3-14B: at 3e-5 the method's
+# first run left 0.9 nats for 5.5 at step 600 and stayed there for 200 updates (9 Dec); 2e-5 is the rate the plan
+# named beforehand for that case, the one that keeps rate x width where the tuned rate has it on Qwen3-0.6B
+# (1e-4 x 1,024 = 2e-5 x 5,120 = 0.10; Qwen3-8B at 3e-5 is 0.12, Qwen3-14B at 3e-5 is 0.15).
+LARGE_RATE = {"il8": CLUSTER_RATE, "il14": 2e-5}
 
 
-def large_configs(test: str, contexts: int, seeds=(SEED,), counts=(MAIN, 128), check: bool = False) -> list[dict]:
+def large_configs(test: str, contexts: int, seeds=(SEED,), counts=(MAIN, 128), check: bool = False, rate: float | None = None) -> list[dict]:
     """The three arms on a large model, the method with its cut-off following the batch (the form that holds the
     count on Qwen3-8B): ``cluster_configs`` with that one change to the method's runs. On Qwen3-14B every arm also
     takes Adam's fused step, the lean probe and the sliced gradients, so that a run fits an 80 GB card (none changes
     what is trained; the fused step differs from the default one in rounding only), and the method's averaged thresholds are not kept
     (their scoring is a second solve and a second pass over the test rows that no table reads)."""
     out = []
-    for c in cluster_configs(test, contexts, seeds, check, counts):
+    for c in cluster_configs(test, contexts, seeds, check, counts, rate=LARGE_RATE[test] if rate is None else rate):
         if c["run"]["arm"].startswith("joint-cut-bw"):
             c["trainable"]["mask"]["track_cut"] = TRACK
             c = named(c, c["run"]["arm"].replace("joint-cut-bw", "joint-cut-track-bw"))

@@ -235,7 +235,9 @@ def test_the_large_models_take_the_tracked_form_and_qwen3_14b_the_settings_that_
         assert c == repair.get(c["run"]["name"], cluster8.get(c["run"]["name"]))
     large14 = improve.large_configs("il14", 20000)
     assert len(large14) == 6 and all(c["model"]["name"] == "Qwen/Qwen3-14B" for c in large14)
-    for c, twin in zip(large14, improve.cluster_configs("il14", 20000)):
+    assert improve.LARGE_RATE == {"il8": 3e-5, "il14": 2e-5}
+    assert all("2e-05" in c["run"]["name"] for c in large14)
+    for c, twin in zip(large14, improve.cluster_configs("il14", 20000, rate=2e-5)):
         cfg = RunConfig.model_validate(c)
         assert cfg.n_steps == 5000 and c["data"]["batch_contexts"] == 1 and c["optim"]["accumulate"] == 4
         assert c["optim"]["fused"] is True and c["log"]["probe"]["lean"] is True and c["trainable"]["slice_gradients"] is True

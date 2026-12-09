@@ -1,7 +1,7 @@
 run:
-  name: il14-topk-rcorr-fresh-b1-lr3e-05-K2560-s42
+  name: il14-cutoff-track-rcorr-fresh-b1-lr2e-05-K2560-s42
   test: il14
-  arm: topk-rcorr-fresh-b1-lr3e-05
+  arm: cutoff-track-rcorr-fresh-b1-lr2e-05
   seed: 42
   out_dir: runs
   device: cuda
@@ -31,55 +31,20 @@ trainable:
   calibration_batches: 128
   off_value: mean
   mask:
-    kind: topk_layer
-    k:
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
-    - 64
+    kind: threshold
+    bandwidth: 0.2
+    initial_active: 2560.0
+    average_from_step: null
+    units: layer_cut
+    track_cut: 0.05
   correction: recon_skip
   train: correction
+  correction_lr: null
   slice_gradients: true
 objective:
   terms: []
 optim:
-  lr: 3.0e-05
+  lr: 2.0e-05
   betas:
   - 0.9
   - 0.999

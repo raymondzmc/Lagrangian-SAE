@@ -1,7 +1,7 @@
 run:
-  name: il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K2560-s42
+  name: il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-K2560-s42
   test: il14
-  arm: joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05
+  arm: joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05
   seed: 42
   out_dir: runs
   device: cuda
@@ -39,7 +39,7 @@ trainable:
     track_cut: 0.05
   correction: recon_skip
   train: both
-  correction_lr: 3.0e-05
+  correction_lr: 2.0e-05
   slice_gradients: true
 objective:
   terms:

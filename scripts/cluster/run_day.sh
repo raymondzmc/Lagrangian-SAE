@@ -16,20 +16,22 @@
 # finished run is never repeated: the command can be started again after an interruption. With LSAE_FIRST8=1
 # Qwen3-8B runs as first planned instead (the method only, not clipped, single precision; 9.2 hours a run, 76 GB).
 #
-# Measured on an A100 80 GB (9 Dec). Qwen3-14B: 2.2 s an update, about 4.9 hours a run from start to its final.json
-# (3.0 of updates, 1.2 of the probe, 0.7 of scoring), 69 to 71 GiB. Qwen3-8B in the stable recipe: see
-# plans/2026-12-08-large-models.md for the measured time. Nothing else may use these GPUs.
+# Measured on an A100 80 GB (9 Dec). Qwen3-14B: 2.2 s an update, about 4.4 hours a run from start to its final.json
+# (3.0 of updates, 0.85 of the probe, about 0.5 of scoring), 66 to 71 GiB. Qwen3-8B in the stable recipe: 1.2 to 1.6 s
+# an update, 2.5 to 3.1 hours a run (0.57 of it the probe, 0.3 scoring), 46 GiB. Nothing else may use these GPUs.
 #
 # Saving: put HF_TOKEN (write permission) in .env at the repository root. "check" proves the upload works; "full"
 # uploads every 20 minutes while it runs and once more at the end, so nothing is lost when access ends. Checkpoints
 # (5 GB a Qwen3-8B run, 8.4 GB a Qwen3-14B run; about 240 GB for the whole list) stay on this machine unless
 # LSAE_SAVE_CHECKPOINTS=1, and are deleted as each run finishes with LSAE_KEEP_CHECKPOINTS=0 (for a short disk).
 #
-# Settings (environment variables): CONTEXTS (training contexts a run, 20000), HF_HOME (where the models are
-# downloaded, about 50 GB).
+# Settings (environment variables): CONTEXTS (training contexts a run, 20000), HF_HOME (where the models and the
+# dataset are downloaded, about 50 GB; by default .cache/huggingface in the checkout, so that a container's own home,
+# which is lost with the container, does not hold them).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 mode="${1:-check}"
+export HF_HOME="${HF_HOME:-$PWD/.cache/huggingface}"
 export LSAE_MIN_MBPS=0 PATH="$HOME/.local/bin:$PATH"
 export LSAE_SAVE_CHECKPOINTS="${LSAE_SAVE_CHECKPOINTS:-0}"
 CONTEXTS="${CONTEXTS:-20000}"

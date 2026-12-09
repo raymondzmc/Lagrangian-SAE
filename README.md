@@ -123,6 +123,14 @@ without `--force`.
 Nothing is sent to an experiment tracker. (`wandb` appears in the lock file only
 because TransformerLens depends on it; this code never imports it.)
 
+## Running the Qwen3-8B and Qwen3-14B experiments on a cluster
+
+One command on a machine with several GPUs of 80 GB or more, `bash scripts/cluster/start_here.sh`, checks the
+machine, runs every Qwen3-8B and Qwen3-14B run of the paper's tables and uploads the results as it goes. The
+instruction for the person (or Claude Code session) who runs it is `scripts/cluster/README.md`: what the machine
+needs, how to start it under a scheduler or without a container, what a healthy run looks like, what to do for each
+failure, and what must not be changed.
+
 ## What is the same for every T1 arm
 
 GPT-2 small, `blocks.8.hook_resid_pre`, 24,576 latents, the same token file and split,

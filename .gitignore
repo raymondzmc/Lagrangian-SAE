@@ -20,4 +20,9 @@ __pycache__/
 /logs/
 /fleet/
 /data/
+# written on a cluster by scripts/cluster/ (the models' cache, the check's runs, a packed copy, a container image)
+/.cache/
+/runs-check/
+/results.tgz
+/lsae.sif
 starts/

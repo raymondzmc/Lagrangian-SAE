@@ -10,6 +10,11 @@
 #   bash scripts/cluster/start_here.sh save       # upload everything now (it also happens every 20 minutes and at the end)
 #   bash scripts/cluster/start_here.sh stop       # stop the runs (finished ones are kept; "start_here.sh" resumes the rest)
 #   bash scripts/cluster/start_here.sh check      # the check only
+#   bash scripts/cluster/start_here.sh foreground # the same as no argument, but the runs stay in this shell until they
+#                                                 # end: for a scheduler's job script (sbatch and the like)
+#
+# The instruction for the person or agent running this, with what to expect, what to do when something fails and
+# what not to change: scripts/cluster/README.md.
 #
 # What it needs: Docker with the NVIDIA runtime (or Singularity/Apptainer, see below), GPUs of 80 GB or more with
 # nothing else on them (a Qwen3-14B run peaks at 66 to 71 GiB, a Qwen3-8B run at 46; with LSAE_FIRST8=1 a Qwen3-8B
@@ -61,17 +66,25 @@ say() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 mkdir -p logs
 
 # ---------------------------------------------------------------- how commands are run in the container
-if command -v docker > /dev/null 2>&1; then
-  engine=docker
-elif command -v apptainer > /dev/null 2>&1; then
-  engine=apptainer
-elif command -v singularity > /dev/null 2>&1; then
-  engine=singularity
-elif [ -f /.dockerenv ] || [ -n "${SINGULARITY_NAME:-}${APPTAINER_NAME:-}" ]; then
-  engine=inside        # already in a container: run the stages directly
-else
-  echo "no docker, apptainer or singularity here: start a container from $base yourself and run this script inside it"; exit 1
-fi
+# LSAE_ENGINE chooses: docker, apptainer, singularity, or host (no container: the stages run in this shell and build
+# their own Python environment in .venv; needs git, curl, Linux on x86-64 and an NVIDIA driver that runs CUDA 12.6).
+case "${LSAE_ENGINE:-}" in
+  docker|apptainer|singularity) engine="$LSAE_ENGINE" ;;
+  host|inside) engine=inside ;;
+  "")
+    if [ -f /.dockerenv ] || [ -n "${SINGULARITY_NAME:-}${APPTAINER_NAME:-}" ]; then
+      engine=inside        # already in a container: run the stages directly
+    elif command -v docker > /dev/null 2>&1; then
+      engine=docker
+    elif command -v apptainer > /dev/null 2>&1; then
+      engine=apptainer
+    elif command -v singularity > /dev/null 2>&1; then
+      engine=singularity
+    else
+      echo "no docker, apptainer or singularity here: run this again with LSAE_ENGINE=host (no container), or start a container from $base yourself and run it inside"; exit 1
+    fi ;;
+  *) echo "LSAE_ENGINE is '$LSAE_ENGINE': use docker, apptainer, singularity or host"; exit 1 ;;
+esac
 
 inside() {   # inside <command>...: in the foreground
   case "$engine" in
@@ -96,6 +109,11 @@ build() {
   esac
 }
 
+case "$mode" in
+  all|foreground|check|status|save|stop) ;;
+  *) echo "usage: bash scripts/cluster/start_here.sh [status|save|stop|check|foreground]   (no argument: check, then start the runs in the background)"; exit 1 ;;
+esac
+
 # ---------------------------------------------------------------- the short commands
 if [ "$mode" = status ]; then
   bash scripts/cluster/run_day.sh status
@@ -104,7 +122,12 @@ if [ "$mode" = status ]; then
   exit 0
 fi
 if [ "$mode" = stop ]; then
-  if [ "$engine" = docker ]; then docker rm -f "$name" > /dev/null 2>&1 && say "stopped"; else pkill -f "scripts/remote/queue.sh" ; pkill -f "lsae.run"; say "stopped"; fi
+  if [ "$engine" = docker ]; then
+    docker rm -f "$name" > /dev/null 2>&1 && say "stopped"
+  else   # the loop that hands out the runs first, or it would start each queue's next run
+    for pattern in "scripts/cluster/run_day.sh full" "scripts/remote/queue.sh" "lsae.run" "scripts/cluster/save.py --every"; do pkill -f "$pattern"; done
+    say "stopped"
+  fi
   exit 0
 fi
 if [ "$mode" = save ]; then
@@ -124,14 +147,14 @@ if command -v nvidia-smi > /dev/null 2>&1; then
   [ "$busy" -gt 0 ] && echo "WARNING: $busy GPUs already hold more than 2 GB; runs on them will run out of memory"
 fi
 free="$(df -BG --output=avail . | tail -1 | tr -dc '0-9')"
-[ "${free:-0}" -lt 300 ] && [ "${LSAE_KEEP_CHECKPOINTS:-1}" != 0 ] && echo "WARNING: ${free:-?} GB free here; the runs write about 240 GB of checkpoints beside 50 GB of models (start with LSAE_KEEP_CHECKPOINTS=0 to delete each run's checkpoint as it finishes; no table reads them)"
-grep -q '^HF_TOKEN=.\+' .env 2> /dev/null || { echo "PROBLEM: no HF_TOKEN in .env at the repository root: results could not be saved off this machine"; problems=1; }
+[ "${free:-0}" -lt 300 ] && [ "${LSAE_KEEP_CHECKPOINTS:-1}" != 0 ] && echo "WARNING: ${free:-?} GB free here; the runs write about 275 GB of checkpoints beside 50 GB of models (start with LSAE_KEEP_CHECKPOINTS=0 to delete each run's checkpoint as it finishes; no table reads them)"
+grep -Eq '^HF_TOKEN=.+' .env 2> /dev/null || { echo "PROBLEM: no HF_TOKEN in .env at the repository root: results could not be saved off this machine"; problems=1; }
 [ "$problems" -eq 0 ] || exit 1
 
 build
 
 # ---------------------------------------------------------------- the check, then the day
-if [ "$mode" = all ] && [ -f logs/check2-passed ]; then
+if { [ "$mode" = all ] || [ "$mode" = foreground ]; } && [ -f logs/check2-passed ]; then
   say "the check passed before ($(cat logs/check2-passed)); not repeated"
 else
   say "check: environment, token file, the two models (16 and 30 GB), one short run of each, the upload; about 40 minutes; log in logs/check.log"
@@ -145,6 +168,22 @@ else
 fi
 [ "$mode" = check ] && exit 0
 
+if [ "$mode" = foreground ]; then
+  say "running the day's runs in this shell until they end; progress in logs/day.log and with: bash scripts/cluster/start_here.sh status"
+  case "$engine" in
+    docker)
+      docker rm -f "$name" > /dev/null 2>&1
+      docker run --rm --name "$name" --gpus all --ipc=host -v "$PWD":/workspace/lsae -w /workspace/lsae \
+        -e CONTEXTS -e LSAE_FIRST8 -e LSAE_SAVE_CHECKPOINTS -e LSAE_KEEP_CHECKPOINTS -e LSAE_SAVE_REPO "$image" \
+        bash -c 'bash scripts/cluster/run_day.sh full > logs/day.log 2>&1' ;;
+    inside) bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 ;;
+    *) "$engine" exec --nv --bind "$PWD":/workspace/lsae --pwd /workspace/lsae lsae.sif bash scripts/cluster/run_day.sh full > logs/day.log 2>&1 ;;
+  esac
+  status=$?
+  say "the runs ended (exit status $status); last lines of logs/day.log:"; tail -3 logs/day.log
+  exit "$status"
+fi
+
 say "starting the day's runs in the background"
 case "$engine" in
   docker)
@@ -157,4 +196,4 @@ case "$engine" in
 esac
 say "started. It needs no terminal: you can log out."
 echo "  progress:  bash scripts/cluster/start_here.sh status"
-echo "  expected:  first results after about 5 hours, the whole list after about a day on 8 GPUs; every 20 minutes what exists is uploaded"
+echo "  expected:  first results after about 3 hours (Qwen3-8B) and 5 hours (Qwen3-14B) on A100-class GPUs, the whole list after about a day on 8 of them; every 20 minutes what exists is uploaded"

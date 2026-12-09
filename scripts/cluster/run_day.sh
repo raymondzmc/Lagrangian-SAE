@@ -99,7 +99,12 @@ if [ "$mode" = check ]; then
     else
       echo "CHECK FAILED ${n%%-*} $n: tail of logs/$n.log"; tail -5 "logs/$n.log"
     fi
-    mkdir -p runs-check && rm -rf "runs-check/$n" && mv "runs/$n" "runs-check/$n"    # a check's folder must not stand in for the run of the same name
+    # a check's results must not stand in for the run of the same name: what it wrote is moved aside (and nothing else
+    # of the folder, which may hold a tracked hypothesis.md)
+    mkdir -p "runs-check/$n"
+    for f in config.yaml metrics.jsonl metrics.parquet final.json checkpoint.pt; do
+      if [ -e "runs/$n/$f" ]; then mv -f "runs/$n/$f" "runs-check/$n/$f"; fi
+    done
   done
   LSAE_SAVE_CHECKPOINTS=0 .venv/bin/python scripts/cluster/save.py && echo "CHECK OK saving" || echo "CHECK FAILED saving: results would stay on this machine"
   exit 0

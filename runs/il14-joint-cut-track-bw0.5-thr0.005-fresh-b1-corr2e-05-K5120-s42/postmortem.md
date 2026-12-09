@@ -36,9 +36,11 @@ activations far out of range. After the jump the count is back at 0.75 to 1.0 K 
 
 ## 5. Where it comes from (inferred)
 
-Adam without a clip. A gradient far above a coordinate's history gives a step of about (0.1 g) / sqrt(0.001 g^2) =
-3.2 times the rate on every entry it touches, in one direction, decaying over ten updates: about 30 times the rate
-in total, against the fraction of the rate an ordinary update moves an entry. That is why lowering the rate moved
+Adam without a clip. A gradient far above a coordinate's history gives a step of about 2 times the rate on every
+entry it touches, in one direction, decaying over ten updates: about 20 times the rate in total, against the
+fraction of the rate an ordinary update moves an entry. (Corrected on 9 Dec: this first said 3.2 and 30, from
+(0.1 g) / sqrt(0.001 g^2), which leaves out the second moment's start-up correction; at steps 400 to 850 a
+simulation gives 1.8 to 2.3 and 17 to 23.) That is why lowering the rate moved
 the event and did not remove it. Why the two larger models break after such an update and the two smaller do not is
 not established: what is observed is that their outliers are larger against their medians (60 to 200 times on
 Qwen3-8B and Qwen3-14B, 24 to 29 times on Qwen3-0.6B and 1.7B).

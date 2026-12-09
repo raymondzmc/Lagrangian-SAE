@@ -106,8 +106,11 @@ What the logs of every model show, once looked for: about one update in a thousa
 the median. On Qwen3-0.6B and 1.7B nothing follows. On Qwen3-8B the one top-k run that went to 3.9 nats had 331 and
 712 just before, and the seed that collapsed without tracking had 658 and 1,803 just before. On Qwen3-14B: 341 before
 the event at 3e-5, 422 and 631 before the two at 2e-5. No run here clips its gradient. Adam turns one such gradient
-into a step of about 3.2 times the rate on every entry it touches, in one direction, for about ten updates (about
-30 times the rate in all), which is why a lower rate moved the event and did not remove it. Why the larger models
+into a step of about 2 times the rate on every entry it touches, in one direction, for about ten updates (about
+20 times the rate in all; corrected on 9 Dec from "3.2" and "30", which are the values late in a run, once the
+second moment's start-up correction has run out: a simulation of Adam with one gradient 100 times the typical size
+gives 1.8, 2.1 and 2.3 times the rate at steps 400, 600 and 850, and 17, 20 and 23 in all), which is why a lower
+rate moved the event and did not remove it. Why the larger models
 break after such an update and the smaller do not is not established; their outliers are larger against their
 medians (60 to 200 times, where Qwen3-0.6B's and 1.7B's largest are 24 to 29 times).
 

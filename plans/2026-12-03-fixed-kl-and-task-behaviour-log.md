@@ -135,3 +135,11 @@ limit at 8 GB; the two missing run folders were sent by hand and its job started
 - One machine downloaded at 27 Mb/s and was replaced (host excluded). Postmortems first judged the Qwen3-1.7B seeds
   against Qwen3-0.6B's one-seed line by mistake; corrected to 14%.
 - Total $31.94 of the $40 cap. Nothing is running.
+
+## Proposed, not approved, not scheduled (9 Dec)
+
+Asked whether existing SAE methods had been tried directly on neurons, I listed four variants that were never run:
+selection trained on reconstruction only, BatchTopK exactly as published, an L1 penalty, and a Gated-SAE gate. They
+are my proposals, not part of this brief or of any other; the lead author has not approved them, and nothing is
+launched or queued. Every experiment that was asked for is finished. The existing evidence and the argument for why
+SAE methods do not transfer trivially were given in conversation; they are not yet written into the report.

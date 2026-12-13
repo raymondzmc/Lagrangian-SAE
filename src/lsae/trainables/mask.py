@@ -82,6 +82,11 @@ class NeuronMask(nn.Module):
         self._model = [model]  # in a list: not a submodule, so never trained or saved from here
         self.first = first_position
         self.n_layers, self.n_neurons = model.cfg.n_layers, model.cfg.d_mlp
+        # a layerwise run (loss: fvu) trains and scores these layers, each by itself; every layer if none are named
+        self.layerwise = cfg.loss == "fvu"
+        self.layers = list(range(self.n_layers)) if cfg.layers is None else sorted(cfg.layers)
+        if self.layers[-1] >= self.n_layers:
+            raise ValueError(f"layers {cfg.layers} names a layer the model does not have ({self.n_layers} layers)")
         kind = cfg.mask.kind
         self.per_layer = kind == "threshold" and cfg.mask.per == "layer"
         if kind == "threshold":
@@ -199,7 +204,10 @@ class NeuronMask(nn.Module):
         for layer in range(self.n_layers):
 
             def earlier_masked(index: int, acts: torch.Tensor) -> torch.Tensor:
-                return acts if index >= layer else self._mask_layer(index, acts, None, training=False)[0]
+                # a layerwise run replaces one layer at a time, so every layer is calibrated on unmodified inputs
+                if self.layerwise or index >= layer:
+                    return acts
+                return self._mask_layer(index, acts, None, training=False)[0]
 
             top = None
             for tokens in batches:
@@ -569,6 +577,10 @@ class NeuronMask(nn.Module):
                       positions: slice | None = None) -> StepOutput:
         """``counterfactual``: dropped neurons take their activations on these tokens. ``positions``: the positions
         whose KL is the loss (every scored one if not given; the last one, for a task read at its answer)."""
+        if self.layerwise:
+            if counterfactual is not None or positions is not None:
+                raise ValueError("a layerwise run (loss: fvu) has no counterfactual inputs and no positions of its own")
+            return self._layerwise_step(tokens)
         reconstruct = self.cfg.loss == "fvu_plus_matched_kl"
         with torch.no_grad():
             if reconstruct:
@@ -623,6 +635,63 @@ class NeuronMask(nn.Module):
             out = self._correct(layer, captured[layer, "ln2_normalized"], written)[:, scored]
             fvus.append((out - target).pow(2).sum() / variance.clamp_min(1e-12))
         return torch.stack(fvus).mean()
+
+    # ------------------------------------------------------------- one layer at a time
+
+    LAYER_POINTS = ("mlp_post", "ln2_normalized", "mlp_out")
+
+    def layer_budget(self, layer: int) -> float:
+        """The number of neurons a layer is to keep per token: its k, or its share of a threshold mask's budget."""
+        if self.cfg.mask.kind == "topk_layer":
+            return float(self.cfg.mask.k[layer])
+        return float(self.cfg.mask.initial_active) / self.n_layers
+
+    def capture_layers(self, tokens: torch.Tensor, layers: list[int] | None = None) -> dict:
+        """The unmodified model's neuron activations, MLP inputs and MLP outputs at ``layers`` (this run's if not
+        given); the model is run only as far as the last of them."""
+        layers = self.layers if layers is None else layers
+        points = {(layer, point) for layer in layers for point in self.LAYER_POINTS}
+        with torch.no_grad():
+            return forward(self.model, tokens, capture=points, logits=False).captured
+
+    def reconstruct_layer(self, layer: int, captured: dict, training: bool) -> tuple[torch.Tensor, torch.Tensor]:
+        """What the sparse layer writes with that layer alone replaced, and the number of neurons kept per token:
+        the mask on the unmodified activations, the model's output projection, the correction on the unmodified
+        MLP input. [contexts, positions, d_model] and [contexts, positions]. In training the thresholds get their
+        gradient through the estimators, and a tracked cut-off follows the batch."""
+        self._require_prepared()
+        self._batch_key = 0
+        sparse, count, _ = self._mask_layer(layer, captured[layer, "mlp_post"], None, training=training)
+        mlp = self.model.blocks[layer].mlp
+        written = sparse @ mlp.W_out.float() + mlp.b_out.float()
+        return self._correct(layer, captured[layer, "ln2_normalized"], written), count
+
+    def _layerwise_step(self, tokens: torch.Tensor) -> StepOutput:
+        """Reconstruction alone, each layer by itself: the sum over this run's layers of the layer's FVU (as in
+        ``_reconstruction``, but the mask is trained through it too). The counts are the layers' own."""
+        captured = self.capture_layers(tokens)
+        if self.cfg.mask.kind == "threshold" and self.cfg.instrument:
+            with torch.no_grad():
+                self.before_step.copy_(self.threshold)
+        scored = slice(self.first, None)
+        fvus, per_layer, named, metrics = [], [], {}, {}
+        for layer in self.layers:
+            out, count = self.reconstruct_layer(layer, captured, training=True)
+            target = captured[layer, "mlp_out"][:, scored]
+            variance = (target - target.mean((0, 1))).pow(2).sum()
+            fvu = (out[:, scored] - target).pow(2).sum() / variance.clamp_min(1e-12)
+            count = count[:, scored].flatten()
+            fvus.append(fvu)
+            per_layer.append(count)
+            named[f"active_l{layer}"] = Count(ste=count, hard=count.detach())
+            metrics[f"active_l{layer}"] = float(count.detach().mean())
+            metrics[f"fvu_l{layer}"] = float(fvu)
+        total = torch.stack(per_layer).sum(0)
+        named["active"] = Count(ste=total, hard=total.detach())
+        loss = torch.stack(fvus).sum()
+        metrics = {"fvu": float(loss) / len(self.layers), "active": float(total.detach().mean()), **metrics}
+        zero = torch.zeros((), device=loss.device, dtype=loss.dtype)
+        return StepOutput(task_loss=loss, aux_loss=zero, counts=named, acts=None, metrics=metrics, n_tokens=total.numel())
 
     # ------------------------------------------------------- around the optimiser
 

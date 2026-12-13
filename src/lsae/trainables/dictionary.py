@@ -4,6 +4,7 @@
     z  = W_enc (x' - b_dec) + b_enc            (the bias subtraction only when pre_bias)
     a  = activation(z)                         (jumprelu | topk | batchtopk | hard_concrete | relu | global_threshold | hybrid)
     y' = a W_dec + b_dec                       (decoder rows kept at unit norm)
+    y' = y' + x' W_skip                        (only with skip: a skip transcoder's affine skip, from zero)
 
 The decoder is used through ``F.normalize``, so its gradient never has a component
 along a row, and rows are set back to unit norm after every optimiser step.
@@ -44,6 +45,8 @@ class Dictionary(nn.Module):
         self.W_enc = nn.Parameter(encoder)
         self.b_enc = nn.Parameter(torch.zeros(self.n))
         self.b_dec = nn.Parameter(torch.zeros(d_out))
+        if cfg.skip:  # the affine skip of a skip transcoder, from zero: the dictionary starts as it would without it
+            self.W_skip = nn.Parameter(torch.zeros(d_in, d_out))
         if cfg.activation.kind in ("jumprelu", "hard_concrete"):
             self.threshold = nn.Parameter(torch.full((self.n,), float(cfg.activation.initial_threshold)))
         if cfg.activation.kind == "batchtopk" or self._warm_start() is not None:
@@ -131,6 +134,14 @@ class Dictionary(nn.Module):
         if self.cfg.pre_bias:
             x = x - self.b_dec
         return x @ self.W_enc.T + self.b_enc
+
+    def _decode(self, acts: torch.Tensor, x_in: torch.Tensor) -> torch.Tensor:
+        """The reconstruction in normalised units: the active latents' rows and the bias, and with ``skip`` the
+        linear map of the normalised input."""
+        y_hat = acts @ self._rows() + self.b_dec
+        if self.cfg.skip:
+            y_hat = y_hat + (x_in / self.in_scale) @ self.W_skip
+        return y_hat
 
     def _warm_start(self):
         return getattr(self.cfg.activation, "warm_start", None)
@@ -357,7 +368,7 @@ class Dictionary(nn.Module):
         self._diagnostics = {}
         acts, count = self._activate(z, training=True)
         y = batch.x_tgt / self.out_scale
-        y_hat = acts @ self._rows() + self.b_dec
+        y_hat = self._decode(acts, batch.x_in)
         sse = (y_hat - y).pow(2).sum(-1)  # per token, normalised units
 
         per_token = sse if self.cfg.recon.reduction == "sum" else sse / self.d_out
@@ -457,7 +468,7 @@ class Dictionary(nn.Module):
         """Reconstruction in the model's units and the activations, as used at inference."""
         self._require_scales()
         acts, _ = self._activate(self._pre(x_in), training=False)
-        return (acts @ self._rows() + self.b_dec) * self.out_scale, acts
+        return self._decode(acts, x_in) * self.out_scale, acts
 
     def inference_gate(self) -> torch.Tensor:
         """What a pre-activation must exceed to be kept at inference: one value, or one per latent."""

@@ -279,6 +279,10 @@ class DictionarySection(Strict):
     # runs; the default is what every run before it did.
     bias_init: Literal["zeros", "mean"] = "zeros"
     divergence: DivergenceSection | None = None  # added for the plan of 2026-11-14; absent before
+    # layerwise comparison with transcoders, 12 Dec: an affine skip from the input, y' = a W_dec + b_dec + x' W_skip
+    # with W_skip from zero (skip transcoders: Paulo et al., arXiv 2501.18823; Gemma Scope 2's technical paper,
+    # section 2.2). x' is the normalised input, without the pre-encoder bias. Absent in every run before.
+    skip: bool = False
 
     @model_validator(mode="after")
     def _calibration_needs_thresholds(self):
@@ -514,7 +518,14 @@ class NeuronMaskSection(Strict):
     # "fvu_plus_matched_kl" trains on the mean over layers of each layer's FVU (the corrected sparse MLP on the
     # unmodified model's MLP input, against that MLP's output) plus the KL, the KL multiplied at every step by
     # FVU / KL of that step (both detached), so that the two terms are equal in size. Absent: the KL alone.
-    loss: Literal["kl", "fvu_plus_matched_kl"] = "kl"
+    # layerwise comparison with transcoders, 12 Dec: "fvu" trains on reconstruction alone, each layer by itself. The
+    # loss is the sum over ``layers`` of that layer's FVU (the mask applied to the unmodified model's activations,
+    # the output projection and the correction on the unmodified MLP input, against that MLP's output). Thresholds
+    # get the reconstruction's gradient through their estimators; the model is run only as far as the last of
+    # ``layers`` and never with a mask in it. Counts are per layer (``active_l<layer>``), on unmodified activations.
+    loss: Literal["kl", "fvu_plus_matched_kl", "fvu"] = "kl"
+    # the layers a layerwise run trains and scores (every layer if not given); only with ``loss: fvu``
+    layers: list[int] | None = None
 
     @model_validator(mode="after")
     def _correction_to_train(self):
@@ -524,6 +535,12 @@ class NeuronMaskSection(Strict):
             raise ValueError("correction_lr is the correction's own rate when both are trained (train: both)")
         if self.loss != "kl" and self.correction is None:
             raise ValueError("a reconstruction loss needs a correction to train")
+        if self.layers is not None and self.loss != "fvu":
+            raise ValueError("layers names the layers of a layerwise run (loss: fvu); other losses mask every layer")
+        if self.loss == "fvu" and self.mask.kind not in ("threshold", "topk_layer"):
+            raise ValueError("a layerwise run (loss: fvu) takes a threshold or a per-layer top-k mask")
+        if self.layers is not None and (not self.layers or len(set(self.layers)) != len(self.layers) or min(self.layers) < 0):
+            raise ValueError(f"layers must be distinct layer indices: {self.layers}")
         return self
 
 

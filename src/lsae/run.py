@@ -16,7 +16,7 @@ from lsae.build import build_trainable
 from lsae.config import TOY_MODEL, RunConfig, load_config
 from lsae.data.tokens import TokenStore
 from lsae.evaluation.clt import evaluate_clt
-from lsae.evaluation.mask import evaluate_mask
+from lsae.evaluation.mask import evaluate_layers, evaluate_mask
 from lsae.evaluation.metrics import evaluate, solve_gate_scale
 from lsae.evaluation.toy import evaluate_toy
 from lsae.toy import ToyModel
@@ -51,11 +51,18 @@ def _token_store(cfg: RunConfig) -> tuple[TokenStore, str]:
     return store, digest
 
 
+def _layerwise(cfg: RunConfig) -> bool:
+    """A neuron mask trained on reconstruction alone, each layer by itself (``loss: fvu``)."""
+    return cfg.trainable.kind == "neuron_mask" and cfg.trainable.loss == "fvu"
+
+
 def _evaluate(cfg: RunConfig, model, trainable, store: TokenStore | None, spliced_loss: bool | None = None) -> dict:
     if cfg.is_toy:
         return evaluate_toy(model, trainable)
     spliced_loss = cfg.eval.spliced_loss if spliced_loss is None else spliced_loss
     rows = store.rows(getattr(cfg.data, cfg.eval.split))[:cfg.eval.contexts]
+    if _layerwise(cfg):  # each of its layers by itself, on unmodified inputs
+        return evaluate_layers(model, trainable, rows, cfg.eval.batch_contexts, cfg.data.drop_first_position, cfg.run.device)
     if cfg.trainable.kind == "neuron_mask":
         return evaluate_mask(model, trainable, rows, cfg.eval.batch_contexts, cfg.data.drop_first_position,
                              cfg.run.device)
@@ -71,6 +78,14 @@ def _evaluate_matched(cfg: RunConfig, model, trainable, store: TokenStore | None
     matched = None if cfg.is_toy else cfg.eval.matched
     if matched is None:
         return None
+    if _layerwise(cfg):
+        # every layer at its own budget (``target_l0`` is not read: a layer's budget is its k, or its share of the
+        # mask's), each layer's scale solved on the first ``contexts`` rows of ``split``
+        rows = store.rows(getattr(cfg.data, cfg.eval.split))[:cfg.eval.contexts]
+        solve_on = store.rows(getattr(cfg.data, matched.split))[:matched.contexts]
+        scored = evaluate_layers(model, trainable, rows, cfg.eval.batch_contexts, cfg.data.drop_first_position,
+                                 cfg.run.device, solve_on=solve_on, tolerance=matched.tolerance)
+        return {**scored, "solved_on": {"split": matched.split, "contexts": matched.contexts}}
     if cfg.trainable.kind == "neuron_mask":
         from lsae.evaluation.mask import solve_mask_scale
 

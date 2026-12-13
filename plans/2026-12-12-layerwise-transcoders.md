@@ -129,3 +129,36 @@ Still open after this run whatever it shows: three seeds, 32 to 256, JumpReLU, Q
 
 Cost: about 7.5 GPU-hours on four RTX 4090s with set-up, roughly $3.50 (the earlier quote of $2.50 left out
 set-up and the second rate at layer 12).
+
+## The fair transcoder's result (13 Dec)
+
+Nine runs from commit `f3f1e09`, $3.70 (2.4 to 2.5 hours a machine; the estimate was $3.50). Every arm on 75.7M
+tokens, at exactly 64 units, on the first 1,000 test contexts. The transcoder column is the lowest of its variants
+on these rows (BatchTopK at every layer).
+
+| Layer | Method | Top-k neurons | Transcoder, TopK | Transcoder, BatchTopK | Transcoder (best) against method |
+|---|---|---|---|---|---|
+| 4, FVU | 0.1019 | 0.1138 | 0.0938 | 0.0874 | 14.2% lower |
+| 12, FVU | 0.1919 | 0.2389 | 0.1944 | 0.1900 | 1.0% lower |
+| 23, FVU | 0.0825 | 0.1257 | 0.1290 | 0.1166 | 41.3% higher |
+| mean, FVU | 0.1254 | 0.1595 | 0.1391 | 0.1313 | 4.7% higher |
+| 4, KL | 0.0200 | 0.0227 | 0.0241 | 0.0219 | 9.5% higher |
+| 12, KL | 0.0102 | 0.0135 | 0.0108 | 0.0105 | 2.9% higher |
+| 23, KL | 0.0074 | 0.0155 | 0.0178 | 0.0144 | 94.6% higher |
+
+TopK at layer 12 at a rate of 2e-4: FVU 0.2447, worse than at 5e-4 (0.1944).
+
+- **By the rule the result is mixed.** The transcoder's FVU is lower at two layers of three and higher on the
+  mean, so the give-up rule is not triggered; the method is not lower at all three, so it does not beat the
+  transcoder either.
+- **Prediction 1 failed.** Dead share at the end of training: 0.04 and 0.05 at layer 4, 0.27 and 0.28 at layer 12
+  (0.38 at the lower rate), 0.15 and 0.19 at layer 23. Centring did not stop the latents dying, so the transcoder
+  is still short of a fair baseline at layers 12 and 23.
+- **Predictions 2 and 3 held.** With centring and 3.7 times the tokens the transcoder's FVU fell by 38%, 24% and
+  37% at layers 4, 12 and 23 (best variant against the quick test's). The method's fell by 0.2%, 0.7% and 2.9%,
+  top-k neurons' by 0.3% at most: the neuron arms had converged at 20M tokens and the transcoder has not at 76M.
+- **KL goes the other way from FVU at layer 4**: the transcoder's FVU is 14% lower and its KL 9.5% higher. The
+  method's KL is the lowest at all three layers. One seed; the margin at layer 12 is 3%.
+- Still unfair to the transcoder, beside its dead latents: batches of 4,080 unshuffled tokens from 16 documents
+  (published recipes: 32,768 or more, shuffled), a random encoder start (Gao et al.: the decoder's transpose), and
+  76M tokens where the recipes since Dunefsky et al. (60M) use 0.4B to 8B.

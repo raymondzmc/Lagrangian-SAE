@@ -2,6 +2,7 @@
 
     x' = x_in / in_scale                       (scalar scale, fitted once before training)
     z  = W_enc (x' - b_dec) + b_enc            (the bias subtraction only when pre_bias)
+    z  = W_enc (x' - b_in) + b_enc             (with input_bias instead: a bias of the input's own, from its mean)
     a  = activation(z)                         (jumprelu | topk | batchtopk | hard_concrete | relu | global_threshold | hybrid)
     y' = a W_dec + b_dec                       (decoder rows kept at unit norm)
     y' = y' + x' W_skip                        (only with skip: a skip transcoder's affine skip, from zero)
@@ -47,6 +48,8 @@ class Dictionary(nn.Module):
         self.b_dec = nn.Parameter(torch.zeros(d_out))
         if cfg.skip:  # the affine skip of a skip transcoder, from zero: the dictionary starts as it would without it
             self.W_skip = nn.Parameter(torch.zeros(d_in, d_out))
+        if cfg.input_bias == "mean":  # subtracted from the normalised input before the encoder; set in fit_scales
+            self.b_in = nn.Parameter(torch.zeros(d_in))
         if cfg.activation.kind in ("jumprelu", "hard_concrete"):
             self.threshold = nn.Parameter(torch.full((self.n,), float(cfg.activation.initial_threshold)))
         if cfg.activation.kind == "batchtopk" or self._warm_start() is not None:
@@ -94,6 +97,10 @@ class Dictionary(nn.Module):
         if kind != "none":
             self.in_scale.fill_(_scale(torch.cat([b.x_in for b in batches]), kind))
             self.out_scale.fill_(_scale(torch.cat([b.x_tgt for b in batches]), kind))
+        if self.cfg.input_bias == "mean":
+            if not batches:
+                raise ValueError("input_bias 'mean' needs batches: set normalise.batches above zero")
+            self.b_in.copy_(torch.cat([b.x_in for b in batches]).mean(0) / self.in_scale)
         if self.cfg.bias_init == "mean":
             if not batches:
                 raise ValueError("bias_init 'mean' needs batches: set normalise.batches above zero")
@@ -133,6 +140,8 @@ class Dictionary(nn.Module):
         x = x_in / self.in_scale
         if self.cfg.pre_bias:
             x = x - self.b_dec
+        if self.cfg.input_bias == "mean":
+            x = x - self.b_in
         return x @ self.W_enc.T + self.b_enc
 
     def _decode(self, acts: torch.Tensor, x_in: torch.Tensor) -> torch.Tensor:

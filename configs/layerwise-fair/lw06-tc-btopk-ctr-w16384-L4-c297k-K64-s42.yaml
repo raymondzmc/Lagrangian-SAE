@@ -1,0 +1,80 @@
+run:
+  name: lw06-tc-btopk-ctr-w16384-L4-c297k-K64-s42
+  test: lw06
+  arm: tc-btopk-ctr-w16384-c297k
+  seed: 42
+  out_dir: runs
+  device: cuda
+model:
+  name: Qwen/Qwen3-0.6B
+site:
+  input: blocks.4.ln2.hook_normalized
+  target: blocks.4.hook_mlp_out
+data:
+  token_file: data/tokens/openwebtext-qwen2.5-c256-s42-300k.npy
+  token_sha256: f21781738535a4d22329ace6549e365e762fba0327e0ca7fbb9e641c57d5cbea
+  train:
+  - 0
+  - 40000
+  val:
+  - 40000
+  - 41000
+  test:
+  - 41000
+  - 43000
+  batch_contexts: 16
+  drop_first_position: true
+  order_seed: 42
+  train_more:
+  - 43000
+  - 300000
+trainable:
+  kind: dictionary
+  n_latents: 16384
+  activation:
+    kind: batchtopk
+    k: 64
+    threshold_momentum: 0.999
+    threshold_start_step: 1000
+  pre_bias: false
+  tied_init: false
+  normalise:
+    kind: unit_mean_sq
+    batches: 100
+  recon:
+    space: raw
+    reduction: mean
+  calibration: null
+  aux:
+    k: 512
+    coefficient: 0.03125
+    dead_tokens: 1000000
+  skip: true
+  input_bias: mean
+  bias_init: mean
+objective:
+  terms: []
+optim:
+  lr: 0.0005
+  betas:
+  - 0.9
+  - 0.999
+  eps: 1.0e-08
+  schedule: cosine
+  warmup_steps: 1237
+  min_lr_factor: 0.1
+  max_grad_norm: 10.0
+  train_contexts: 296992
+log:
+  every_steps: 20
+  checkpoint_every_steps: null
+eval:
+  split: test
+  contexts: 1000
+  batch_contexts: 8
+  spliced_loss: true
+  matched:
+    target_l0: 64.0
+    split: val
+    contexts: 400
+    tolerance: 0.001

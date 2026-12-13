@@ -283,6 +283,19 @@ class DictionarySection(Strict):
     # with W_skip from zero (skip transcoders: Paulo et al., arXiv 2501.18823; Gemma Scope 2's technical paper,
     # section 2.2). x' is the normalised input, without the pre-encoder bias. Absent in every run before.
     skip: bool = False
+    # the fair transcoder of 13 Dec: "mean" subtracts a bias from the normalised input before the encoder, started
+    # at the mean input of the batches the scales are fitted on and trained. An SAE's ``pre_bias`` does this with
+    # its decoder bias; a transcoder's output bias is in another space, so it needs its own. Without it the quick
+    # test's transcoders lost a third of their latents at layer 12, their pre-activations negative on every token.
+    input_bias: Literal["none", "mean"] = "none"
+
+    @model_validator(mode="after")
+    def _one_bias_before_the_encoder(self):
+        if self.pre_bias and self.input_bias != "none":
+            raise ValueError("pre_bias already subtracts a bias from the input; input_bias is for a dictionary without it")
+        if self.input_bias == "mean" and self.normalise.kind == "none" :
+            raise ValueError("input_bias: mean is measured on the batches the scales are fitted on; set normalise")
+        return self
 
     @model_validator(mode="after")
     def _calibration_needs_thresholds(self):

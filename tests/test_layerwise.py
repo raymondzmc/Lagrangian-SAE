@@ -362,3 +362,58 @@ def test_the_quick_tests_transcoders_read_the_same_tokens_and_are_scored_on_the_
         assert tc["optim"]["train_contexts"] == ours["optim"]["train_contexts"] == 80_000
         assert (tc["eval"]["split"], tc["eval"]["contexts"]) == (ours["eval"]["split"], ours["eval"]["contexts"])
         assert tc["eval"]["spliced_loss"] is True and tc["model"] == ours["model"]
+
+
+# ------------------------------------------------------------------ a transcoder's input bias
+
+
+def centred(seed=0, **more):
+    section = copy.deepcopy(BASE_CONFIG["trainable"])
+    section.update({"activation": {"kind": "topk", "k": 4}, "calibration": None, "pre_bias": False,
+                    "tied_init": False, "input_bias": "mean", **more})
+    torch.manual_seed(seed)
+    return Dictionary(DictionarySection.model_validate(section), d_in=16, d_out=16)
+
+
+def test_the_input_bias_starts_at_the_mean_normalised_input_and_is_subtracted_before_the_encoder():
+    m = centred()
+    g = torch.Generator().manual_seed(3)
+    x = torch.randn(300, 16, generator=g) + 5.0 * torch.arange(16.0)   # a large mean, as after a norm layer
+    b = Batch(x_in=x, x_tgt=torch.tanh(x))
+    m.fit_scales([b])
+    assert torch.allclose(m.b_in, x.mean(0) / m.in_scale, atol=1e-5)
+    assert torch.allclose(m._pre(x), (x / m.in_scale - m.b_in) @ m.W_enc.T + m.b_enc, atol=1e-5)
+    assert m._pre(x).mean().abs() < 0.05                 # the common part of the input no longer reaches the encoder
+    m.training_step(b).task_loss.backward()
+    assert bool((m.b_in.grad != 0).any())
+    plain = transcoder(False)
+    assert "b_in" not in plain.state_dict() and "b_in" in m.state_dict()
+
+
+def test_the_input_bias_is_for_a_dictionary_without_a_pre_bias():
+    section = copy.deepcopy(BASE_CONFIG["trainable"])
+    with pytest.raises(ValueError, match="pre_bias already"):
+        DictionarySection.model_validate({**section, "input_bias": "mean"})
+
+
+def test_the_fair_runs_centre_the_transcoders_input_and_give_every_arm_all_the_training_rows():
+    from pathlib import Path
+
+    from lsae.experiments import layerwise as lw
+
+    root = Path(__file__).resolve().parents[1]
+    configs = {c["run"]["name"]: c for c in lw.fair_configs(root)}
+    assert len(configs) == 9
+    quick = {c["run"]["name"] for c in lw.quick_configs(root)}
+    assert not quick & set(configs)                       # no run of the quick test is replaced
+    for name, c in configs.items():
+        RunConfig.model_validate(c)
+        assert c["optim"]["train_contexts"] == 296_992 and c["optim"]["train_contexts"] % c["data"]["batch_contexts"] == 0
+        assert c["data"]["train"] == [0, 40000] and c["data"]["train_more"] == [43000, 300000]
+        if c["trainable"]["kind"] == "dictionary":
+            assert c["trainable"]["input_bias"] == "mean" and c["trainable"]["bias_init"] == "mean" and c["trainable"]["skip"]
+            batch = c["trainable"]["activation"]["kind"] == "batchtopk"
+            assert (c["eval"].get("matched") is not None) == batch   # one threshold is scaled to exactly K; TopK keeps K
+    assert configs["lw06-tc-topk-ctr-lr0.0002-w16384-L12-c297k-K64-s42"]["optim"]["lr"] == 2e-4
+    assert configs["lw06-tc-topk-ctr-w16384-L12-c297k-K64-s42"]["optim"]["lr"] == 5e-4
+    assert "lw06-cutoff-c297k-K64-s42" not in configs

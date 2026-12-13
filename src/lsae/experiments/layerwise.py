@@ -47,7 +47,12 @@ def _read(path: str, root: Path) -> dict:
     return yaml.safe_load((root / path).read_text())
 
 
-def neuron_config(arm: str, root: Path = Path(".")) -> dict:
+def _tag(contexts: int) -> str:
+    """Nothing for the quick test's budget (its run names stand as they are), else the contexts in thousands."""
+    return "" if contexts == CONTEXTS else f"-c{round(contexts / 1000)}k"
+
+
+def neuron_config(arm: str, root: Path = Path("."), contexts: int = CONTEXTS) -> dict:
     """One of our arms, all of ``LAYERS`` in one run (each layer is trained by itself; they share the model's pass)."""
     config = copy.deepcopy(_read(TEMPLATES[arm], root))
     n_layers = 28
@@ -55,7 +60,8 @@ def neuron_config(arm: str, root: Path = Path(".")) -> dict:
     per_layer = config["trainable"]["mask"]["k"][0] if budget is None else budget / n_layers
     if per_layer != BUDGET:
         raise ValueError(f"{TEMPLATES[arm]} keeps {per_layer} a layer, not {BUDGET}")
-    config["run"].update({"name": f"{TEST}-{arm}-K{BUDGET}-s{SEED}", "test": TEST, "arm": arm, "seed": SEED})
+    config["run"].update({"name": f"{TEST}-{arm}{_tag(contexts)}-K{BUDGET}-s{SEED}", "test": TEST,
+                          "arm": f"{arm}{_tag(contexts)}", "seed": SEED})
     config["trainable"].update({"loss": "fvu", "layers": list(LAYERS)})
     if "average_from_step" in config["trainable"]["mask"]:
         config["trainable"]["mask"]["average_from_step"] = None
@@ -64,30 +70,61 @@ def neuron_config(arm: str, root: Path = Path(".")) -> dict:
         (term,) = terms
         config["objective"]["terms"] = [{**copy.deepcopy(term), "count": f"active_l{layer}", "target": float(BUDGET)}
                                         for layer in LAYERS]
-    config["optim"]["train_contexts"] = CONTEXTS
+    config["optim"]["train_contexts"] = contexts
     config["log"] = {"every_steps": 10, "checkpoint_every_steps": None}
     config["eval"].update({"contexts": EVAL_CONTEXTS})
     return config
 
 
-def transcoder_config(layer: int, root: Path = Path(".")) -> dict:
+def transcoder_config(layer: int, root: Path = Path("."), contexts: int = CONTEXTS, activation: str = "topk",
+                      centred: bool = False, lr: float | None = None) -> dict:
+    """One layer's skip transcoder. ``centred`` (the fair transcoder of 13 Dec): the input has its mean subtracted
+    before the encoder and the output bias starts at the mean output. ``activation``: "topk", or "batchtopk" (K a
+    token on average over the batch in training, one threshold at inference, scaled at scoring so that the mean
+    count on the validation rows is exactly K, as for our threshold masks). ``lr``: another rate than the recipe's."""
     config = copy.deepcopy(_read(TRANSCODER_TEMPLATE, root))
     ours = _read(TEMPLATES["topk"], root)
     width = WIDTH_RATIO * D_MODEL
-    arm = f"tc-topk-w{width}"
-    config["run"].update({"name": f"{TEST}-{arm}-L{layer}-K{BUDGET}-s{SEED}", "test": TEST, "arm": arm, "seed": SEED})
+    kind = {"topk": "topk", "batchtopk": "btopk"}[activation]
+    arm = f"tc-{kind}{'-ctr' if centred else ''}{'' if lr is None else f'-lr{lr:g}'}-w{width}"
+    config["run"].update({"name": f"{TEST}-{arm}-L{layer}{_tag(contexts)}-K{BUDGET}-s{SEED}", "test": TEST,
+                          "arm": f"{arm}{_tag(contexts)}", "seed": SEED})
     config["model"] = copy.deepcopy(ours["model"])
     config["site"] = {"input": f"blocks.{layer}.ln2.hook_normalized", "target": f"blocks.{layer}.hook_mlp_out"}
     config["data"] = {**copy.deepcopy(ours["data"]), "batch_contexts": 16}
-    config["trainable"].update({"n_latents": width, "activation": {"kind": "topk", "k": BUDGET}, "skip": True})
+    gate = {"kind": "topk", "k": BUDGET}
+    if activation == "batchtopk":  # the running threshold as in this repository's BatchTopK runs
+        gate = {"kind": "batchtopk", "k": BUDGET, "threshold_momentum": 0.999, "threshold_start_step": 1000}
+    config["trainable"].update({"n_latents": width, "activation": gate, "skip": True})
     config["trainable"]["aux"]["dead_tokens"] = DEAD_TOKENS
-    steps = CONTEXTS // config["data"]["batch_contexts"]
+    if centred:
+        config["trainable"].update({"input_bias": "mean", "bias_init": "mean"})
+    steps = contexts // config["data"]["batch_contexts"]
     template_steps = 300_000 // 8
-    config["optim"].update({"train_contexts": CONTEXTS,
+    config["optim"].update({"train_contexts": contexts,
                             "warmup_steps": round(config["optim"]["warmup_steps"] * steps / template_steps)})
+    if lr is not None:
+        config["optim"]["lr"] = lr
     config["eval"].update({"contexts": EVAL_CONTEXTS, "batch_contexts": ours["eval"]["batch_contexts"]})
+    if activation == "batchtopk":
+        config["eval"]["matched"] = {"target_l0": float(BUDGET), "split": "val", "contexts": 400, "tolerance": 0.001}
     return config
 
 
 def quick_configs(root: Path = Path(".")) -> list[dict]:
     return [neuron_config(arm, root) for arm in TEMPLATES] + [transcoder_config(layer, root) for layer in LAYERS]
+
+
+FULL_CONTEXTS = 296_992    # every training row of the token file (297,000) in whole batches of 16: 75.7M scored tokens
+LOWER_RATE = 2e-4          # one more rate for the transcoder, at the layer where the quick test's lost most latents
+
+
+def fair_configs(root: Path = Path(".")) -> list[dict]:
+    """The fair transcoder (13 Dec), on the same three layers at the same count: every arm on all the training
+    rows; the transcoder with its input centred (what the quick test's lacked), as TopK and as BatchTopK, and at
+    layer 12 also at a lower rate. The method and top-k neurons are the quick test's configs with more contexts;
+    the tracked cut-off is not repeated (it is not in the rule; its quick-test run stands)."""
+    ours = [neuron_config(arm, root, FULL_CONTEXTS) for arm in ("method", "topk")]
+    transcoders = [transcoder_config(layer, root, FULL_CONTEXTS, activation, centred=True)
+                   for activation in ("topk", "batchtopk") for layer in LAYERS]
+    return ours + transcoders + [transcoder_config(12, root, FULL_CONTEXTS, "topk", centred=True, lr=LOWER_RATE)]

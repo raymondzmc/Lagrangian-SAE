@@ -72,3 +72,60 @@ Read with these limits, stated before the results:
 ## Cost
 
 About 1.8 GPU-hours on one RTX 4090, roughly $1, approved on 12 Dec.
+
+## The quick test's result (13 Dec)
+
+Six runs from commit `5a7a79c`, $1.05. At exactly 64 units, on the first 1,000 test contexts:
+
+| Layer | Method | Tracked cut-off | Top-k neurons | Transcoder (TopK) | Method against transcoder |
+|---|---|---|---|---|---|
+| 4, FVU | 0.1021 | 0.1124 | 0.1138 | 0.1407 | 27% lower |
+| 12, FVU | 0.1933 | 0.2331 | 0.2395 | 0.2490 | 22% lower |
+| 23, FVU | 0.0850 | 0.1062 | 0.1261 | 0.1842 | 54% lower |
+| 4, KL | 0.0201 | 0.0219 | 0.0227 | 0.0395 | |
+| 12, KL | 0.0103 | 0.0131 | 0.0135 | 0.0148 | |
+| 23, KL | 0.0076 | 0.0103 | 0.0155 | 0.0269 | |
+
+- **The rule is not triggered**: the transcoder is not lower at any layer. Prediction 1 was wrong at both layers it
+  named. Prediction 3 held at all three layers. Prediction 4's second half failed: the transcoder's dead share at
+  the end of training was 0.02, 0.32 and 0.17 at layers 4, 12 and 23.
+- **No claim for the method follows**, by the limit stated above. The transcoder was a weak baseline: its latents
+  died steadily through training, and the auxiliary loss could not reach them (at layer 12 only 3% to 6% of the
+  dead latents had a positive pre-activation anywhere in a batch, and the auxiliary error stayed at 1.0, so it
+  explained nothing). Its FVU had stopped falling by 16M tokens.
+- **A cause in the recipe**: the encoder read the uncentred input. An SAE's pre-encoder bias removes the input's
+  mean; this transcoder had none, because its output bias is in another space.
+
+## The fair transcoder (13 Dec, written before its runs)
+
+Approved by the lead author on 13 Dec ("a fair transcoder on the same three layers"). Configs:
+`configs/layerwise-fair/`, nine runs, same layers, count, seed, token file, order and scoring as above.
+
+- **Budget**: every arm trains on all the training rows in whole batches (296,992 contexts, 75.7M scored tokens).
+- **The transcoder's input is centred**: a trained bias, started at the mean normalised input, is subtracted
+  before the encoder (`input_bias: mean`), and the output bias starts at the mean output. Nothing else in its
+  recipe changes.
+- **Three transcoder variants**: TopK; BatchTopK (K a token on average in training, one threshold at inference,
+  scaled so that the mean count on 400 validation contexts is exactly 64, as for our threshold masks); and, at
+  layer 12 only, TopK at a rate of 2e-4 beside 5e-4.
+- **Our side**: the method and top-k neurons, the quick test's configs with more contexts. The tracked cut-off is
+  not repeated; its quick-test run stands and it is not in the rule.
+
+**The rule, unchanged, read in the transcoder's favour**: at each layer the transcoder's FVU is the lowest of its
+variants on the test rows (a choice made on test data, which can only favour the transcoder). Give up if that is
+lower than the method's at all three layers and at least 15% lower on the mean. If the method's FVU is lower at
+all three layers and at least 15% lower on the mean, the method beats this transcoder on this budget, one seed.
+Anything between is reported as mixed.
+
+Predictions:
+
+1. Centring brings the transcoder's dead share at the end of training under 10% at every layer. If it does not,
+   the transcoder is still not a fair baseline and the comparison is reported with that stated.
+2. The transcoder's FVU falls at every layer against the quick test's. By how much is not predicted, nor which
+   side ends lower.
+3. The method's FVU falls a little with 3.7 times the tokens; top-k neurons' by less.
+
+Still open after this run whatever it shows: three seeds, 32 to 256, JumpReLU, Qwen3-1.7B, wider dictionaries.
+
+Cost: about 7.5 GPU-hours on four RTX 4090s with set-up, roughly $3.50 (the earlier quote of $2.50 left out
+set-up and the second rate at layer 12).

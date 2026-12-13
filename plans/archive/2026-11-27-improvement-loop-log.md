@@ -1,6 +1,6 @@
 # Improvement loop: round log
 
-The brief is `plans/2026-11-27-improvement-loop.md`. One section per round: hypotheses, experiment, result,
+The brief is `plans/archive/2026-11-27-improvement-loop.md`. One section per round: hypotheses, experiment, result,
 decision, cost. Run ids link to `runs/<id>/` (hypothesis, digest, postmortem); `runs/INDEX.md` has one line per run.
 
 ## How the budget is read
@@ -323,7 +323,7 @@ planned cost; B's first wave is launched without waiting.
 ## New skill text, the cap, and the state file (28 Nov, 00:55 UTC)
 
 - The lead author replaced the repo's `experiment-improvement-loop` skill. New in it: the state file
-  (`plans/2026-11-27-improvement-loop-state.md`, kept under 40 lines and re-read after any break), the set-up checks
+  (`plans/archive/2026-11-27-improvement-loop-state.md`, kept under 40 lines and re-read after any break), the set-up checks
   as part of the procedure, verdicts only at matched tokens and above the noise, and the no-approval rules. The
   section "In this repository" that I had added to the old copy is gone with the replacement.
 - **The hard cap is $200 from now**, set by the lead author. The account held $275.72 at 00:51 UTC (it was topped
@@ -1398,7 +1398,7 @@ still falling (-1.9%). Two postmortems and index lines written. Cost $7.37.
 it: against top-k it beats at 64 a layer on both models and is at 13.9% and 13.6% at 128; against the cut-off
 baseline it is lower in every seed but 5% to 12%. No machine is live (the listing is empty). Spent under the
 $200 cap: **$152.37** (credit $123.35 against a floor of $75.72); with the $11.32 before the cap was set, the
-loop cost **$163.69**. Final report: `plans/2026-11-27-improvement-loop-report.md`.
+loop cost **$163.69**. Final report: `plans/archive/2026-11-27-improvement-loop-report.md`.
 
 ## Reopened: 32 and 256 a layer on three seeds (29 Nov, 22:00 UTC)
 
@@ -1436,7 +1436,7 @@ agreement, per-layer reconstruction error, output shares, the count for a fixed 
 
 From the third wave of part B onward I collected runs without their checkpoints (two slow hosts had held finished
 machines), so the frozen form and most baselines at 64 and 128 a layer have no saved weights, and the model-based
-evaluations of `plans/sound-evaluation-methods-2026.md` cannot be run on them. The lead author approved running
+evaluations of `plans/archive/sound-evaluation-methods-2026.md` cannot be run on them. The lead author approved running
 them again. `configs/improve-ck/`: the three arms at 64 and 128 a layer on three seeds, each config identical to
 its first run but for the name (`-ck`); three runs whose checkpoints exist are skipped. Qwen3-0.6B 15 runs
 (label `ilck06`, eight machines), Qwen3-1.7B 18 runs (label `ilck17`, eighteen machines). Checkpoints are

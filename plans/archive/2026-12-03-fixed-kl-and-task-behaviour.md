@@ -7,14 +7,14 @@ Round log: `2026-12-03-fixed-kl-and-task-behaviour-log.md`.
 
 TASK: fixed-KL comparison and task behaviour for the learned neuron mask
 
-Save this prompt first as plans/2026-12-03-fixed-kl-and-task-behaviour.md,
+Save this prompt first as plans/archive/2026-12-03-fixed-kl-and-task-behaviour.md,
 keep a state file beside it (current step, what is running, next three
 actions, money spent), and re-read both after any break. Commit and push
 records after every step.
 
 CONTEXT
 The improvement loop is closed and its results are in
-plans/2026-11-27-improvement-loop-report.md. Three arms exist with kept
+plans/archive/2026-11-27-improvement-loop-report.md. Three arms exist with kept
 checkpoints on Qwen3-0.6B and Qwen3-1.7B at 32, 64, 128 and 256 neurons a
 layer, three seeds:
 - "the method": per-neuron thresholds in units of the layer's cut-off, all
@@ -119,7 +119,7 @@ seeds 0 and 1, then Qwen3-1.7B. If it fails: report it and keep step 2's
 table.
 
 DELIVERABLE
-New sections in plans/2026-11-27-improvement-loop-report.md, generated from
+New sections in plans/archive/2026-11-27-improvement-loop-report.md, generated from
 runs/: the fixed-KL table; the references' own numbers; task behaviour at
 equal count and at equal KL; the per-token table; what differs from the
 published recipe; cost. Then a summary of at most one page.

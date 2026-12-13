@@ -2,9 +2,9 @@
 
     python scripts/paper_tables.py [--out Lagrangian-Neural-Mask]
 
-Reads ``plans/2026-11-27-improvement-loop-report.md`` (whose tables are generated from ``runs/`` by
+Reads ``plans/archive/2026-11-27-improvement-loop-report.md`` (whose tables are generated from ``runs/`` by
 ``scripts/improve_tables.py`` and ``scripts/fixedkl_tables.py``) and writes ``tables/*.tex`` and
-``figures/kl_vs_count.pdf`` under the paper's folder. No number is typed here: a cell is copied from the report or
+``figures/kl_vs_count.pdf`` and ``figures/kl_qwen_models.pdf`` under the paper's folder. No number is typed here: a cell is copied from the report or
 computed from cells of the report (the share of a layer; the cut-off against top-k, printed for the text).
 """
 
@@ -12,7 +12,7 @@ import argparse
 import re
 from pathlib import Path
 
-REPORT = Path("plans/2026-11-27-improvement-loop-report.md")
+REPORT = Path("plans/archive/2026-11-27-improvement-loop-report.md")
 NEURONS = {"Qwen3-0.6B": 3072, "Qwen3-1.7B": 6144}
 MODELS = ("Qwen3-0.6B", "Qwen3-1.7B")
 
@@ -414,6 +414,15 @@ def long_runs(report: Report, out: Path) -> None:
     write(out, "long_runs", tabular("llllr", ["Model", "Arm", "Standard budget (contexts)", "160,000 contexts", "vs.\\ top-$k$"], lines))
 
 
+# One colour, marker and line per method in every figure: (label, colour, marker, line).
+STYLES = {"topk": ("Top-$k$", "#257de0", "s", "--"),
+          "cutoff": ("Tracked cut-off", "#f47230", "^", "-."),
+          "lnm": ("LNM (ours)", "#00b894", "o", "-"),
+          "tracked": ("LNM, cut-offs tracked", "#00b894", "D", ":")}
+SMALL_ARMS = {"Top-k + trained correction (tuned; same count at every token)": "topk",
+              "Tracked cut-off + trained correction": "cutoff", "The method": "lnm"}
+
+
 def figure(report: Report, out: Path) -> None:
     import matplotlib
 
@@ -422,9 +431,7 @@ def figure(report: Report, out: Path) -> None:
 
     header, body = report.table("Active neurons a layer needed", index=1)
     counts = [32, 64, 128, 256]
-    styles = {"Top-k + trained correction (tuned; same count at every token)": ("Top-$k$", "#4477AA", "s", "--"),
-              "Tracked cut-off + trained correction": ("Tracked cut-off", "#CCBB44", "^", "-."),
-              "The method": ("LNM (ours)", "#EE6677", "o", "-")}
+    styles = {arm: STYLES[key] for arm, key in SMALL_ARMS.items()}
     plt.rcParams.update({"font.family": "serif", "font.size": 8, "pdf.fonttype": 42})
     fig, axes = plt.subplots(1, 2, figsize=(6.3, 2.3), sharex=True)
     for ax, model in zip(axes, MODELS):
@@ -449,6 +456,72 @@ def figure(report: Report, out: Path) -> None:
     print(f"written {path}")
 
 
+def figure_models(report: Report, out: Path) -> None:
+    """Test KL against the count on the four Qwen3 models, one panel a model, with whatever has run.
+
+    Qwen3-0.6B and Qwen3-1.7B: three-seed means. Qwen3-8B: seed 42 of the first recipe (no clipping), and the method
+    with its cut-offs following the batch from the repair's table. Qwen3-14B: seed 42 of the stable recipe."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    series: dict[str, dict[str, list[tuple[int, float]]]] = {}
+    header, body = report.table("Active neurons a layer needed", index=1)
+    for r in body:
+        series.setdefault(r[0], {})[SMALL_ARMS[r[1]]] = [(c, float(v)) for c, v in zip((32, 64, 128, 256), r[2:])]
+
+    header, body = report.table("Qwen3-8B on the co-author's cluster")
+    eight = series.setdefault("Qwen3-8B", {})
+    for key, column in (("topk", "Top-k, by seed (42, 0, 1)"), ("cutoff", "Cut-off, by seed"), ("lnm", "The method, by seed")):
+        eight[key] = [(int(r[0]), float(r[col(header, column)].split(",")[0].strip("* "))) for r in body]
+    header, body = report.table("The count control repaired", index=0)
+    eight["tracked"] = [(int(r[1]), float(r[col(header, "The method, cut-off tracked")].strip("* ")))
+                        for r in body if r[0] == "Qwen3-8B" and r[col(header, "Split")].startswith("test")]
+
+    header, body = report.table("Qwen3-14B in the stable recipe", index=0)
+    fourteen = series.setdefault("Qwen3-14B", {})
+    for key, column in (("topk", "Top-k + correction"), ("cutoff", "Tracked cut-off + correction"), ("tracked", "The method, cut-off tracked")):
+        points = [(int(r[0]), float(r[col(header, column)])) for r in body
+                  if r[col(header, "Split")] == "test" and r[col(header, column)] != "-"]
+        if points:
+            fourteen[key] = points
+
+    notes = {"Qwen3-0.6B": "mean of three seeds", "Qwen3-1.7B": "mean of three seeds",
+             "Qwen3-8B": "seed 42, no clipping", "Qwen3-14B": "seed 42, clipped"}
+    counts = [32, 64, 128, 256]
+    plt.rcParams.update({"font.family": "serif", "font.size": 8, "pdf.fonttype": 42})
+    fig, axes = plt.subplots(1, 4, figsize=(6.9, 2.35))
+    for ax, model in zip(axes, notes):
+        for key, (label, colour, marker, line) in STYLES.items():
+            points = sorted(series[model].get(key, []))
+            if points:
+                ax.plot(*zip(*points), marker=marker, linestyle=line, color=colour, markersize=4, linewidth=1.2,
+                        markeredgecolor="white", markeredgewidth=0.5, zorder=3)
+        ax.set_xscale("log", base=2)
+        ax.set_xlim(32 / 1.25, 256 * 1.25)
+        ax.set_xticks(counts)
+        ax.set_xticklabels([str(c) for c in counts])
+        ax.minorticks_off()
+        ax.set_title(f"{model}\n{notes[model]}", fontsize=7.5, linespacing=1.3)
+        ax.grid(True, linewidth=0.3, color="#e7e7e7")
+        ax.tick_params(length=2, color="#c2c2c2")
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color("#c2c2c2")
+    axes[0].set_ylabel("Test KL (nats)")
+    handles = [plt.Line2D([], [], marker=marker, linestyle=line, color=colour, markersize=4, linewidth=1.2, label=label)
+               for label, colour, marker, line in STYLES.values()]
+    fig.legend(handles=handles, loc="lower center", ncol=4, frameon=False, handlelength=3, columnspacing=2)
+    fig.tight_layout(rect=(0, 0.17, 1, 1), w_pad=0.6)
+    fig.text(0.5, 0.125, "Neurons kept per layer and token ($k$)", ha="center", fontsize=8)
+    path = out / "figures" / "kl_qwen_models.pdf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, metadata={"CreationDate": None, "ModDate": None})
+    print(f"written {path}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=Path("Lagrangian-Neural-Mask"))
@@ -456,7 +529,7 @@ def main() -> None:
     args = parser.parse_args()
     report = Report(args.report)
     for build in (main_kl, fixed_kl, ablation, behaviour, qwen8, probing, circuits, published, dictionaries, pilot,
-                  qwen8_training, long_runs, repair, large, figure):
+                  qwen8_training, long_runs, repair, large, figure, figure_models):
         build(report, args.out)
 
 

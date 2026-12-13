@@ -1,4 +1,4 @@
-"""The drift diagnosis on finished runs (plans/2026-11-20-debug-high-percentage-activations):
+"""The drift diagnosis on finished runs (plans/archive/2026-11-20-debug-high-percentage-activations):
 
     python scripts/drift_diagnose.py runs/nq-M-dual-snap-K35016-s42 runs/ng-M-dual-snap-K11064-s42 ... --first-is-target
     python scripts/drift_diagnose.py runs/nq-M-dual-acc4-K35016-s42 ... --curve-only

@@ -1,6 +1,6 @@
 # Final run matrix, rented part: the ablation grid on Qwen2.5-0.5B, and price reads on three models
 
-Plan: `plans/2026-11-17-icml-neuron-basis.md`, "If the route is ICML: final run matrix" (the ablation block on the
+Plan: `plans/archive/2026-11-17-icml-neuron-basis.md`, "If the route is ICML: final run matrix" (the ablation block on the
 second model, and the price read on every model but Gemma-2-2B). Run on rented machines with the lead author's yes
 of 19 Nov (cap $12, from the plan's reserve). Date: 2026-11-19. Tables from `python scripts/tables.py
 neuron-ablations` and `neuron-prices`.

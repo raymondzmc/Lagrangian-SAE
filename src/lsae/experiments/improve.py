@@ -1,4 +1,4 @@
-"""The improvement loop of 27 Nov (plans/2026-11-27-improvement-loop.md): its runs' configs.
+"""The improvement loop of 27 Nov (plans/archive/2026-11-27-improvement-loop.md): its runs' configs.
 
 Every run is one of the plan of 25 Nov's Qwen3 arms, or a variant of one, with the probe on
 (``lsae.training.probe``): the last 8 validation contexts are the probe batch, the 592 before them are scored at

@@ -1,7 +1,7 @@
 # Hypothesis: il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s42
 
 Parent: `il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s42` (the method on the cluster, 64 a layer, seed 42).
-One change: `mask.track_cut: 0.05`. Plan: `plans/2026-12-07-count-control-8b.md`.
+One change: `mask.track_cut: 0.05`. Plan: `plans/archive/2026-12-07-count-control-8b.md`.
 
 **Hypothesis (H1).** On Qwen3-8B the count rises to 2.76 K with the thresholds still at 1 because the correction's
 first updates enlarge the activations; the multiplier (peak 31.8) then drives the thresholds past what the budget

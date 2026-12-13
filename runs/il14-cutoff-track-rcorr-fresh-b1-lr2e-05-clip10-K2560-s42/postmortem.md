@@ -2,7 +2,7 @@
 
 The tracked cut-off baseline on Qwen3-14B, 64 a layer, seed 42, 20,000 contexts, the stable recipe. Rented A100 80
 GB, commit 98a5a77, clean tree. The comparator of
-`il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K2560-s42`. Plan: `plans/2026-12-08-large-models.md`.
+`il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K2560-s42`. Plan: `plans/archive/2026-12-08-large-models.md`.
 
 ## 1. Health
 

@@ -1,4 +1,4 @@
-"""The one-run plan of 24 Nov (plans/2026-11-24-one-run.md): the configs of its waves.
+"""The one-run plan of 24 Nov (plans/archive/2026-11-24-one-run.md): the configs of its waves.
 
 Wave 1, step 2 of Part 1, all at Qwen2.5-0.5B 30% (K = 35,016), seed 42:
 - rate 0.05 at the normal batch (never skipped: R5);

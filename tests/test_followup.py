@@ -1,4 +1,4 @@
-"""The reading rules of the five checks of 25 Nov (plans/2026-11-25-before-b-and-c.md)."""
+"""The reading rules of the five checks of 25 Nov (plans/archive/2026-11-25-before-b-and-c.md)."""
 import pytest
 
 from lsae.experiments import followup as F

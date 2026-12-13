@@ -1,4 +1,4 @@
-"""The plan of 2026-11-16 (plans/2026-11-16-dead-latents-and-the-warm-start-lead.md): does the warm start's lead
+"""The plan of 2026-11-16 (plans/archive/2026-11-16-dead-latents-and-the-warm-start-lead.md): does the warm start's lead
 at k = 16 and 256 on GPT-2 small survive once BatchTopK's auxiliary loss has been tuned?
 
 Step 2, the pilots: BatchTopK on seed 0 at both budgets under four auxiliary settings (the window after which a

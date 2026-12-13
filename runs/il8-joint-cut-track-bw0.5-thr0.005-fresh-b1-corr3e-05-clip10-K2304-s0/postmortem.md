@@ -4,7 +4,7 @@ The method with its cut-off tracked on Qwen3-8B, 64 a layer, **seed 0**, 20,000 
 clip at 10, the frozen model in half precision). Rented A100 80 GB, commit 1d3aa1f, clean tree, the pinned token
 file. This is the cell whose run collapsed on the cluster on 5 Dec
 (`il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s0`). Its baselines on this seed are the cluster's runs of
-that day, in the first recipe (not clipped, single precision). Plan: `plans/2026-12-08-large-models.md`. Sections 1
+that day, in the first recipe (not clipped, single precision). Plan: `plans/archive/2026-12-08-large-models.md`. Sections 1
 to 6 were written from the training log, read at step 649 and at the end, and the digest.
 
 ## 1. Health

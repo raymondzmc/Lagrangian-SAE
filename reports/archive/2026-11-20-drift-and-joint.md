@@ -1,6 +1,6 @@
 # The drift check and the joint correction test
 
-Plan: `plans/2026-11-17-icml-neuron-basis.md`, addenda of 19 Nov (the joint test, commit 0f650e7; the drift check,
+Plan: `plans/archive/2026-11-17-icml-neuron-basis.md`, addenda of 19 Nov (the joint test, commit 0f650e7; the drift check,
 6929f8f), both rules committed before any run. Date: 2026-11-20. Tables from `python scripts/tables.py neuron-drift`
 and `python scripts/tables.py neuron-joint`.
 

@@ -1,6 +1,6 @@
 # The rate choice in every cell, and the fair correction test
 
-Plan: `plans/2026-11-17-icml-neuron-basis.md`, addenda of 21 and 23 Nov (rules committed before the runs: b19fb95,
+Plan: `plans/archive/2026-11-17-icml-neuron-basis.md`, addenda of 21 and 23 Nov (rules committed before the runs: b19fb95,
 413ead8, 8128804). Date: 2026-11-24. Tables from `python scripts/tables.py neuron-rates`.
 
 ## 1. Outcome

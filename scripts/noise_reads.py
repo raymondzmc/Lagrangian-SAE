@@ -1,4 +1,4 @@
-"""Item 5 of the plan of 25 Nov (plans/2026-11-25-before-b-and-c.md):
+"""Item 5 of the plan of 25 Nov (plans/archive/2026-11-25-before-b-and-c.md):
 
     python scripts/noise_reads.py inst runs/nq-M-dual-inst-K5832-s42 runs/ng-M-dual-inst-K11064-s42   -> noise.json in each
     python scripts/noise_reads.py band --out runs/nq-M-dual-snap-K35016-s42/band_occupancy.json       -> one file

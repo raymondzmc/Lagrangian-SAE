@@ -1,4 +1,4 @@
-"""Part 1's reads on frozen masks (plans/2026-11-24-one-run.md, wave 1), all written to one file:
+"""Part 1's reads on frozen masks (plans/archive/2026-11-24-one-run.md, wave 1), all written to one file:
 
     python scripts/part1_reads.py --out runs/nq-M-dual-inst-K35016-s42/part1_reads.json [--quick]
 

@@ -1,4 +1,4 @@
-"""Write the improvement loop's configs (plans/2026-11-27-improvement-loop.md): ``python scripts/derive_improve.py <what>``.
+"""Write the improvement loop's configs (plans/archive/2026-11-27-improvement-loop.md): ``python scripts/derive_improve.py <what>``.
 
 ``check``: the full-size check (100 steps of three arms with the probe) -> configs/improve-check/
 ``round1``: the diagnosis -> configs/improve-r1/

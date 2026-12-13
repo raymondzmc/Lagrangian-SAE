@@ -1,5 +1,5 @@
 """Sparse probing on the 113 binary datasets of Kantamneni et al. (2025), on a model's MLP neurons
-(plans/2026-11-25-qwen3.md, section 4). The procedure is sae-probes' (version 0.4.2): activations at the last token,
+(plans/archive/2026-11-25-qwen3.md, section 4). The procedure is sae-probes' (version 0.4.2): activations at the last token,
 the k units with the largest absolute gap in class means on the training split, a logistic regression on those k
 with its regularisation chosen on held-out training rows, test AUC.
 

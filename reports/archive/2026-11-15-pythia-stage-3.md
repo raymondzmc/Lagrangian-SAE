@@ -1,8 +1,8 @@
 # Pythia tests: stage 3 of the plan of 2026-11-14
 
-Date: 2026-11-15. Plan: `plans/2026-11-14-threshold-controller-and-free-gate.md`. Rules as fixed before the runs:
+Date: 2026-11-15. Plan: `plans/archive/2026-11-14-threshold-controller-and-free-gate.md`. Rules as fixed before the runs:
 `src/lsae/experiments/controller.py` (3a) and `src/lsae/experiments/finetune.py` (3b). Stage 2 and the averaging rule
-are in `reports/2026-11-15-controller-stages-1-2.md`.
+are in `reports/archive/2026-11-15-controller-stages-1-2.md`.
 
 ## 1. Outcome
 

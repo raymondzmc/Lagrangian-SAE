@@ -17,7 +17,7 @@
 The method with its cut-off tracked on Qwen3-14B (40 layers of 17,408 neurons), 128 a layer (0.74% of a layer),
 seed 42, 20,000 contexts, the correction at 2e-5, **every update's gradient norm clipped at 10**. Compared with
 `il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K5120-s42` and `il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K5120-s42` on the
-same seed. Plan: `plans/2026-12-08-large-models.md`.
+same seed. Plan: `plans/archive/2026-12-08-large-models.md`.
 
 **Why the clip.** Without it the method's run at 128 a layer left 0.7 nats for 5.6 at step 840 at 2e-5 (still there
 at step 1,050) as it had at step 600 at 3e-5. Both times one update's gradient was 60 to 130 times the median (341,

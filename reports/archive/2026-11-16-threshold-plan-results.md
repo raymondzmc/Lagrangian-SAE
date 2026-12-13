@@ -1,9 +1,9 @@
 # Results of the plan of 2026-11-14: threshold controller, free gate under KL, cross-layer gate
 
-Date: 2026-11-16. Every stage of `plans/2026-11-14-threshold-controller-and-free-gate.md` that its own conditions
+Date: 2026-11-16. Every stage of `plans/archive/2026-11-14-threshold-controller-and-free-gate.md` that its own conditions
 allowed has been run. Tables are generated from `runs/` by `scripts/tables.py`; the command is named with each.
-Two earlier reports hold the full tables of the Pythia stages: `reports/2026-11-15-controller-stages-1-2.md` and
-`reports/2026-11-15-pythia-stage-3.md`.
+Two earlier reports hold the full tables of the Pythia stages: `reports/archive/2026-11-15-controller-stages-1-2.md` and
+`reports/archive/2026-11-15-pythia-stage-3.md`.
 
 Names used throughout:
 

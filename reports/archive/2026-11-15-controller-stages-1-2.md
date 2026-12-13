@@ -1,6 +1,6 @@
 # Threshold controller: stages 1 and 2 of the plan of 2026-11-14
 
-Date: 2026-11-15. The plan is `plans/2026-11-14-threshold-controller-and-free-gate.md`; stage 2's runs and the rule
+Date: 2026-11-15. The plan is `plans/archive/2026-11-14-threshold-controller-and-free-gate.md`; stage 2's runs and the rule
 they are read by are in `src/lsae/experiments/controller.py`, committed before the runs. This report is where the
 plan says to stop: stages 3 to 5 have not been started.
 

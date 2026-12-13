@@ -1,4 +1,4 @@
-"""The one-run plan of 24 Nov (plans/2026-11-24-one-run.md): wave 1's configs."""
+"""The one-run plan of 24 Nov (plans/archive/2026-11-24-one-run.md): wave 1's configs."""
 import pytest
 import torch
 

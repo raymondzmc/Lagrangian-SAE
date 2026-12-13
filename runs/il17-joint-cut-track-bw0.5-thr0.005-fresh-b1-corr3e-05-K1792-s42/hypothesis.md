@@ -1,7 +1,7 @@
 # Hypothesis: il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K1792-s42
 
 Parent: `il17-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K1792-s42` (the method). One change: `mask.track_cut: 0.05`.
-Plan: `plans/2026-12-07-count-control-8b.md`.
+Plan: `plans/archive/2026-12-07-count-control-8b.md`.
 
 **Hypothesis (H1).** As on Qwen3-0.6B, with a larger drift to absorb (the parent's count reaches 1.78 K at step 50
 with the thresholds still at 1.00, and its thresholds end at 1.37).

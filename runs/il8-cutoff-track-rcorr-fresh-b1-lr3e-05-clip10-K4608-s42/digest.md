@@ -17,7 +17,7 @@
 The tracked cut-off baseline on Qwen3-8B, 128 a layer, seed 42, 20,000 contexts, in the stable recipe (the clip at
 10, the frozen model in half precision, the fused step, the lean probe, the sliced gradients; the correction at
 3e-5): the comparator of `il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K4608-s42`. Plan:
-`plans/2026-12-08-large-models.md`. First-recipe number on this seed: 0.5505.
+`plans/archive/2026-12-08-large-models.md`. First-recipe number on this seed: 0.5505.
 
 **Predictions.**
 1. Stability: no window of 50 steps with a mean KL above 2 nats after step 100.

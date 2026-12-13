@@ -3,7 +3,7 @@
 Top-k with the trained correction on Qwen3-8B, 128 a layer, seed 42, 20,000 contexts, in the stable recipe (the clip
 at 10, the frozen model in half precision, the fused step, the lean probe, the sliced gradients; the correction at
 3e-5): the third arm beside `il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K4608-s42` and
-`il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K4608-s42`. Plan: `plans/2026-12-08-large-models.md`.
+`il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K4608-s42`. Plan: `plans/archive/2026-12-08-large-models.md`.
 
 **Why this arm.** Its first-recipe run on this seed (0.6150) spent steps 500 to 1,000 at 3.9 nats after gradient
 norms of 331 and 712, and ended above its other two seeds (0.5846 and 0.6062). Clipped, it is expected to be the arm

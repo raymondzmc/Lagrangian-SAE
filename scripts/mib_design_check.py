@@ -1,4 +1,4 @@
-"""Stage C's design check (plan of 23 Nov; plans/2026-11-24-one-run.md, D7): the shared size axis on GPT-2 small's
+"""Stage C's design check (plan of 23 Nov; plans/archive/2026-11-24-one-run.md, D7): the shared size axis on GPT-2 small's
 MIB IOI, seed 42, and the three faults of the pilot of 18 Nov repaired. Writes ``runs/stC-design-gpt2/final.json``.
 
     python scripts/mib_design_check.py [--quick]

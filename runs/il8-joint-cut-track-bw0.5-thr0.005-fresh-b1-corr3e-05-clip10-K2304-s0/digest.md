@@ -16,7 +16,7 @@
 
 The method with its cut-off tracked on Qwen3-8B, 64 a layer, **seed 0**, 20,000 contexts, in the stable recipe (every
 update's gradient norm clipped at 10, the frozen model in half precision, Adam's fused step, the lean probe, the
-sliced gradients; the correction at 3e-5). Plan: `plans/2026-12-08-large-models.md`.
+sliced gradients; the correction at 3e-5). Plan: `plans/archive/2026-12-08-large-models.md`.
 
 **Why this cell.** It is the one run of the method that collapsed
 (`il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s0`, the cluster, 5 Dec: the count reached 6.41 times K, the

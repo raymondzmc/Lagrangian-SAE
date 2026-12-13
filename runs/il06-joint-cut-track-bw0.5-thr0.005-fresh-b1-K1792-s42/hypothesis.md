@@ -1,7 +1,7 @@
 # Hypothesis: il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-K1792-s42
 
 Parent: `il06-joint-cut-bw0.5-thr0.005-fresh-b1-K1792-s42` (the method). One change: `mask.track_cut: 0.05`.
-Plan: `plans/2026-12-07-count-control-8b.md`.
+Plan: `plans/archive/2026-12-07-count-control-8b.md`.
 
 **Hypothesis (H1).** The early rise of the count is the activations growing under the correction, in units fixed at
 calibration. A cut-off that follows the batch absorbs it, so the thresholds no longer have to.

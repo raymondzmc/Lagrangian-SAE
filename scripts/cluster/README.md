@@ -327,7 +327,7 @@ replace them, copy `cluster-results/runs/*` into `runs/`, then:
 
 ```bash
 python scripts/refresh_report.py                                   # the report's generated tables
-python scripts/improve_tables.py > plans/2026-11-27-improvement-loop-tables.md
+python scripts/improve_tables.py > plans/archive/2026-11-27-improvement-loop-tables.md
 python scripts/paper_tables.py --out Lagrangian-Neural-Mask        # the paper's tables
 ```
 
@@ -341,8 +341,8 @@ python scripts/paper_tables.py --out Lagrangian-Neural-Mask        # the paper's
 | `scripts/cluster/save.py` | the upload |
 | `scripts/behaviour.py` | the downstream tasks |
 | `src/lsae/experiments/improve.py` | `large_configs()`: every setting of these runs |
-| `plans/2026-12-08-large-models.md` | why these runs, what was checked on rented GPUs first, what is still open |
-| `plans/2026-11-27-improvement-loop-report.md` | the method, every result so far, the caveats |
+| `plans/archive/2026-12-08-large-models.md` | why these runs, what was checked on rented GPUs first, what is still open |
+| `plans/archive/2026-11-27-improvement-loop-report.md` | the method, every result so far, the caveats |
 
 What was tested before this was handed over (9 Dec, rented A100 80 GB cards, no container, commit 5a9accf):
 

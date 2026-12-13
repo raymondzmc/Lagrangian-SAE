@@ -63,7 +63,7 @@ is the first job.
 4. Keep a change only if it has a measured mechanism in its postmortem and
    passes on validation. Record negative results with the same care as positive
    ones.
-5. Log every round in plans/2026-11-27-improvement-loop-log.md with:
+5. Log every round in plans/archive/2026-11-27-improvement-loop-log.md with:
    hypotheses, experiment, result, decision, cost.
 
 ## Logging (every training run)

@@ -3,7 +3,7 @@
 The method with its cut-off tracked on Qwen3-14B, 128 a layer (0.74% of a layer), seed 42, 20,000 contexts, the
 correction at 2e-5, every update's gradient norm clipped at 10, the frozen model in half precision (through
 `LSAE_MODEL_DTYPE`; later configs carry it). Rented A100 80 GB, commit cea6504, clean tree, the pinned token file.
-Compared with `il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K5120-s42`. Plan: `plans/2026-12-08-large-models.md`.
+Compared with `il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K5120-s42`. Plan: `plans/archive/2026-12-08-large-models.md`.
 Sections 1 to 6 were written from the training log (read during the run) and the digest; validation and test were
 then printed together by the table script. Nothing was chosen on either.
 

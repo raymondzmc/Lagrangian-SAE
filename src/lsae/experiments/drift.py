@@ -1,4 +1,4 @@
-"""The drift diagnosis (plans/2026-11-20-debug-high-percentage-activations): measurements on a threshold mask's
+"""The drift diagnosis (plans/archive/2026-11-20-debug-high-percentage-activations): measurements on a threshold mask's
 snapshots. Every function takes the model, the mask (loaded with the snapshot's state) and token rows; nothing here
 trains anything.
 

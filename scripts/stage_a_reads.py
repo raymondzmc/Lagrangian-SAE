@@ -1,4 +1,4 @@
-"""Stage A's reads on finished mask runs (plan of 23 Nov, Part 2; plans/2026-11-24-one-run.md):
+"""Stage A's reads on finished mask runs (plan of 23 Nov, Part 2; plans/archive/2026-11-24-one-run.md):
 
     python scripts/stage_a_reads.py swap  runs/nq-M-dual-K5832-s42 ...      -> swap_sets.json in each run
     python scripts/stage_a_reads.py apart runs/nq-topk-uniform+rcorr-K5832-s42 ...   -> correction_apart.json

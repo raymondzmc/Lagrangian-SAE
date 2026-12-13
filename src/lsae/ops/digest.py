@@ -1,4 +1,4 @@
-"""A run's digest, the query tool's tables, the glossary and the index (plans/2026-11-27-improvement-loop.md).
+"""A run's digest, the query tool's tables, the glossary and the index (plans/archive/2026-11-27-improvement-loop.md).
 
 ``build`` turns ``runs/<id>/{config.yaml, final.json, metrics.parquet, hypothesis.md}`` into the text of
 ``digest.md``: the same sections in the same order for every run, at most 150 lines, validation numbers only (the

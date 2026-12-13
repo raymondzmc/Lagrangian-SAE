@@ -29,7 +29,7 @@ repository settles most of gate 0 and changes seven things in the plan.
 
 | Gate 0 item | Answer | Where |
 |---|---|---|
-| T3's fixed-coefficient sweep | Done. A fixed coefficient matches the multiplier at equal sparsity: within 0.1 points on GPT-2 small (three seeds), 0.1 to 1.9 points ahead on Qwen2.5-0.5B (one seed). Held at the multiplier's final value from step 0 it ends 21% to 36% under budget | `reports/2026-11-12-t3.md` |
+| T3's fixed-coefficient sweep | Done. A fixed coefficient matches the multiplier at equal sparsity: within 0.1 points on GPT-2 small (three seeds), 0.1 to 1.9 points ahead on Qwen2.5-0.5B (one seed). Held at the multiplier's final value from step 0 it ends 21% to 36% under budget | `reports/archive/2026-11-12-t3.md` |
 | Re-allocated top-k | Done. It gains 2% to 5% over uniform top-k on GPT-2 and 2% on Qwen. **The stop rule (within 15% of the learned mask) is not met** | same |
 | Qwen2.5-0.5B repeat | Done. KL 61%, 54%, 41% below uniform top-k at 2%, 5%, 10% active, worst seed. **The stop rule (no gain) is not met.** The gain shrinks as more neurons are kept | same |
 | Surviving checkpoints | Every trained run of both models (`M-dual` 9 + 9, `M-fixed` 27 + 9) and every Qwen run. Untrained GPT-2 arms have none and need none. Logs are every 20 steps, not every step | `runs/t3-*`, `runs/t3q-*` |
@@ -37,7 +37,7 @@ repository settles most of gate 0 and changes seven things in the plan.
 | T3's training | Adam, learning rate 0.1, cosine to 0.1x, 100 warm-up steps; kernel width 0.2; one uncapped proportional-integral multiplier, step 0.1, gain 1. GPT-2: 2,500 steps of 8 contexts of 1,024 tokens. Qwen: 5,000 steps of 8 contexts of 256 tokens | `configs/t3`, `configs/t3q` |
 | Cost per run | GPT-2: 889 s. Qwen2.5-0.5B: 1,517 s. Both on one RTX 4090 | `final.json` of those runs |
 | Position 0 | Excluded from the KL and from the count; masked like every other position | `mask.py`, `evaluation/mask.py` |
-| Dead-latent check | No final report. Wave 1 is read; wave 2 was lost with its machines and its rerun was called off on 17 Nov. Interim reading: at k = 16 the warm start's lead was an untuned baseline; at k = 256 it is unresolved | `reports/2026-11-17-dead-latents-interim.md` |
+| Dead-latent check | No final report. Wave 1 is read; wave 2 was lost with its machines and its rerun was called off on 17 Nov. Interim reading: at k = 16 the warm start's lead was an untuned baseline; at k = 256 it is unresolved | `reports/archive/2026-11-17-dead-latents-interim.md` |
 | Timing pilot on Qwen2.5-1.5B | **Not done.** It needs a rented GPU and so a yes | Task 14 |
 
 ### Changes this makes to the source plan
@@ -320,7 +320,7 @@ and the allocation's history beside them.
 
 - [ ] `neurons`: per model, one row per arm and budget (seeds, realised count, KL with spread, loss increase, never-active share, lead of `M-dual` over it by seed); the best untrained arm per budget; the budget at which each arm's KL first falls under 0.1 nats, interpolated in log share, or "none"; `M-dual` as a share of the attribution reference's KL; the validation points and whether any cell doubled its steps; the gate's outcome line from `neurons.gate1` or `gate3`.
 - [ ] `neuron-ablations`: each ablation against the full method at both budgets; the fixed-coefficient sweep with realised counts and each value's miss from K; the run-count line (multiplier: 1 run; fixed coefficient: the sweep's 5 plus `M-fixed-interp`, with that run's miss); the learned allocation by layer; rank agreement of thresholds between seeds.
-- [ ] Generate both on the existing T3 runs after Task 1's rescoring, and check three numbers by hand against `reports/2026-11-12-t3.md`.
+- [ ] Generate both on the existing T3 runs after Task 1's rescoring, and check three numbers by hand against `reports/archive/2026-11-12-t3.md`.
 
 ### Task 10: price read on neurons
 
@@ -771,7 +771,7 @@ The conditions most likely to give a wrong table without failing a test.
 
 - ICML 2027, reciprocal reviewing and submission quotas: https://icml.cc/Conferences/2027/ReciprocalReviewingAndSubmissionQuotas (read by the source's author on 17 Nov 2026; not re-read here).
 - ICML 2026 author instructions: https://icml.cc/Conferences/2026/AuthorInstructions (the same).
-- Project results: `reports/2026-11-12-t3.md`, `reports/2026-11-16-threshold-plan-results.md`, `reports/2026-11-17-dead-latents-interim.md`, and the run directories named above.
+- Project results: `reports/archive/2026-11-12-t3.md`, `reports/archive/2026-11-16-threshold-plan-results.md`, `reports/archive/2026-11-17-dead-latents-interim.md`, and the run directories named above.
 - Prior art: the research notes in `.claude/skills/sparsity-budget-experiments/references/`. They record that Shabalin and Piotrowski's paper was read in part; Task 12 reads the method sections before any baseline is run.
 
 ## Addendum, 19 Nov: the joint correction test (approved by the lead author on 19 Nov, $5 to $10)
@@ -823,7 +823,7 @@ the method's rate then chosen per cell on validation. Not fixed: the paper keeps
 
 ## Addendum, 21 Nov: the rate follow-up (approved by the lead author on 21 Nov, about $4 to $5.50)
 
-After the drift diagnosis (`reports/2026-11-21-drift-diagnosis.md`): the learned mask at threshold rate 0.01, every
+After the drift diagnosis (`reports/archive/2026-11-21-drift-diagnosis.md`): the learned mask at threshold rate 0.01, every
 other setting as gate 1's, three seeds, in the five Qwen cells: Qwen2.5-0.5B at 5%, 30%, 50% (K = 5,832, 35,016,
 58,368) and Qwen2.5-1.5B at 5%, 30% (12,544, 75,264), 5,000 steps (`neurons.rate_configs()`, 14 runs; seed 42 at
 0.5B 30% ran in the drift check). Beside them, one run of the momentum test: Qwen2.5-0.5B 30%, seed 42, rate 0.1,

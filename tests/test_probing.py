@@ -1,4 +1,4 @@
-"""Sparse probing (plans/2026-11-25-qwen3.md, section 4), on the tiny model and synthetic data."""
+"""Sparse probing (plans/archive/2026-11-25-qwen3.md, section 4), on the tiny model and synthetic data."""
 import numpy as np
 import pytest
 import torch

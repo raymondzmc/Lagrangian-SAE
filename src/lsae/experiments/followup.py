@@ -1,4 +1,4 @@
-"""The five checks before stage B and stage C (plans/2026-11-25-before-b-and-c.md): their configs and reading rules."""
+"""The five checks before stage B and stage C (plans/archive/2026-11-25-before-b-and-c.md): their configs and reading rules."""
 
 import statistics
 

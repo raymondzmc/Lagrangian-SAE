@@ -5,7 +5,7 @@
     python scripts/stage_b_tasks.py runs/nq-L-pct-K35016-s42 --match runs/nq-M-dual-lr0.01-K35016-s42
     add --quick for a few examples a task (a full-size check before the real scoring), --no-generation to skip the text
 
-Tasks (fixed in plans/2026-11-24-one-run.md on 24 Nov): openbookqa, arc_easy, arc_challenge, winogrande, hellaswag,
+Tasks (fixed in plans/archive/2026-11-24-one-run.md on 24 Nov): openbookqa, arc_easy, arc_challenge, winogrande, hellaswag,
 piqa, boolq, sciq, mmlu; zero-shot, the first 500 examples of each (MMLU: 9 a subject, 513 in all), metric ``acc``,
 through lm-eval 0.4.13 with the masked model as its model class (``lsae.evaluation.tasks.masked_lm``).
 

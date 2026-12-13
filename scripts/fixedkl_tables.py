@@ -1,6 +1,6 @@
-"""Tables of the fixed-KL and task-behaviour task (plans/2026-12-03-fixed-kl-and-task-behaviour.md), from ``runs/``.
+"""Tables of the fixed-KL and task-behaviour task (plans/archive/2026-12-03-fixed-kl-and-task-behaviour.md), from ``runs/``.
 
-    python scripts/fixedkl_tables.py > plans/2026-12-03-fixed-kl-and-task-behaviour-tables.md
+    python scripts/fixedkl_tables.py > plans/archive/2026-12-03-fixed-kl-and-task-behaviour-tables.md
 
 Test KL (``eval_matched.kl``) throughout. Mask arms keep K neurons a token on average over tokens; top-k keeps the
 same count at every token. Counts needed for a target KL are interpolated linearly in KL against the logarithm of the

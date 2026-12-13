@@ -1,6 +1,6 @@
-"""The improvement loop's final tables, generated from ``runs/`` (plans/2026-11-27-improvement-loop.md).
+"""The improvement loop's final tables, generated from ``runs/`` (plans/archive/2026-11-27-improvement-loop.md).
 
-    python scripts/improve_tables.py > plans/2026-11-27-improvement-loop-tables.md
+    python scripts/improve_tables.py > plans/archive/2026-11-27-improvement-loop-tables.md
 
 Test KL (``eval_matched.kl``) throughout. Mask arms keep K neurons a token on average over tokens; top-k keeps the
 same count at every token. A cell that has no finished run prints "not run".
@@ -210,7 +210,7 @@ def exact_count() -> None:
 
 
 def behaviour() -> None:
-    """Method 1 of plans/sound-evaluation-methods-2026.md, from what every run already recorded."""
+    """Method 1 of plans/archive/sound-evaluation-methods-2026.md, from what every run already recorded."""
     import math
     from lsae.ops.digest import Run
     print("## Behaviour with every MLP replaced at once (the first method of `sound-evaluation-methods-2026.md`)\n")
@@ -265,7 +265,7 @@ def with_checkpoint(arm: str, test: str, k: int, seed: int) -> str:
 
 
 def probing() -> None:
-    """Method 2 of plans/sound-evaluation-methods-2026.md: sparse probing on the 113 datasets."""
+    """Method 2 of plans/archive/sound-evaluation-methods-2026.md: sparse probing on the 113 datasets."""
     def read(run: str) -> dict | None:
         path = RUNS / run / "probing.json"
         return json.loads(path.read_text()) if path.exists() else None
@@ -385,7 +385,7 @@ def qwen25() -> None:
 
 
 def circuits() -> None:
-    """Method 3 of plans/sound-evaluation-methods-2026.md, on MIB's tasks for Qwen2.5-0.5B."""
+    """Method 3 of plans/archive/sound-evaluation-methods-2026.md, on MIB's tasks for Qwen2.5-0.5B."""
     folder = RUNS / "circuits-qwen2.5-0.5b"
     print("## Circuit faithfulness on MIB's tasks, Qwen2.5-0.5B, circuits of MLP hidden neurons (the third method)\n")
     print("MIB's data, metric (logit of the clean answer less the counterfactual's answer at the last token), ablation (outside the "

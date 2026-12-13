@@ -1,4 +1,4 @@
-"""The plan of 2026-11-17 (plans/2026-11-17-icml-neuron-basis.md): settings, budgets and the timing pilot."""
+"""The plan of 2026-11-17 (plans/archive/2026-11-17-icml-neuron-basis.md): settings, budgets and the timing pilot."""
 import pytest
 from lsae.config import RunConfig
 from lsae.experiments import neurons, t3

@@ -2,7 +2,7 @@
 
 The tracked cut-off baseline on Qwen3-14B, 128 a layer, seed 42, the correction at 2e-5, no gradient clipping.
 Stopped by hand at step 860 of 5,000 on 9 Dec, 02:14 UTC, to be run again with its pair under a clip; no
-`final.json`, no digest; `metrics.jsonl` and `metrics.parquet` are kept. Plan: `plans/2026-12-08-large-models.md`.
+`final.json`, no digest; `metrics.jsonl` and `metrics.parquet` are kept. Plan: `plans/archive/2026-12-08-large-models.md`.
 
 ## What was seen (training KL on fresh batches)
 

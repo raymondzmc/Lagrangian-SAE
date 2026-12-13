@@ -1,4 +1,4 @@
-"""Stage 2 of the plan of 2026-11-14 (``plans/2026-11-14-threshold-controller-and-free-gate.md``): does one
+"""Stage 2 of the plan of 2026-11-14 (``plans/archive/2026-11-14-threshold-controller-and-free-gate.md``): does one
 global threshold under a normalised dual step, started from BatchTopK's cut, match BatchTopK at every batch size?
 
 The setup is the screen's batch-size sweep: Pythia-70M, 4,096 latents, 37.6M tokens, 8, 32 and 128 contexts a

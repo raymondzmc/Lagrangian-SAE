@@ -1,4 +1,4 @@
-"""Data of the fixed-KL task's behaviour measures (plans/2026-12-03-fixed-kl-and-task-behaviour.md, step 5), made once
+"""Data of the fixed-KL task's behaviour measures (plans/archive/2026-12-03-fixed-kl-and-task-behaviour.md, step 5), made once
 on the laptop with the Qwen3 tokenizer (Qwen3-0.6B, Qwen3-1.7B and Qwen3-1.7B-Base share it) and shipped to machines:
 
     python scripts/prepare_behaviour_data.py            -> data/behaviour/

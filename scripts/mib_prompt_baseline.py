@@ -1,4 +1,4 @@
-"""The circuit pilot's per-prompt attribution baselines (plans/2026-11-25-before-b-and-c.md, item 4), on the design
+"""The circuit pilot's per-prompt attribution baselines (plans/archive/2026-11-25-before-b-and-c.md, item 4), on the design
 check's set-up: GPT-2 small, MIB IOI, the test split, seed 42, the five budgets. No training: the task-trained masks
 are the design check's saved ones. Writes ``runs/stC-design-gpt2/prompt_baseline.json``.
 

@@ -1,7 +1,7 @@
 # Hypothesis: il14-cutoff-track-rcorr-fresh-b1-lr3e-05-K5120-s42
 
 The tracked cut-off baseline on Qwen3-14B, 128 a layer, seed 42, 20,000 contexts: the comparator of
-`il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K5120-s42`. Plan: `plans/2026-12-08-large-models.md`.
+`il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K5120-s42`. Plan: `plans/archive/2026-12-08-large-models.md`.
 
 **Predictions.**
 1. Fit: peak memory under 78 GB on an 80 GB card.

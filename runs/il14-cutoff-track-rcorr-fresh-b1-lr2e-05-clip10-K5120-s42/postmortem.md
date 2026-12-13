@@ -3,7 +3,7 @@
 The tracked cut-off baseline on Qwen3-14B, 128 a layer, seed 42, 20,000 contexts, the correction at 2e-5, every
 update's gradient norm clipped at 10, the frozen model in half precision. Rented A100 80 GB, commit 292a701, clean
 tree, the pinned token file. The comparator of `il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K5120-s42`.
-Plan: `plans/2026-12-08-large-models.md`.
+Plan: `plans/archive/2026-12-08-large-models.md`.
 
 ## 1. Health
 

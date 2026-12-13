@@ -2,7 +2,7 @@
 
 The method with its cut-off tracked on Qwen3-14B, 128 a layer, seed 42, the correction at 2e-5, no gradient clipping.
 Stopped by hand at step 1,050 of 5,000 on 9 Dec, 02:08 UTC; no `final.json`, no digest; `metrics.jsonl` and
-`metrics.parquet` are kept. Plan: `plans/2026-12-08-large-models.md`. Numbers are training KL on fresh batches.
+`metrics.parquet` are kept. Plan: `plans/archive/2026-12-08-large-models.md`. Numbers are training KL on fresh batches.
 
 ## 1. Health
 

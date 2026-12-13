@@ -1,6 +1,6 @@
 # Five checks before stage B and stage C (lead author, 25 Nov)
 
-The lead author's reply to the pause report (`reports/2026-11-25-pause.md`): hold the benchmark evaluation (stage B)
+The lead author's reply to the pause report (`reports/archive/2026-11-25-pause.md`): hold the benchmark evaluation (stage B)
 and the full circuit comparison (stage C); run the five items below first, $7 in total, rules committed before each,
 spend reported against the cap after each item. This file is those rules. Each item's section is committed before
 that item's first run; a change to a rule is its own commit, made before the results it governs are seen.

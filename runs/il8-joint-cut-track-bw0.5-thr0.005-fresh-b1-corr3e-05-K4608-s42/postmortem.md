@@ -1,7 +1,7 @@
 # Postmortem: il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K4608-s42
 
 The method with its cut-off following the batch, Qwen3-8B, 128 a layer, seed 42. Parent:
-`il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K4608-s42` (cluster). Plan: `plans/2026-12-07-count-control-8b.md`.
+`il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K4608-s42` (cluster). Plan: `plans/archive/2026-12-07-count-control-8b.md`.
 Scored by the run itself (`final.json`, commit beb0ae6, clean tree, the pinned token file); its machine's deadline
 was moved by 95 minutes so that the scoring could finish. Validation and test were printed together by the table
 script; nothing was chosen on either.

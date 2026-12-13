@@ -1,7 +1,7 @@
 # Postmortem: il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-K1792-s42
 
 The method with its cut-off following the batch, Qwen3-0.6B, 64 a layer, seed 42. Parent:
-`il06-joint-cut-bw0.5-thr0.005-fresh-b1-K1792-s42`. Plan: `plans/2026-12-07-count-control-8b.md`. Validation and
+`il06-joint-cut-bw0.5-thr0.005-fresh-b1-K1792-s42`. Plan: `plans/archive/2026-12-07-count-control-8b.md`. Validation and
 test were printed together by the table script; nothing was chosen on either.
 
 ## 1. Health

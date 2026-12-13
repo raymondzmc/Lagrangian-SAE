@@ -3,7 +3,7 @@
 The method with its cut-off tracked on Qwen3-14B, 64 a layer (0.37% of a layer), seed 42, 20,000 contexts, the
 stable recipe (2e-5, clip at 10, the frozen model in half precision). Rented A100 80 GB, commit 98a5a77, clean tree,
 the pinned token file. Compared with `il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K2560-s42`. Top-k at this
-count on this model has not run. Plan: `plans/2026-12-08-large-models.md`. Sections 1 to 6 were written from the
+count on this model has not run. Plan: `plans/archive/2026-12-08-large-models.md`. Sections 1 to 6 were written from the
 training log and the digest; the scores were printed together by the table script.
 
 ## 1. Health

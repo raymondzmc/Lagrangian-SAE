@@ -1,4 +1,4 @@
-"""The plan of 25 Nov for Qwen3-0.6B and Qwen3-1.7B (plans/2026-11-25-qwen3.md): settings, waves and rate rules."""
+"""The plan of 25 Nov for Qwen3-0.6B and Qwen3-1.7B (plans/archive/2026-11-25-qwen3.md): settings, waves and rate rules."""
 import pytest
 
 from lsae.config import RunConfig

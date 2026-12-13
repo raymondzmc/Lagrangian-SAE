@@ -3,7 +3,7 @@
 The tracked cut-off baseline on Qwen3-14B, 128 a layer, seed 42, the correction at 3e-5. Stopped by hand at step 746
 of 5,000 on 9 Dec, 00:56 UTC, after it had passed the steps where the method's run at this rate left 0.9 nats for
 5.5; no `final.json`, no digest; `metrics.jsonl` and `metrics.parquet` are kept. Plan:
-`plans/2026-12-08-large-models.md`.
+`plans/archive/2026-12-08-large-models.md`.
 
 ## 1 to 3. What was seen (training KL on fresh batches)
 

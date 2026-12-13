@@ -5,7 +5,7 @@ at 10, the frozen model in half precision, fused Adam, the lean probe, sliced gr
 Rented A100 80 GB, commit 0909de8, clean tree, the pinned token file. Its comparator,
 `il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K4608-s42`, finished training and was lost before scoring (its
 postmortem), so the comparison in the same recipe is on the training KL only. Plan:
-`plans/2026-12-08-large-models.md`. Sections 1 to 6 were written from the training logs and the digest.
+`plans/archive/2026-12-08-large-models.md`. Sections 1 to 6 were written from the training logs and the digest.
 
 ## 1. Health
 

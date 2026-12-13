@@ -1,7 +1,7 @@
 # Postmortem: il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s42
 
 The method with its cut-off following the batch, Qwen3-8B, 64 a layer, seed 42. Parent:
-`il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s42` (cluster). Plan: `plans/2026-12-07-count-control-8b.md`.
+`il8-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-K2304-s42` (cluster). Plan: `plans/archive/2026-12-07-count-control-8b.md`.
 
 **How it was scored.** The machine reached its deadline at 11:23 UTC on 8 Dec, after the 5,000 steps and before
 `final.json` (my mistake: the deadline allowed 20 minutes for a scoring that takes 1.75 hours on this model). The

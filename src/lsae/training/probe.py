@@ -1,4 +1,4 @@
-"""The improvement loop's probe (plans/2026-11-27-improvement-loop.md, "Logging").
+"""The improvement loop's probe (plans/archive/2026-11-27-improvement-loop.md, "Logging").
 
 A neuron-mask run with ``log.probe`` set measures itself on one fixed batch of held-out contexts, the same for every
 run: every 10 steps for the first 500 and every 50 after ("light" points), and at about ``deep_points`` log-spaced

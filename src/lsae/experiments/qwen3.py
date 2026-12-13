@@ -1,4 +1,4 @@
-"""Qwen3-0.6B and Qwen3-1.7B (plans/2026-11-25-qwen3.md): four arms at 1%, 5%, 10% and 30%, each trained arm at the
+"""Qwen3-0.6B and Qwen3-1.7B (plans/archive/2026-11-25-qwen3.md): four arms at 1%, 5%, 10% and 30%, each trained arm at the
 rate its seed-42 runs choose; the count needed for a fixed KL.
 
 Arms: ``topk-uniform``; the learned mask (``M-dual`` at rate 0.1 or ``M-dual-lr0.01``, whichever seed 42 chooses on

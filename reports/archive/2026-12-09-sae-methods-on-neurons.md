@@ -260,9 +260,9 @@ rule and reconstruction-only selection (8 runs, about $6). They are proposed, no
 |---|---|
 | Per-neuron mean and mean absolute deviation; cut-offs; learned thresholds; the slope of D3 | The `baseline`, `scale` and `threshold` buffers of `checkpoint.pt` in `il06-topk-rcorr-fresh-b1-lr0.0001-K1792-s42`, `il06-joint-fresh-b1-lr0.0001-K1792-s42`, `il06-joint-cut-bw0.5-thr0.005-fresh-b1-ck-K1792-s42`, `il17-topk-rcorr-fresh-b1-lr0.0001-ck-K1792-s42`, `il17-joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05-ck-K1792-s42` |
 | Count by token and KL by decile of the count | `behaviour.json` of the method's and the tracked cut-off's seed-42 runs at `K1792` on both models |
-| Qwen3-0.6B and Qwen3-1.7B arms, ablation, output shares, single-layer FVU, kept-set diagnostics, Qwen3-8B and Qwen3-14B | `plans/2026-11-27-improvement-loop-report.md` |
-| Published recipe on three seeds; transcoders and their single-layer diagnostic; behaviour at equal KL | `plans/2026-12-03-fixed-kl-and-task-behaviour-tables.md` |
-| GPT-2 small and Qwen2.5-0.5B: untrained top-k and its zero-off variant, fixed coefficients, the static gate, per-layer thresholds | `reports/2026-11-25-all-arms.md` |
-| The static gate's missed budget; the frozen-threshold correction's drift | `reports/2026-11-19-summary-and-icml-assessment.md` |
-| The SAE screen | `reports/2026-11-13-screen.md` |
+| Qwen3-0.6B and Qwen3-1.7B arms, ablation, output shares, single-layer FVU, kept-set diagnostics, Qwen3-8B and Qwen3-14B | `plans/archive/2026-11-27-improvement-loop-report.md` |
+| Published recipe on three seeds; transcoders and their single-layer diagnostic; behaviour at equal KL | `plans/archive/2026-12-03-fixed-kl-and-task-behaviour-tables.md` |
+| GPT-2 small and Qwen2.5-0.5B: untrained top-k and its zero-off variant, fixed coefficients, the static gate, per-layer thresholds | `reports/archive/2026-11-25-all-arms.md` |
+| The static gate's missed budget; the frozen-threshold correction's drift | `reports/archive/2026-11-19-summary-and-icml-assessment.md` |
+| The SAE screen | `reports/archive/2026-11-13-screen.md` |
 | Seed-42 test KLs of section 4 | `eval_matched.kl` in each run's `final.json` |

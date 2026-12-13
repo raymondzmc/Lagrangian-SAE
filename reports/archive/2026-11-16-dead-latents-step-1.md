@@ -1,6 +1,6 @@
 # Dead latents and the warm start's lead: step 1, from stage 4's logs
 
-Plan: `plans/2026-11-16-dead-latents-and-the-warm-start-lead.md`. This is an interim note: no run of the plan has
+Plan: `plans/archive/2026-11-16-dead-latents-and-the-warm-start-lead.md`. This is an interim note: no run of the plan has
 been made. Tables are from `python scripts/tables.py dead-logs`.
 
 ## Outcome so far

@@ -3,7 +3,7 @@
 The method with its cut-off tracked on Qwen3-14B (40 layers of 17,408 neurons), 128 a layer (0.74% of a layer),
 seed 42, 20,000 contexts, **the correction at 2e-5**. Compared with
 `il14-cutoff-track-rcorr-fresh-b1-lr2e-05-K5120-s42` and `il14-topk-rcorr-fresh-b1-lr2e-05-K5120-s42` on the same seed.
-Plan: `plans/2026-12-08-large-models.md`.
+Plan: `plans/archive/2026-12-08-large-models.md`.
 
 **Why 2e-5.** The first run of the method on this model, at 3e-5 and 128 a layer
 (`il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-K5120-s42`, stopped), left 0.9 nats for 5.5 at step 600 and

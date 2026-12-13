@@ -1,4 +1,4 @@
-"""The improvement loop's configs (plans/2026-11-27-improvement-loop.md)."""
+"""The improvement loop's configs (plans/archive/2026-11-27-improvement-loop.md)."""
 
 import json
 

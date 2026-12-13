@@ -1,4 +1,4 @@
-"""Query a run's raw metrics (plans/2026-11-27-improvement-loop.md): one logged quantity as a table of at most 40
+"""Query a run's raw metrics (plans/archive/2026-11-27-improvement-loop.md): one logged quantity as a table of at most 40
 rows, in the digest's names and units.
 
     python scripts/logq.py --run <id> --metric kept_change_from_previous_log --layers 20-27 --steps 0-600

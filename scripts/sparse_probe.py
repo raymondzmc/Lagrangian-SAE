@@ -1,5 +1,5 @@
 """Sparse probing of finished mask runs, and of the unmasked model, on the 113 binary datasets of Kantamneni et al.
-(plans/2026-11-25-qwen3.md, section 4; ``lsae.experiments.probing``):
+(plans/archive/2026-11-25-qwen3.md, section 4; ``lsae.experiments.probing``):
 
     python scripts/sparse_probe.py --data data/probing --unmasked nq06 runs/nq06-topk-uniform-K4312-s42 ...
     add --quick to run three datasets at two values of k (a full-size check before the real job)

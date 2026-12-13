@@ -1,4 +1,4 @@
-"""The drift diagnosis (plans/2026-11-20-debug-high-percentage-activations): measurements on a mask's snapshots,
+"""The drift diagnosis (plans/archive/2026-11-20-debug-high-percentage-activations): measurements on a mask's snapshots,
 checked on the tiny model."""
 import numpy as np
 import pytest

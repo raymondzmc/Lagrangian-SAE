@@ -1,6 +1,6 @@
 # The five checks before stage B and stage C
 
-Plan and rules: `plans/2026-11-25-before-b-and-c.md` (the lead author's five items of 25 Nov, cap $7; item 3 replaced
+Plan and rules: `plans/archive/2026-11-25-before-b-and-c.md` (the lead author's five items of 25 Nov, cap $7; item 3 replaced
 by the lead author the same day, cap $6; every rule committed before the runs it governs: 9e77fc1, d5c806a, 57d4b3b).
 Date: 2026-11-25. Stage B and stage C's full comparison stay on hold.
 

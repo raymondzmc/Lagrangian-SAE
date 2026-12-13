@@ -9,7 +9,7 @@ A procedure for improving a method round by round without fooling yourself. Each
 
 ## Before you start
 
-You need a brief in `plans/` (for example `plans/2026-11-27-improvement-loop.md`). If the user has not given one, ask for it. The brief supplies what this skill does not:
+You need a brief in `plans/` (for example `plans/archive/2026-11-27-improvement-loop.md`). If the user has not given one, ask for it. The brief supplies what this skill does not:
 
 - the goal and the baseline to beat
 - where things stand, with numbers

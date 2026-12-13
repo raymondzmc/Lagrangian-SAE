@@ -1,6 +1,6 @@
 # Why the learned mask drifts on Qwen2.5 at high shares
 
-Plan: `plans/2026-11-20-debug-high-percentage-activations` (lead author, 20 Nov). Date: 2026-11-21. Tables from
+Plan: `plans/archive/2026-11-20-debug-high-percentage-activations` (lead author, 20 Nov). Date: 2026-11-21. Tables from
 `python scripts/tables.py neuron-diagnosis`. Code: commit 8eb95e9.
 
 ## 1. Outcome

@@ -1,4 +1,4 @@
-"""The plan of 2026-11-17 (plans/2026-11-17-icml-neuron-basis.md): learned thresholds on the model's own neurons
+"""The plan of 2026-11-17 (plans/archive/2026-11-17-icml-neuron-basis.md): learned thresholds on the model's own neurons
 against stronger baselines, at higher shares and on a larger model. Gates 1 and 3 are here; gate 2's ablations are
 in ``neuron_ablations``.
 
@@ -42,7 +42,7 @@ QWEN15 = dataclasses.replace(t3.QWEN, test="nq15", model="Qwen/Qwen2.5-1.5B", n_
                              budgets=(12544, 75264),  # 448 and 2,688 neurons a layer: 5% and 30% of 250,880
                              train_contexts=20000,    # 5,000 steps of 4 contexts of 256 tokens
                              pilot_contexts=4000, eval_contexts=2000, pilot_eval_contexts=96)
-# the plan of 25 Nov (plans/2026-11-25-qwen3.md): 1%, 5%, 10% and 30% of each model's neurons, multiples of 28. Both
+# the plan of 25 Nov (plans/archive/2026-11-25-qwen3.md): 1%, 5%, 10% and 30% of each model's neurons, multiples of 28. Both
 # read Qwen2.5's token file (the Qwen3 tokenizers encode it identically: scripts/check_tokenizers.py, 25 Nov)
 QWEN3_06 = dataclasses.replace(t3.QWEN, test="nq06", model="Qwen/Qwen3-0.6B", n_layers=28, n_neurons=3072,
                                budgets=(868, 4312, 8596, 25816), eval_contexts=2000)

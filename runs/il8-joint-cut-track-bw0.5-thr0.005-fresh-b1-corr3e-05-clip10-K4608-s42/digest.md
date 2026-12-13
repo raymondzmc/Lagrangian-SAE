@@ -17,7 +17,7 @@
 The method with its cut-off tracked on Qwen3-8B, 128 a layer, seed 42, 20,000 contexts, in the **stable recipe**:
 every update's gradient norm clipped at 10, the frozen model in half precision, Adam's fused step, the lean probe,
 the sliced gradients; the correction at 3e-5 as before. Compared with
-`il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K4608-s42` on the same seed. Plan: `plans/2026-12-08-large-models.md`.
+`il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K4608-s42` on the same seed. Plan: `plans/archive/2026-12-08-large-models.md`.
 
 **Why.** Qwen3-8B's runs of 5 to 8 Dec were not clipped. Their logs show what broke Qwen3-14B: single updates with
 gradients 20 to 200 times the median, after which two top-k runs spent hundreds of updates at 3.9 and 5.0 nats and

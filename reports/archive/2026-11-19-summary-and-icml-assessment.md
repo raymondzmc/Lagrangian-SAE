@@ -1,6 +1,6 @@
 # The neuron-basis plan in one document: what was run, what it shows, what is left, and ICML 2027
 
-Plan: `plans/2026-11-17-icml-neuron-basis.md`. Written 2026-11-19 for the lead author, as the single document to read. It covers every run
+Plan: `plans/archive/2026-11-17-icml-neuron-basis.md`. Written 2026-11-19 for the lead author, as the single document to read. It covers every run
 from 17 Nov to 19 Nov, including runs that failed, were lost, were superseded or were never run; what the evidence
 supports; what is in hand for the submission; what is still open and what each open item waits on; and an assessment
 of the ICML 2027 route (abstract 14 Jan, paper 22 Jan).
@@ -104,7 +104,7 @@ commit it ran from.
 | Appendix of full tables | `paper/appendix.md`, made by `scripts/make_appendix.sh` from `runs/` | done; the batch-size sweep, dead latents and the negatives still to be added from the reports |
 | Impact and compute statements | `paper/statements.md` | drafted; cluster hours to be added |
 | Anonymised code archive | `bash scripts/make_anonymous_archive.sh <out.zip> <identifying words>` | works; its own suite passes on the archive (643 tests) |
-| Gate reports and the decision memo | `reports/2026-11-17-gate-0.md`, `2026-11-18-gates-1-2.md`, `2026-11-18-gate-3.md`, `2026-11-18-gate-4-pilot.md`, `2026-11-19-final-matrix-qwen.md`, `2026-11-18-decision.md` | done; corrected after the final code review |
+| Gate reports and the decision memo | `reports/archive/2026-11-17-gate-0.md`, `2026-11-18-gates-1-2.md`, `2026-11-18-gate-3.md`, `2026-11-18-gate-4-pilot.md`, `2026-11-19-final-matrix-qwen.md`, `2026-11-18-decision.md` | done; corrected after the final code review |
 
 ## 6. What is still open, and what each item waits on
 
@@ -175,7 +175,7 @@ controls paper, but would rule out ICML for the same manuscript.
 
 ## 8. Update of 20 Nov: the joint correction test and the drift check
 
-Two tests ran on 19 and 20 Nov, under rules committed before the runs ($5.06; `reports/2026-11-20-drift-and-joint.md`).
+Two tests ran on 19 and 20 Nov, under rules committed before the runs ($5.06; `reports/archive/2026-11-20-drift-and-joint.md`).
 
 - **Item 2 above, the joint correction test: no.** Thresholds and the correction trained together beat top-k with
   the correction by 26% on GPT-2 at 5%, but are level with it on Qwen2.5-0.5B at 5% (+1.2%). By the rule the

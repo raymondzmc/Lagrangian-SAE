@@ -1,4 +1,4 @@
-"""The improvement loop's digests, glossary and index (plans/2026-11-27-improvement-loop.md):
+"""The improvement loop's digests, glossary and index (plans/archive/2026-11-27-improvement-loop.md):
 
     python scripts/digest.py runs/<id> ...            -> digest.md and plots/ in each run (checked against the raw file)
     python scripts/digest.py schema                   -> runs/SCHEMA.md

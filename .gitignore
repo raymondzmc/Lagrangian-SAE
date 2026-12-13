@@ -8,7 +8,7 @@ __pycache__/
 
 # outputs and data are never tracked (anchored: src/lsae/data is code)
 /runs/*
-# ... apart from what the improvement loop reads and writes by hand (plans/2026-11-27-improvement-loop.md)
+# ... apart from what the improvement loop reads and writes by hand (plans/archive/2026-11-27-improvement-loop.md)
 !/runs/SCHEMA.md
 !/runs/INDEX.md
 !/runs/*/

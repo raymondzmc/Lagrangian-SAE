@@ -437,6 +437,15 @@ def test_the_tuned_arm_is_built_exactly_as_its_reported_runs_were():
         assert config == yaml.safe_load(open(f"configs/{folder}/{config['run']['name']}.yaml"))
 
 
+def test_top_k_alone_with_its_checkpoint_kept_is_the_reported_runs_config_under_another_name():
+    for count, k in ((64, 1792), (128, 3584)):
+        assert P.alone(count, arm="topk-alone") == yaml.safe_load(open(f"configs/improve-e/il06-topk-alone-K{k}-s42.yaml"))
+    again = P.alone(64)
+    assert changed(again, P.alone(64, arm="topk-alone")) == {"run.name", "run.arm"} and again["run"]["name"] == "il06-topk-alone-ck-K1792-s42"
+    assert [c["run"]["name"] for c in P.alone_configs()] == [f"il06-topk-alone-ck-K{k}-s42" for k in (896, 1792, 3584, 7168)]
+    assert all(c["optim"]["train_contexts"] == 0 for c in P.alone_configs())
+
+
 def test_each_baseline_differs_from_the_tuned_arm_only_in_what_its_arm_changes():
     for count in P.COUNTS:
         for seed in P.SEEDS:

@@ -3,6 +3,7 @@
     python scripts/derive_published.py checks      the full-size check -> configs/published-baselines-check/
     python scripts/derive_published.py a|b|c|d     a stage's runs -> configs/published-baselines/
     python scripts/derive_published.py e           the extra seeds of the arms that came close (reads runs/)
+    python scripts/derive_published.py alone       the paper's top-k alone row at the four budgets, checkpoint kept, for its benchmarks
     python scripts/derive_published.py fallback <run>    M1's one rerun at 3e-6, if that run diverged (reads its log)
 
 Configs and hypotheses already written are left as they are.
@@ -21,6 +22,10 @@ OUT, CHECK = Path("configs/published-baselines"), Path("configs/published-baseli
 REFERENCE = {32: (0.5455, 0.4557), 64: (0.4310, 0.3632), 128: (0.3317, 0.2856), 256: (0.2539, 0.2252)}   # top-k + trained correction, the method: three-seed means
 
 HYPOTHESES = {
+    "alone": ("the paper's top-k alone row again (nothing trained, dropped neurons at their mean), at each budget and with its checkpoint kept",
+              "A reference row of the published-baselines table, not a new arm: top-k alone was run at 64 and 128 a layer and never scored on the benchmarks.",
+              ["at 64 and 128 a layer the test KL is the reported run's (2.6327 and 1.4917) to three decimals",
+               "benchmark accuracy near chance at 32 a layer"]),
     "rank1": ("the correction gains the rank-1 term of Shabalin and Piotrowski's third form (our reading: per layer and sign, the sum of a trained p over the kept neurons of that sign, times a trained q)",
               "M2 of the published baselines. The re-mixing matrix and the bypass already do most of what a term that reads only which neurons are kept can add, so the term changes little.",
               ["test KL within 2% of top-k + trained correction at this count and seed ({topk:.4f} on the three-seed mean)",
@@ -44,6 +49,8 @@ HYPOTHESES = {
 
 def arm_of(config: dict) -> str:
     kind, trainable = config["trainable"]["mask"]["kind"], config["trainable"]
+    if config["run"]["arm"].startswith("topk-alone"):
+        return "alone"
     if kind == "band":
         return "band_corrected" if trainable.get("correction") else "band"
     return "distilled" if trainable.get("train") == "weights" else "rank1"
@@ -76,12 +83,14 @@ def emit(configs: list[dict], out: Path, runs: Path, hypotheses: bool = True) ->
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("what", choices=["checks", "a", "b", "c", "d", "e", "fallback"])
+    parser.add_argument("what", choices=["checks", "a", "b", "c", "d", "e", "alone", "fallback"])
     parser.add_argument("run", nargs="?", help="with fallback: the M1 run to test")
     parser.add_argument("--runs", type=Path, default=Path("runs"))
     args = parser.parse_args()
     if args.what == "checks":
         emit(P.checks(), CHECK, args.runs, hypotheses=False)
+    elif args.what == "alone":
+        emit(P.alone_configs(), OUT, args.runs)
     elif args.what in "abcd":
         emit({"a": P.stage_a, "b": P.stage_b, "c": P.stage_c, "d": P.stage_d}[args.what](), OUT, args.runs)
     elif args.what == "e":

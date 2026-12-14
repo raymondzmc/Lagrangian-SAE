@@ -1,21 +1,23 @@
-# Published baselines: state (14 Dec 2026, 02:20 UTC)
+# Published baselines: state (14 Dec 2026, 02:05 UTC)
 
 Brief: `2026-12-13-published-baselines.md` (the 17:35 PT revision). Goal set by the lead author on 13 Dec: run the
 plan to the end of stage E, so that the full Qwen3-0.6B results exist.
 
 ## Where it stands
 
-- Stage: before stage A. Code for the four baselines is being written; nothing has run.
-- Running: nothing. No machine is rented.
-- Waiting for a postmortem: nothing.
-- Money: credit $199.80 at 01:36 UTC on 14 Dec, no instance listed. Spent under this plan: $0. Cap $40, no
-  approvals inside it (section 6 of the brief).
+- Stage: A, running. Code and unit tests are in commit `2a9f98e` (943 tests pass).
+- Running: one L40S (instance 65745917, label `pb-a`, $0.748/h, rented 01:58 UTC, deadline 420 min). Its job, in
+  order: the full-size check (100 steps of M2, M1 and M3 (C) at 128 a layer and M3 (P), each with a quick benchmark
+  scoring); M3 (P) at the four budgets with benchmarks; R1 without and with a leading BOS.
+- Waiting for a postmortem: nothing yet.
+- Money: credit $199.80 at 01:36 UTC on 14 Dec. Spent under this plan: about $0.10. Cap $40, no approvals inside it.
 
 ## Next three actions
 
-1. Finish the code and `tests/test_published_baselines.py`; commit.
-2. Stage A on one 48 GB card: M3 (P) at the four budgets, R1, the real-model checks.
-3. Stages B, C and D on separate machines, then E if an arm is close.
+1. Read the check's logs (M1's peak memory and step time decide its card); fetch stage A; postmortems.
+2. Stages B, C and D on separate machines at once. The brief's order guards a stop for money; the whole plan is
+   estimated at $15 to $22 against a cap of $40, so running them side by side cannot leave a table half done.
+3. Stage E for any arm that is close; then the report.
 
 ## Rules in force that differ from the skill
 

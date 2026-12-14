@@ -83,6 +83,19 @@ def band(count: int, seed: int, corrected: bool) -> dict:
     return improve.named(c, ARMS["band"])
 
 
+def alone(count: int, arm: str = "topk-alone-ck") -> dict:
+    """The paper's top-k alone row (nothing trained, dropped neurons at their mean; ``improve.reference_configs_e``),
+    which was run at 64 and 128 a layer without a checkpoint: here at each budget with its checkpoint kept, so that
+    its benchmarks can be scored. With ``arm="topk-alone"`` this is the reported run's config exactly."""
+    c = improve.probed(neurons.config("topk-uniform", improve.SETTINGS[TEST], improve.k_for(TEST, count), SEED), TEST, arm)
+    c["data"].update({"token_file": improve.FRESH_FILE, "token_sha256": improve.FRESH_SHA256})
+    return c
+
+
+def alone_configs() -> list[dict]:
+    return [alone(count) for count in COUNTS]
+
+
 # ------------------------------------------------------------------------------------------- the stages
 
 

@@ -20,7 +20,7 @@ import pandas as pd
 from lsae.experiments import published as P
 
 RUNS = Path("runs")
-LAYERS = 28
+LAYERS = {"il06": 28, "il17": 28, "il8": 36}
 
 ARM = {"rank1": "Top-k + trained correction with the rank-1 term (M2, our reading of the rank-1 form)",
        "distilled": "Top-k with every weight trained on the KL from a frozen copy (M1, weights trained)",
@@ -108,14 +108,27 @@ READING: dict[str, dict] = {
 def arm_of(run: str) -> str | None:
     for arm, tag in (("rank1", "topk-rcorr-rank1"), ("distilled", "topk-distil"), ("band_corrected", "band-rcorr"), ("band", "band-alone"),
                      ("alone", "topk-alone-ck")):
-        if f"il06-{tag}-" in run and "-check-" not in run:
+        if re.match(rf"il(06|17|8)-{tag}-", run) and "-check-" not in run and "-home-" not in run:
             return arm
     return None
 
 
+def test_of(run: str) -> str:
+    return run.split("-")[0]
+
+
 def cell(run: str) -> tuple[int, int]:
     k, seed = re.search(r"-K(\d+)-s(\d+)$", run).groups()
-    return int(k) // LAYERS, int(seed)
+    return int(k) // LAYERS[test_of(run)], int(seed)
+
+
+def reference(arm: str, count: int, seed: int, test: str, file: str = "final.json") -> str | None:
+    """The reported run of the tuned arm or the method at this cell that has ``file`` here (its first run, the
+    data-order-0 run that is Qwen3-1.7B's seed-0 row at 64 and 128, or the repeat that kept a checkpoint)."""
+    first = P.name(arm, count, seed, test)
+    k = int(re.search(r"-K(\d+)-s", first)[1])
+    names = [first, first.replace(f"-K{k}-s0", f"-order0-K{k}-s42") if seed == 0 else first, first.replace(f"-K{k}-", f"-ck-K{k}-")]
+    return next((n for n in names if (RUNS / n / file).exists()), None)
 
 
 def load(run: str, file: str = "final.json") -> dict | None:
@@ -148,13 +161,16 @@ def probe(run: str, metric: str, layer: int = -1) -> pd.Series:
 def facts(run: str) -> dict:
     """What the sections quote, all from the run's own files and the two reference runs' finals."""
     arm = arm_of(run)
+    test = test_of(run)
+    layers = LAYERS[test]
     count, seed = cell(run)
     f = load(run)
-    tuned, method = load(P.name("tuned", count, seed)), load(P.name("method", count, seed))
-    out = {"arm": arm, "count": count, "seed": seed, "final": f,
+    tuned, method = load(reference("tuned", count, seed, test)), load(reference("method", count, seed, test))
+    out = {"arm": arm, "count": count, "seed": seed, "final": f, "test_name": test, "model": P.MODEL[test],
            "val": f["validation_at_k"]["kl"], "test": f["eval_matched"]["kl"],
            "tuned_val": tuned["validation_at_k"]["kl"], "tuned_test": tuned["eval_matched"]["kl"],
-           "method_val": method["validation_at_k"]["kl"], "method_test": method["eval_matched"]["kl"]}
+           "method_val": method["validation_at_k"]["kl"], "method_test": method["eval_matched"]["kl"],
+           "tuned_trained": tuned["trained_parameters"]}
     out["vs_tuned"], out["vs_method"] = pct(out["val"], out["tuned_val"]), pct(out["val"], out["method_val"])
     kl = probe(run, "validation_kl")
     out.update({"probe_start": float(kl.iloc[0]), "probe_end": float(kl.iloc[-1])})
@@ -174,21 +190,23 @@ def facts(run: str) -> dict:
     if f["steps"]:
         out["health"] = P.health(RUNS, run)
         out["validation"] = f["validation"][-1]
-        out["val_count"] = f["validation"][-1]["active"] / LAYERS
+        out["val_count"] = f["validation"][-1]["active"] / layers
         out["drift"] = f"{100 * (out['val_count'] / count - 1):+.1f}%"
     if arm in ("band", "band_corrected"):
         per_layer = f["eval"]["active_per_layer"]
         matched = f["eval_matched"]
-        out.update({"as_fitted": f["eval"]["active"] / LAYERS, "as_fitted_low": min(per_layer), "as_fitted_high": max(per_layer),
+        out.update({"as_fitted": f["eval"]["active"] / layers, "as_fitted_low": min(per_layer), "as_fitted_high": max(per_layer),
                     "as_fitted_kl": f["eval"]["kl"], "common_test": matched["common_scale"]["kl"],
                     "common_factor": matched["common_scale"]["gate_scale"],
                     "factor_low": min(matched["layer_scales"]), "factor_high": max(matched["layer_scales"])})
     if arm == "distilled":
-        theirs = probe(P.name("tuned", count, seed), "validation_kl")
         rows = [json.loads(line) for line in (RUNS / run / "metrics.jsonl").read_text().splitlines() if line.strip()]
         norms = [r["grad_norm"] for r in rows if "grad_norm" in r]
-        out.update({"tuned_probe_early": float(theirs[theirs.index >= out["probe_early_step"]].iloc[0]), "tuned_probe_end": float(theirs.iloc[-1]),
-                    "trained": f["trained_parameters"], "clipped": sum(n > 1.0 for n in norms) / len(norms), "max_grad": max(norms)})
+        out.update({"trained": f["trained_parameters"], "clipped": sum(n > 1.0 for n in norms) / len(norms), "max_grad": max(norms)})
+        with_probe = reference("tuned", count, seed, test, "metrics.parquet")
+        if with_probe is not None:
+            theirs = probe(with_probe, "validation_kl")
+            out.update({"tuned_probe_early": float(theirs[theirs.index >= out["probe_early_step"]].iloc[0]), "tuned_probe_end": float(theirs.iloc[-1])})
     if arm == "rank1":
         norms = load(run, "rank1-norms.json")     # measured on the machine, where the checkpoint is
         if norms is not None:
@@ -235,7 +253,7 @@ def predictions(x: dict) -> list[str]:
         out.append(f"About where top-k + trained correction is (within 10%): **{'confirmed' if abs(d) <= 0.10 else 'refuted'}** "
                    f"({x['val']:.4f} against {x['tuned_val']:.4f}, {100 * d:+.1f}%).")
         out.append(f"Above the method: **{'confirmed' if x['val'] > x['method_val'] else 'refuted'}** ({x['val']:.4f} against {x['method_val']:.4f}, {pct(x['val'], x['method_val'])}).")
-        drift = x["validation"]["active"] / LAYERS
+        drift = x["val_count"]
         out.append(f"The count drifts above K while the correction trains: **{'confirmed' if drift > 1.02 * x['count'] else 'refuted'}** "
                    f"({drift:.1f} a layer at the last step against {x['count']}).")
     elif arm == "alone":

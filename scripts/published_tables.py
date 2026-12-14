@@ -23,7 +23,20 @@ from pathlib import Path
 from lsae.experiments import published as P
 
 RUNS = Path("runs")
+TEST = "il06"                    # set by --test: il06, il17 or il8
 COUNTS = {32: 896, 64: 1792, 128: 3584, 256: 7168}
+UNMODIFIED = {"il06": "fixedkl-unmodified-qwen3-0.6b", "il17": "fixedkl-unmodified-qwen3-1.7b", "il8": "published-unmodified-qwen3-8b"}
+PER_LAYER = {"il06": "fixedkl-transcoders-qwen3-0.6b", "il17": "fixedkl-transcoders-qwen3-1.7b"}
+CLT = {"il06": "published-clt-qwen3-0.6b-base", "il17": "published-clt-qwen3-1.7b-base"}
+
+
+def use(test: str) -> None:
+    """Every table after this is that model's: its counts are K = neurons a layer times its layers."""
+    global TEST, COUNTS
+    from lsae.experiments import improve
+
+    TEST = test
+    COUNTS = {count: improve.k_for(test, count) for count in P.COUNTS}
 NOISE_ONE, NOISE_THREE = 0.014, 0.029
 BEATS = 0.15
 
@@ -43,11 +56,14 @@ def names(arm: str, count: int, seed: int) -> list[str]:
     """The run of ``arm`` at this count and seed, then the repeats of it that kept a checkpoint."""
     k = COUNTS[count]
     if arm == "alone":
-        return [f"il06-topk-alone-K{k}-s{seed}", f"il06-topk-alone-ck-K{k}-s{seed}"]
+        return [f"{TEST}-topk-alone-K{k}-s{seed}", f"{TEST}-topk-alone-ck-K{k}-s{seed}"]
     if arm in ("tuned", "method"):
-        first = P.name(arm, count, seed)
+        first = P.name(arm, count, seed, TEST)
+        if TEST == "il17" and arm == "tuned" and seed == 0 and count in (64, 128):
+            # the reported seed-0 row there is the data-order-0 run (nothing in the arm draws a random number)
+            first = first.replace(f"-K{k}-s0", f"-order0-K{k}-s42")
         return [first, first.replace(f"-K{k}-", f"-ck-K{k}-")]
-    return [P.name(arm, count, seed)]
+    return [P.name(arm, count, seed, TEST)]
 
 
 def load(run: str, file: str) -> dict | None:
@@ -58,7 +74,7 @@ def load(run: str, file: str) -> dict | None:
 def final(arm: str, count: int, seed: int) -> dict | None:
     for run in names(arm, count, seed):
         f = load(run, "final.json")
-        if f is not None and "eval_matched" in f and f.get("steps", 0) == (0 if arm in ("alone", "band") else 5000):
+        if f is not None and "eval_matched" in f and f.get("steps", 0) == (0 if arm in ("alone", "band") else 5000):   # 5,000 updates on every model
             return f
     return None
 
@@ -92,7 +108,7 @@ def main_table() -> None:
     print("Mean over the seeds run; a bracket names the seeds when they are not all three (42, 0, 1). KL, loss increase and "
           "top-1 agreement: 2,000 test contexts at exactly K. ARC-Easy, HellaSwag, MMLU: accuracy. IOI, MCQA: the logit "
           "difference kept, as a share of the unmodified model's.\n")
-    unmodified = load("fixedkl-unmodified-qwen3-0.6b", "behaviour.json")
+    unmodified = load(UNMODIFIED[TEST], "behaviour.json")
     for count in COUNTS:
         print(f"**{count} neurons a layer**\n")
         print("| Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | "
@@ -219,8 +235,8 @@ def health() -> None:
             if arm in ("alone", "band"):
                 continue
             for seed in P.SEEDS:
-                run = names(arm, count, seed)[0]
-                if not (RUNS / run / "metrics.parquet").exists() or final(arm, count, seed) is None:
+                run = next((n for n in names(arm, count, seed) if (RUNS / n / "metrics.parquet").exists() and (RUNS / n / "metrics.jsonl").exists()), None)
+                if run is None or final(arm, count, seed) is None:
                     continue
                 h = P.health(RUNS, run)
                 change = h.get("train_kl_change_over_last_tenth")
@@ -236,8 +252,11 @@ def references() -> None:
     print("| Reference | Checkpoint | Leading BOS | Features a layer | Active a layer | Active in total | Test KL | Loss increase | Top-1 agreement | "
           + " | ".join(label for _, label in BENCHMARKS + TASKS) + " |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
-    for label, folder in (("Per-layer transcoders (as already reported)", "fixedkl-transcoders-qwen3-0.6b"),
-                          ("R1: cross-layer transcoders (reference: different checkpoint, count not matched)", "published-clt-qwen3-0.6b-base")):
+    if TEST not in CLT:
+        print("No cross-layer transcoders are released for this model: there is no R1 row.\n")
+        return
+    for label, folder in (("Per-layer transcoders (as already reported)", PER_LAYER[TEST]),
+                          ("R1: cross-layer transcoders (reference: different checkpoint, count not matched)", CLT[TEST])):
         for file, bos in (("behaviour.json", "no"), ("bos-behaviour.json", "yes")):
             b = load(folder, file)
             if b is None:
@@ -249,7 +268,7 @@ def references() -> None:
             print("| " + " | ".join(row) + " |")
     print()
     for file, bos in (("behaviour.json", "without a leading BOS"), ("bos-behaviour.json", "with a leading BOS")):
-        b = load("published-clt-qwen3-0.6b-base", file)
+        b = load(CLT[TEST], file)
         if b is None:
             continue
         check, clean = b["error_term_check"], b["clean_inputs"]
@@ -257,13 +276,13 @@ def references() -> None:
               f"{check['contexts']} contexts (transcoders in bfloat16, as scored). On the checkpoint's own inputs, unexplained variance {clean['fvu']:.3f} "
               f"({min(clean['fvu_per_layer']):.3f} to {max(clean['fvu_per_layer']):.3f} by layer) and {clean['active'] / len(clean['active_per_layer']):.1f} "
               f"active features a layer ({clean['active']:.0f} in total); the model card states about 23% and about 115.")
-        exact = load("published-clt-qwen3-0.6b-base", file.replace("behaviour.json", "error-check-float32.json"))
+        exact = load(CLT[TEST], file.replace("behaviour.json", "error-check-float32.json"))
         if exact is not None:
             e = exact["error_term_check"]
             print(f"  With the transcoders in single precision the same check gives KL {e['kl']:.2e} and top-1 agreement {e['top1_agreement']:.4f} "
                   f"on {e['contexts']} contexts.")
     for file, bos in (("behaviour.json", "without"), ("bos-behaviour.json", "with")):
-        u = load("published-unmodified-qwen3-0.6b-base", file)
+        u = load(CLT[TEST].replace("clt", "unmodified"), file)
         if u is not None:
             scores = ", ".join(f"{label} {u['benchmarks'][key]['accuracy']:.3f}" for key, label in BENCHMARKS)
             print(f"- The cross-layer transcoders' checkpoint itself ({u['model']}), {bos} a leading BOS: {scores}.")
@@ -276,7 +295,9 @@ def close() -> None:
     print("|---|---|---|---|")
     for arm, label in (("rank1", "M2"), ("distilled", "M1"), ("band_corrected", "M3 (C)")):
         try:
-            verdict = P.close(RUNS, arm)
+            verdict = P.close(RUNS, arm) if TEST == "il06" else None
+            if verdict is None:
+                continue
         except FileNotFoundError:
             continue
         cells = [f"{' / '.join(f'{v:.4f}' for v in verdict['cells'][c]['kl'])} against {verdict['cells'][c]['method']:.4f} "
@@ -293,14 +314,14 @@ def home() -> None:
     print("|---|---|---|---|---|---|---|")
     theirs = {"p25-p75": "49.7%, 0.033, 0.010", "p10-p90": "78.6%, 0.088, 0.040", "p5-p95": "88.8%, 0.162, 0.091"}
     for band, share in P.HOME_BANDS.items():
-        f = load(f"il06-band-alone-home-{band}-s42", "final.json")
+        f = load(f"il06-band-alone-home-{band}-s42", "final.json") if TEST == "il06" else None
         if f is None:
             continue
         e = f["eval"]
         print(f"| {band.upper().replace('-', ' to ')} | {100 * (1 - share):.0f}% | {e['active'] / len(e['active_per_layer']):.0f} of 3,072 | {e['kl']:.4f} | "
               f"{e['ce_delta']:.4f} | {e['top1_agreement']:.3f} | {theirs[band]} |")
     print()
-    rows = [(count, load(f"il06-band-alone-K{k}-s42", "band-shares.json")) for count, k in COUNTS.items()]
+    rows = [(count, load(f"{TEST}-band-alone-K{k}-s42", "band-shares.json")) for count, k in COUNTS.items()]
     rows = [(count, b) for count, b in rows if b is not None]
     if rows:
         print("How evenly the fitted bands keep their neurons, on the unmodified model's calibration tokens:\n")
@@ -315,15 +336,17 @@ def home() -> None:
 
 TABLES = {"main": main_table, "against": against, "benchmarks": benchmarks, "bands": bands, "health": health, "references": references,
           "close": close, "home": home}
-MARK = re.compile(r"(<!-- generated by scripts/published_tables\.py (\w+): start -->\n)(.*?)(<!-- generated by scripts/published_tables\.py \2: end -->)", re.S)
+MARK = re.compile(r"(<!-- generated by scripts/published_tables\.py (\w+)( \w+)?: start -->\n)(.*?)(<!-- generated by scripts/published_tables\.py \2\3?: end -->)", re.S)
 
 
 def write_into(report: Path) -> None:
+    """A block's marker names its table, and after it the model when it is not Qwen3-0.6B ("main il17")."""
     def fill(match: re.Match) -> str:
+        use((match.group(3) or " il06").strip())
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             TABLES[match.group(2)]()
-        return match.group(1) + out.getvalue().rstrip("\n") + "\n" + match.group(4)
+        return match.group(1) + out.getvalue().rstrip("\n") + "\n" + match.group(5)
 
     text = report.read_text()
     new, n = MARK.subn(fill, text)
@@ -335,7 +358,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("what", nargs="?", choices=sorted(TABLES))
     parser.add_argument("--write", type=Path, help="refresh the marked blocks of this report")
+    parser.add_argument("--test", choices=P.TESTS, default="il06", help="the model: il06 (Qwen3-0.6B), il17 or il8")
     args = parser.parse_args()
+    use(args.test)
     if args.write:
         write_into(args.write)
         return

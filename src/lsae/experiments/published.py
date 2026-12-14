@@ -96,6 +96,26 @@ def alone_configs() -> list[dict]:
     return [alone(count) for count in COUNTS]
 
 
+HOME_BANDS = {"p25-p75": 0.5, "p10-p90": 0.2, "p5-p95": 0.1}     # the Goodfire report's three bands: the share of a layer kept
+
+
+def band_home(which: str) -> dict:
+    """The band mask as published at one of the report's own bands (nothing trained): a check of the
+    implementation where the source reports small losses, not a row of any table. Named by its band."""
+    c = band(64, SEED, corrected=False)
+    setting = improve.SETTINGS[TEST]
+    active = HOME_BANDS[which] * setting.n_neurons * setting.n_layers
+    c["trainable"]["mask"]["initial_active"] = active
+    c["eval"]["matched"]["target_l0"] = active
+    arm = f"band-alone-home-{which}"
+    c["run"].update({"name": f"{TEST}-{arm}-s{SEED}", "arm": arm})
+    return c
+
+
+def home_configs() -> list[dict]:
+    return [band_home(b) for b in HOME_BANDS]
+
+
 # ------------------------------------------------------------------------------------------- the stages
 
 

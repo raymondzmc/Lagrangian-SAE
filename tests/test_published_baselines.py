@@ -446,6 +446,15 @@ def test_top_k_alone_with_its_checkpoint_kept_is_the_reported_runs_config_under_
     assert all(c["optim"]["train_contexts"] == 0 for c in P.alone_configs())
 
 
+def test_the_home_regime_check_is_the_band_mask_as_published_at_the_reports_own_bands():
+    configs = P.home_configs()
+    assert [c["run"]["name"] for c in configs] == [f"il06-band-alone-home-{b}-s42" for b in ("p25-p75", "p10-p90", "p5-p95")]
+    for config, share in zip(configs, (0.5, 0.2, 0.1)):
+        RunConfig.model_validate(config)
+        assert config["trainable"]["mask"]["initial_active"] == pytest.approx(share * 3072 * 28)
+        assert changed(config, P.band(64, 42, corrected=False)) == {"run.name", "run.arm", "trainable.mask.initial_active", "eval.matched.target_l0"}
+
+
 def test_each_baseline_differs_from_the_tuned_arm_only_in_what_its_arm_changes():
     for count in P.COUNTS:
         for seed in P.SEEDS:

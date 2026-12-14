@@ -4,6 +4,7 @@
     python scripts/derive_published.py a|b|c|d     a stage's runs -> configs/published-baselines/
     python scripts/derive_published.py e           the extra seeds of the arms that came close (reads runs/)
     python scripts/derive_published.py alone       the paper's top-k alone row at the four budgets, checkpoint kept, for its benchmarks
+    python scripts/derive_published.py home        M3 as published at the Goodfire report's own three bands: a check, no table row
     python scripts/derive_published.py fallback <run>    M1's one rerun at 3e-6, if that run diverged (reads its log)
 
 Configs and hypotheses already written are left as they are.
@@ -83,7 +84,7 @@ def emit(configs: list[dict], out: Path, runs: Path, hypotheses: bool = True) ->
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("what", choices=["checks", "a", "b", "c", "d", "e", "alone", "fallback"])
+    parser.add_argument("what", choices=["checks", "a", "b", "c", "d", "e", "alone", "home", "fallback"])
     parser.add_argument("run", nargs="?", help="with fallback: the M1 run to test")
     parser.add_argument("--runs", type=Path, default=Path("runs"))
     args = parser.parse_args()
@@ -91,6 +92,8 @@ def main() -> None:
         emit(P.checks(), CHECK, args.runs, hypotheses=False)
     elif args.what == "alone":
         emit(P.alone_configs(), OUT, args.runs)
+    elif args.what == "home":
+        emit(P.home_configs(), CHECK, args.runs, hypotheses=False)
     elif args.what in "abcd":
         emit({"a": P.stage_a, "b": P.stage_b, "c": P.stage_c, "d": P.stage_d}[args.what](), OUT, args.runs)
     elif args.what == "e":

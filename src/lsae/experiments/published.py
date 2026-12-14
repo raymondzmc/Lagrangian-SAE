@@ -174,15 +174,19 @@ def test_kl(f: dict, common: bool = False) -> float:
 def close(runs: Path, arm: str) -> dict:
     """Whether ``arm`` came close: its seed-42 test KL within 25% of the method's of the same seed at 64 or at 128 a
     layer. For the band mask either of its two scorings counts."""
-    out = {"arm": arm, "close": False, "cells": {}}
+    out = {"arm": arm, "close": False, "cells": {}, "missing": []}
     for count in (64, 128):
         mine, theirs = final(runs, name(arm, count, SEED)), final(runs, name("method", count, SEED))
         if mine is None or theirs is None:
-            raise FileNotFoundError(f"{arm} or the method at {count} a layer on seed {SEED} is not in {runs}")
+            out["missing"].append(count)
+            continue
         values = [test_kl(mine)] + ([test_kl(mine, common=True)] if "common_scale" in mine["eval_matched"] else [])
         ratio = min(values) / test_kl(theirs) - 1
         out["cells"][count] = {"kl": values, "method": test_kl(theirs), "above_method": ratio}
         out["close"] = out["close"] or ratio <= CLOSE
+    # one budget inside the line settles it ("at 64 or at 128"); a "not close" needs both budgets
+    if out["missing"] and not out["close"]:
+        raise FileNotFoundError(f"{arm} or the method at {out['missing']} a layer on seed {SEED} is not in {runs}")
     return out
 
 

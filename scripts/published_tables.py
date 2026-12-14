@@ -250,7 +250,7 @@ def close() -> None:
         except FileNotFoundError:
             continue
         cells = [f"{' / '.join(f'{v:.4f}' for v in verdict['cells'][c]['kl'])} against {verdict['cells'][c]['method']:.4f} "
-                 f"({100 * verdict['cells'][c]['above_method']:+.1f}%)" for c in (64, 128)]
+                 f"({100 * verdict['cells'][c]['above_method']:+.1f}%)" if c in verdict["cells"] else "not in yet" for c in (64, 128)]
         print(f"| {label} | {cells[0]} | {cells[1]} | {'yes' if verdict['close'] else 'no'} |")
     print()
 

@@ -522,6 +522,11 @@ def test_close_is_within_a_quarter_of_the_method_at_64_or_128_on_seed_42(tmp_pat
     assert verdict["close"] and verdict["cells"][64]["above_method"] == pytest.approx(0.449 / 0.36 - 1)   # either scoring counts
     with pytest.raises(FileNotFoundError):
         P.close(tmp_path, "rank1")
+    put("rank1", 64, 0.44)                                              # inside the line at 64: settled before 128 is in
+    assert P.close(tmp_path, "rank1")["close"] and P.close(tmp_path, "rank1")["missing"] == [128]
+    (tmp_path / P.name("distilled", 128, 42) / "final.json").unlink()   # outside at 64 and 128 not in: not settled
+    with pytest.raises(FileNotFoundError):
+        P.close(tmp_path, "distilled")
 
 
 def test_diverged_is_200_updates_in_a_row_above_the_first_after_warm_up():

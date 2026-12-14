@@ -98,6 +98,8 @@ def distilled(count: int, seed: int, rate: float = WEIGHT_RATE, test: str = TEST
                       "mask": {"kind": "topk_layer", "k": k, "score": "absolute"}, "train": "weights"}
     if test in STUDENT_DEVICES:
         c["trainable"]["student_devices"] = STUDENT_DEVICES[test]
+    if test != "il06":       # one clipping arithmetic on one card and on four (Qwen3-0.6B's runs predate it)
+        c["optim"]["clip"] = "placement_free"
     c["optim"].update({"lr": rate, "schedule": "cosine", "warmup_steps": WEIGHT_WARMUP, "min_lr_factor": 1.0,
                        "max_grad_norm": WEIGHT_CLIP, "fused": True})
     c["log"]["probe"]["lean"] = True

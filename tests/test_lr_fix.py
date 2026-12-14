@@ -38,7 +38,7 @@ def test_the_base_is_the_gate_1_run_that_drifted():
     later = {"optim.repeat": False, "optim.accumulate": 1, "log.snapshot_at": [], "trainable.instrument": False,
              "optim.consistency_scaled": False, "trainable.init_correction": False,
              "trainable.loss": "kl", "optim.matrix_optimizer": "adam", "optim.fused": False, "trainable.slice_gradients": False,
-             "trainable.student_devices": 1}   # settings whose default is None do not count as a difference   # added after the run, at their defaults
+             "trainable.student_devices": 1, "optim.clip": "torch"}   # settings whose default is None do not count as a difference   # added after the run, at their defaults
     assert differing(made, yaml.safe_load(path.read_text())) == set(later) | {"trainable.mask.units"}
     assert made["trainable"]["mask"]["units"] == "neuron"   # added 27 Nov; its default is what the run did
     assert all(made[k.split(".")[0]][k.split(".")[1]] == v for k, v in later.items())

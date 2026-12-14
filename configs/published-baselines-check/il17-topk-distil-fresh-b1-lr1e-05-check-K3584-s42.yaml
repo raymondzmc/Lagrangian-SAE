@@ -77,6 +77,7 @@ optim:
   max_grad_norm: 1.0
   train_contexts: 240
   accumulate: 2
+  clip: placement_free
   fused: true
 log:
   every_steps: 1

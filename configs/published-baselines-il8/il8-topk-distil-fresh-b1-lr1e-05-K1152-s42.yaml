@@ -89,6 +89,7 @@ optim:
   accumulate: 2
   repeat: false
   fused: true
+  clip: placement_free
 log:
   every_steps: 1
   checkpoint_every_steps: null

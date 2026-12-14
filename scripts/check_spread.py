@@ -65,7 +65,9 @@ def train(mask, cfg, batches, steps: int) -> tuple[list[float], dict]:
         optimizer.zero_grad(set_to_none=True)
         out = mask.training_step(batch)
         out.task_loss.backward()
-        if CLIP == "torch":
+        if CLIP == "config":
+            (clip_gradients if cfg.optim.clip == "placement_free" else torch.nn.utils.clip_grad_norm_)(mask.parameters(), cfg.optim.max_grad_norm)
+        elif CLIP == "torch":
             torch.nn.utils.clip_grad_norm_(mask.parameters(), cfg.optim.max_grad_norm)
         elif CLIP == "ours":
             clip_gradients(mask.parameters(), cfg.optim.max_grad_norm)

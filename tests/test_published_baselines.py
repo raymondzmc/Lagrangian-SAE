@@ -598,3 +598,50 @@ def test_the_probe_of_a_run_that_trains_the_weights_measures_the_trained_copy(tm
     rows = tiny_tokens(2024)[2000:2008]
     assert evaluate_mask(model, loaded, rows, 8, True, "cpu")["kl"] == pytest.approx(float(kl_.value.iloc[-1]), rel=1e-4)
     assert final["trained_parameters"] == sum(p.numel() for p in model.parameters())
+
+
+# ------------------------------------------------------------------ the larger models
+
+
+def test_the_placement_free_clipping_is_pytorchs_clipping_up_to_rounding():
+    from lsae.training.loop import clip_gradients
+
+    torch.manual_seed(0)
+    a = [torch.nn.Parameter(torch.randn(7, 5)), torch.nn.Parameter(torch.randn(11)), torch.nn.Parameter(torch.randn(3, 2))]
+    b = [torch.nn.Parameter(p.detach().clone()) for p in a]
+    for p, q in zip(a, b):
+        p.grad = torch.randn(p.shape) * 3
+        q.grad = p.grad.clone()
+    b[2].grad = None                                   # a parameter with no gradient is left out by both
+    a[2].grad = None
+    ours, theirs = clip_gradients(a, 1.0), torch.nn.utils.clip_grad_norm_(b, 1.0)
+    assert float(ours) == pytest.approx(float(theirs), rel=1e-6)
+    assert all(torch.allclose(p.grad, q.grad, rtol=1e-5) for p, q in zip(a[:2], b[:2]))
+    assert float(torch.stack([p.grad.pow(2).sum() for p in a[:2]]).sum().sqrt()) == pytest.approx(1.0, rel=1e-4)
+    small = [torch.nn.Parameter(torch.zeros(4))]
+    small[0].grad = torch.full((4,), 0.01)
+    clip_gradients(small, 1.0)
+    assert torch.equal(small[0].grad, torch.full((4,), 0.01))      # under the limit: untouched
+
+
+def test_the_larger_models_arms_are_built_from_their_own_tuned_runs():
+    for test, layers in (("il17", 28), ("il8", 36)):
+        runs = P.model_configs(test)
+        assert {arm: len(c) for arm, c in runs.items()} == {"band": 4, "alone": 4, "band_corrected": 4, "rank1": 12, "distilled": 12}
+        names_ = [c["run"]["name"] for configs in runs.values() for c in configs]
+        assert len(set(names_)) == 36 and all(n.startswith(test + "-") for n in names_)
+        for configs in runs.values():
+            for config in configs:
+                RunConfig.model_validate(config)
+        for count in P.COUNTS:
+            tuned = P.tuned(count, 42, test)
+            assert tuned["run"]["name"] == P.name("tuned", count, 42, test) and len(tuned["trainable"]["mask"]["k"]) == layers
+            assert changed(P.rank1(count, 42, test), tuned) == {"run.name", "run.arm", "trainable.correction"}
+            m1 = P.distilled(count, 42, test=test)
+            assert m1["optim"]["clip"] == "placement_free" and m1["optim"]["lr"] == 1e-5 and m1["optim"]["max_grad_norm"] == 1.0
+            assert m1["trainable"].get("student_devices", 1) == (4 if test == "il8" else 1)
+            assert m1["optim"]["train_contexts"] == tuned["optim"]["train_contexts"] == 20000
+    assert P.tuned(64, 42, "il8")["model"]["dtype"] == "bfloat16" and P.tuned(64, 42, "il8")["optim"]["max_grad_norm"] == 10.0
+    assert "clip" not in P.distilled(64, 42)["optim"]                      # Qwen3-0.6B's runs are as they ran
+    one, four = P.spread_check()
+    assert changed(one, four) == {"run.name", "trainable.student_devices"}

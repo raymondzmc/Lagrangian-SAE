@@ -170,7 +170,10 @@ def train(cfg: RunConfig, model, train_tokens: np.ndarray, run: RunDir, val_toke
             loss.backward()
         if hasattr(trainable, "before_optimizer_step"):
             trainable.before_optimizer_step()  # a gradient the trainable corrects itself (the hybrid gate's projection)
-        grad_norm = torch.nn.utils.clip_grad_norm_(trainable.parameters(), max_norm)
+        if optim.clip == "placement_free":
+            grad_norm = clip_gradients(trainable.parameters(), max_norm)
+        else:
+            grad_norm = torch.nn.utils.clip_grad_norm_(trainable.parameters(), max_norm)
         if probe is not None:
             probe.before_update(step)
         if optim.consistency_scaled:

@@ -78,6 +78,7 @@ optim:
   train_contexts: 20000
   accumulate: 2
   repeat: false
+  clip: placement_free
   fused: true
 log:
   every_steps: 1

@@ -682,6 +682,12 @@ class OptimSection(Strict):
     # large models, 8 Dec: Adam's fused step, which updates in place. The default step makes a temporary the size of
     # the trained parameters (8.4 GB for Qwen3-14B's correction), which does not fit beside the model on an 80 GB card.
     fused: bool = False
+    # published baselines on the larger models, 14 Dec: how the gradient norm is clipped. "torch":
+    # ``torch.nn.utils.clip_grad_norm_`` (every run before). "placement_free": the same clipping with the norm summed
+    # in the parameters' order on one device (``training.loop.clip_gradients``), so that a model spread over several
+    # cards is clipped by exactly the number it would be on one card. PyTorch's own sums card by card; the total
+    # then differs in its last bits, and Adam turns that into different updates within a few steps (seen).
+    clip: Literal["torch", "placement_free"] = "torch"
 
 
 class ProbeSection(Strict):

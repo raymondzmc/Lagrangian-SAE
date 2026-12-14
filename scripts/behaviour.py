@@ -161,8 +161,10 @@ def other_checkpoint(architecture: str, checkpoint: str):
     from transformers import AutoConfig, AutoModelForCausalLM
 
     a, b = AutoConfig.from_pretrained(architecture).to_dict(), AutoConfig.from_pretrained(checkpoint).to_dict()
+    # everything that shapes a weight or the forward pass; not max_position_embeddings (40,960 against 32,768 for Qwen3-0.6B
+    # and its Base checkpoint): positions are rotary, so it is a limit on the context's length and no weight
     same = ("hidden_size", "num_hidden_layers", "num_attention_heads", "num_key_value_heads", "intermediate_size", "vocab_size",
-            "rms_norm_eps", "hidden_act", "head_dim", "rope_theta", "max_position_embeddings", "tie_word_embeddings", "attention_bias")
+            "rms_norm_eps", "hidden_act", "head_dim", "rope_theta", "tie_word_embeddings", "attention_bias")
     differ = {key: (a.get(key), b.get(key)) for key in same if a.get(key) != b.get(key)}
     if differ:
         raise SystemExit(f"{checkpoint} is not of {architecture}'s architecture: {differ}")

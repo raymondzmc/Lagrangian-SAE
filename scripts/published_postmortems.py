@@ -29,7 +29,46 @@ ARM = {"rank1": "Top-k + trained correction with the rank-1 term (M2, our readin
        "alone": "Top-k alone with its checkpoint kept (the paper's reference row)"}
 
 # Sections 5 and 6 of each arm, written after its digests were read. {…} are filled per run.
-READING: dict[str, dict[str, list[str]]] = {}
+READING: dict[str, dict] = {
+    "band": {
+        "gap": [
+            "(o) The kept set shares little with magnitude ranking: its overlap with top-k of the same count on the probe batch is {overlap:.3f} (digest f, step 0).",
+            "(o) One layer masked by itself costs {single_first:.3f} nats at layer 0 and {single_median:.4f} at the median layer; the layers' own costs add up to "
+            "{single_sum:.2f} nats, and all of them masked together cost {probe_end:.2f} on the same batch (digest g).",
+            "(o) With every layer masked, the layer that keeps fewest keeps {as_fitted_low:.1f} against the {count} it was fitted for: activations move into "
+            "their bands once the earlier layers are masked.",
+            "(i) Every neuron is kept on the same share of tokens whatever its size, so a token's budget goes to the neurons that are unusual for themselves, "
+            "not to those that move the output most. The rule is not mis-implemented: at the report's own P25 to P75 band (half of all activations ablated) "
+            "it costs 0.12 nats (`il06-band-alone-home-p25-p75-s42`).",
+        ],
+        "surprises": [
+            "(o) Worse than top-k alone (2.63 nats at 64 a layer, 1.49 at 128), which neither the lead author's prediction nor mine expected.",
+            "(o) The count as fitted is {as_fitted:.1f} a layer against {count}, with the late layers far under it and the middle ones over it.",
+        ],
+        "verdict": "M3 (P) at {count} a layer, as published.",
+    },
+    "rank1": {
+        "gap": [
+            "(o) q has mean norm {q_norm:.3f} over layers and signs (largest {q_norm_max:.3f}) and p grew to {p_growth:.2f} times its starting size "
+            "(mean size {p_abs:.4f}), while the re-mixing matrix moved {recon_change:.2f} from the identity and the bypass has norm {skip_norm:.2f} "
+            "(`rank1-norms.json`, read from the checkpoint on the machine).",
+            "(i) With {count} kept neurons a layer the sum of p is of order {p_sum:.2f}, so the term writes a vector of norm of order {rank1_size:.3f} "
+            "(the offset vector's norm: {bias_norm:.3f}). A term that reads only which neurons are kept, through one direction a sign, has little to add "
+            "beside a full matrix on the layer's output and a full bypass from its input.",
+        ],
+        "surprises": [
+            "(o) The term did not lower the KL: validation KL at exactly K is {vs_tuned} against the tuned arm of the same seed and data order. A rerun of "
+            "that arm reproduces its test KL to four decimals (the `-ck-` repeats), so the difference is the term's and its random start's, not rerun noise.",
+            "(o) q is not small beside the offset vector ({q_norm:.3f} against {bias_norm:.3f}).",
+        ],
+        "verdict": "M2 at {count} a layer, seed {seed}; our reading of the rank-1 form.",
+    },
+    "alone": {
+        "gap": ["(o) Not looked at: a reference row with nothing trained."],
+        "surprises": ["(o) Nothing unexpected."],
+        "verdict": "Top-k alone at {count} a layer, kept for its benchmark scores.",
+    },
+}
 
 
 def arm_of(run: str) -> str | None:
@@ -82,8 +121,17 @@ def facts(run: str) -> dict:
            "val": f["validation_at_k"]["kl"], "test": f["eval_matched"]["kl"],
            "tuned_val": tuned["validation_at_k"]["kl"], "tuned_test": tuned["eval_matched"]["kl"],
            "method_val": method["validation_at_k"]["kl"], "method_test": method["eval_matched"]["kl"]}
+    out["vs_tuned"], out["vs_method"] = pct(out["val"], out["tuned_val"]), pct(out["val"], out["method_val"])
     kl = probe(run, "validation_kl")
     out.update({"probe_start": float(kl.iloc[0]), "probe_end": float(kl.iloc[-1])})
+    table = pd.read_parquet(RUNS / run / "metrics.parquet")
+    last = int(table.step.max())
+    overlap = table[(table.metric == "kept_overlap_with_topk") & (table.layer == -1) & (table.step == last)]
+    out["overlap"] = float(overlap.value.iloc[0]) if len(overlap) else float("nan")
+    single = table[(table.metric == "single_layer_kl") & (table.layer >= 0) & (table.step == last)].sort_values("layer")
+    if len(single):
+        values = single.value.tolist()
+        out.update({"single_first": values[0], "single_median": sorted(values)[len(values) // 2], "single_sum": sum(values)})
     if f["steps"]:
         out["health"] = P.health(RUNS, run)
         out["validation"] = f["validation"][-1]
@@ -95,14 +143,14 @@ def facts(run: str) -> dict:
                     "common_factor": matched["common_scale"]["gate_scale"],
                     "factor_low": min(matched["layer_scales"]), "factor_high": max(matched["layer_scales"])})
     if arm == "rank1":
-        import torch
-
-        path = RUNS / run / "checkpoint.pt"
-        if path.exists():
-            state = torch.load(path, map_location="cpu", weights_only=True)["trainable"]
-            q, p, bias = state["correction_rank1_out"], state["correction_rank1_in"], state["correction_bias"]
-            out.update({"q_norm": float(q.flatten(1).norm(dim=1).mean()), "bias_norm": float(bias.norm(dim=1).mean()),
-                        "p_change": float((p.abs().mean() / (0.5 / 3072 ** 0.5)))})
+        norms = load(run, "rank1-norms.json")     # measured on the machine, where the checkpoint is
+        if norms is not None:
+            out.update({"q_norm": norms["q_norm_mean"], "q_norm_max": norms["q_norm_max"], "bias_norm": norms["offset_norm_mean"],
+                        "p_growth": norms["p_abs_mean"] / norms["p_abs_mean_at_start"], "skip_norm": norms["skip_norm_mean"],
+                        "recon_change": norms["recon_change_norm_mean"], "p_abs": norms["p_abs_mean"]})
+            # a sum of `count` values of a uniform p (standard deviation 2 / sqrt(3) of its mean size), signs at random
+            out["p_sum"] = 2 / 3 ** 0.5 * norms["p_abs_mean"] * count ** 0.5
+            out["rank1_size"] = out["p_sum"] * norms["q_norm_mean"]
     return out
 
 

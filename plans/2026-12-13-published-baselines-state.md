@@ -1,38 +1,44 @@
-# Published baselines: state (14 Dec 2026, 02:20 UTC)
+# Published baselines: state (14 Dec 2026, 04:00 UTC)
 
 Brief: `2026-12-13-published-baselines.md` (the 17:35 PT revision). Goal set by the lead author on 13 Dec: run the
 plan to the end of stage E, so that the full Qwen3-0.6B results exist.
 
 ## Where it stands
 
-- Stages A, B and D are running; C waits for M1's memory reading. Code and unit tests: commits `2a9f98e` and
-  `6c4c22e` (944 tests pass).
-- Machines (label, instance, card, $/h; all rented 01:58 to 02:15 UTC on 14 Dec):
-  - `pb-a` 65745917, L40S, 0.748, deadline 420 min: the full-size check of every arm, M3 (P) at the four budgets
-    with benchmarks, R1 without and with a leading BOS. Built its token file itself (23 min).
-  - `pb-b1` 65747758, RTX 4090, 0.384: the full-size check (M2, M3 (C), M3 (P), then M1 to see whether it fits
-    24 GB), then M2 at 32 s42, 64 s0, 128 s1.
-  - `pb-b2` 65748423, 0.411: M2 at 64 s42, 128 s0, 256 s1. `pb-b3` 65748430, 0.424: M2 at 128 s42, 256 s0, 32 s1.
-    `pb-b4` 65748438, 0.421: M2 at 256 s42, 32 s0, 64 s1.
-  - `pb-d1` 65748450, 0.398: M3 (C) at 64 and 32, seed 42. `pb-d2` 65748458, 0.422: M3 (C) at 128 and 256.
-  - Every machine but `pb-a` got the token file from the laptop (80 s, in place of 23 min) and runs its own arm's
-    100-step check first; its runs start only if the check's files appear. Deadlines 240 min.
-- Each run is followed on its machine by its benchmark scoring (`scripts/remote/queue_scored.sh`).
-- Waiting for a postmortem: nothing yet.
-- Money: credit $199.80 at 01:36 UTC on 14 Dec. Committed so far: 7 machines, about $3.2 an hour together.
-  Cap $40, no approvals inside it.
+- **Stage A: done but for R1 with a leading BOS** (running on `pb-a`). M3 (P) at the four budgets: 5.43, 4.75, 3.44,
+  1.73 nats with each layer at K, worse than top-k alone (3.85, 2.63, 1.49, 0.80). At the Goodfire report's own P25
+  to P75 band it costs 0.12 nats, so the rule is implemented as described and fails only this far out. R1 without
+  BOS: 3.44 nats on its own checkpoint; its loading matches the model card (116 active features in total, 19.5%
+  unexplained variance).
+- **Stage B (M2): 6 of 12 runs in.** Seed 42: 0.5430, 0.4396, 0.3313 (two seeds), 0.2514 at 32 to 256, within 3% of
+  top-k + trained correction either way.
+- **Stage C (M1): 4 of 8 in.** 64 a layer on three seeds: 0.4459 (the method beats it by the rule, -18.5%); 128 on
+  seed 42: 0.3324. It ends where top-k + trained correction ends. It needs 31 GB, so it runs on L40S cards.
+- **Stage D (M3 (C)): 2 of 4 in.** 0.4779 at 64 and 0.3859 at 128 on seed 42 (each layer at K).
+- **Stage E: decided.** M1 is close (24.7% above the method at 64 on seed 42; the line is 25%): its seeds 0 and 1
+  at 32 and 256 are running (`pb-e1` to `pb-e3`; the fourth goes on `pb-a`). M3 (C) is not close (34% and 37%
+  above at 64 and 128): no more seeds.
+- Machines up (14 Dec, UTC): `pb-a` 65745917 L40S (R1 with BOS, then the band-share diagnostic); `pb-b1` to `pb-b4`
+  65747758, 65748423, 65748430, 65748438 (M2, second and third runs); `pb-c1` to `pb-c4` 65752306, 65752309,
+  65752311, 65752322 (M1, second runs); `pb-d1`, `pb-d2` 65748450, 65748458 (M3 (C) at 32 and 256); `pb-e1`,
+  `pb-e2` 65761342, 65761346 (L40S) and `pb-e3` 65761348 (RTX 6000 Ada). `pb-x` 65753923 is destroyed ($0.39):
+  it ran the home-regime check and the top-k alone rows.
+- Postmortems written and indexed for every run fetched so far (19). Waiting: the runs still on machines.
+- Money: credit $199.80 at 01:36 UTC. About $9 an hour is rented now; about $12 spent by 04:00. Cap $40.
 
 ## Next three actions
 
-1. Read `pb-b1`'s check (M1's peak memory and step time decide stage C's card); rent stage C.
-2. Fetch each machine as it finishes (`fleet.py fetch`, then `destroy --finished`); digest and postmortem per run.
-3. Stage E for any arm that is close (`derive_published.py e`); then the report section and the tables.
+1. `pb-a`: fetch R1 with BOS and the band shares; then the single-precision error-term check of R1 (the bfloat16
+   one gives 4.0e-4 nats, not zero) and M1 at 256 on seed 1.
+2. Fetch each machine as it finishes (`ops/fetch_mine.sh` in the scratchpad: the stock fetch times out on the
+   2,000 plot files shipped with the commit), verify its expected files (`ops/verify.py`), destroy it; digest,
+   postmortem, index line per run.
+3. M1's divergence test on each run's log; the report section in `reports/2026-12-12-consolidated-results.md`
+   from `scripts/published_tables.py --write`; the final state and commit.
 
-B, C and D run side by side. The brief's order guards a stop for money; the whole plan is estimated at $15 to $22
-against a cap of $40, so no table can be left half done by the cap.
-
-Added to the brief's run list, to fill its main table: the paper's top-k alone row at the four budgets with its
-checkpoint kept (`il06-topk-alone-ck-*`, nothing trained), so that its benchmarks can be scored. Not yet launched.
+Added to the brief's run list: the paper's top-k alone row at the four budgets with its checkpoint kept (for its
+benchmark scores; 64 and 128 reproduce the reported 2.6327 and 1.4917 exactly), and M3 (P) at the report's three
+bands as a check of the implementation. Both without training, on `pb-x`.
 
 ## Rules in force that differ from the skill
 

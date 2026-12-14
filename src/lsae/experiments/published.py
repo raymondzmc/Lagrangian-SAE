@@ -33,31 +33,71 @@ ARMS = {"rank1": "topk-rcorr-rank1-fresh-b1-lr0.0001", "distilled": "topk-distil
         "band": "band-alone", "band_corrected": "band-rcorr-fresh-b1-lr0.0001",
         "tuned": "topk-rcorr-fresh-b1-lr0.0001", "method": "joint-cut-bw0.5-thr0.005-fresh-b1"}
 
-
-def name(arm: str, count: int, seed: int) -> str:
-    return f"{TEST}-{ARMS[arm]}-K{improve.k_for(TEST, count)}-s{seed}"
-
-
-def tuned(count: int, seed: int) -> dict:
-    """The tuned top-k + trained correction run, exactly as reported (``configs/improve-ref`` and its neighbours)."""
-    base = improve.baseline(TEST, improve.k_for(TEST, count), seed, RATE)
-    return improve.named(improve.fresh(improve.at_level(base, 1)), improve.curve_arm("topk-rcorr", 1, RATE))
+# The same baselines on Qwen3-1.7B and Qwen3-8B (14 Dec): each model's own tuned top-k + trained correction run is
+# what every arm is built from. Qwen3-1.7B: top-k's rate by count, as chosen on validation there. Qwen3-8B: the
+# stable recipe of the cluster's runs (3e-5, gradient norm clipped at 10, the frozen model in half precision).
+TESTS = ("il06", "il17", "il8")
+MODEL = {"il06": "Qwen3-0.6B", "il17": "Qwen3-1.7B", "il8": "Qwen3-8B"}
+LARGE_CONTEXTS = 20000               # the contexts the cluster's Qwen3-8B runs read
+STUDENT_DEVICES = {"il8": 4}         # M1: the cards the trained copy of the model is spread over (160 GB for Qwen3-8B)
 
 
-def rank1(count: int, seed: int) -> dict:
-    c = tuned(count, seed)
+def tuned_rate(test: str, count: int) -> float:
+    return {"il06": RATE, "il17": improve.RATE17[count], "il8": improve.LARGE_RATE["il8"]}[test] if test != "il17" else improve.RATE17[count]
+
+
+def _arm(test: str, count: int, key: str) -> str:
+    """An arm's name on a model: the tuned arm's and the method's are the reported runs'; a baseline's is the tuned
+    arm's with its own tag in place of ``topk-rcorr``."""
+    if test == "il06":
+        return ARMS[key]
+    rate = tuned_rate(test, count)
+    clip = "-clip10" if test == "il8" else ""
+    if key == "tuned":
+        return improve.curve_arm("topk-rcorr", 1, rate) + clip
+    if key == "method":
+        return ("joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10" if test == "il8" else "joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05")
+    if key == "rank1":
+        return improve.curve_arm("topk-rcorr-rank1", 1, rate) + clip
+    if key == "band_corrected":
+        return improve.curve_arm("band-rcorr", 1, rate) + clip
+    return {"distilled": ARMS["distilled"], "band": ARMS["band"]}[key]
+
+
+def name(arm: str, count: int, seed: int, test: str = TEST) -> str:
+    return f"{test}-{_arm(test, count, arm)}-K{improve.k_for(test, count)}-s{seed}"
+
+
+def tuned(count: int, seed: int, test: str = TEST) -> dict:
+    """The tuned top-k + trained correction run of a model, exactly as reported (``configs/improve-ref`` and its
+    neighbours for Qwen3-0.6B, ``improve.topk17_rest`` and ``edge_seeds`` for Qwen3-1.7B, the cluster's stable
+    recipe for Qwen3-8B)."""
+    if test == "il06":
+        base = improve.baseline(test, improve.k_for(test, count), seed, RATE)
+        return improve.named(improve.fresh(improve.at_level(base, 1)), improve.curve_arm("topk-rcorr", 1, RATE))
+    if test == "il17":
+        rate = improve.RATE17[count]
+        return improve.named(improve.fresh(improve.baseline(test, improve.k_for(test, count), seed, rate)), improve.curve_arm("topk-rcorr", 1, rate))
+    runs = improve.large_configs(test, LARGE_CONTEXTS, (seed,), (count,), recipe="stable")
+    return next(c for c in runs if c["run"]["arm"].startswith("topk-rcorr"))
+
+
+def rank1(count: int, seed: int, test: str = TEST) -> dict:
+    c = tuned(count, seed, test)
     c["trainable"]["correction"] = "recon_skip_rank1"
-    return improve.named(c, ARMS["rank1"])
+    return improve.named(c, _arm(test, count, "rank1"))
 
 
-def distilled(count: int, seed: int, rate: float = WEIGHT_RATE) -> dict:
+def distilled(count: int, seed: int, rate: float = WEIGHT_RATE, test: str = TEST) -> dict:
     """Adam at weight decay 0 (which is AdamW's step there), ``rate`` after 200 warm-up updates and then constant,
     gradient norm clipped at 1. The probe keeps no copies of what is trained (0.75 billion numbers here), and no
     snapshots are kept: each would hold the whole model."""
-    c = tuned(count, seed)
+    c = tuned(count, seed, test)
     k = c["trainable"]["mask"]["k"]
     c["trainable"] = {"kind": "neuron_mask", "calibration_batches": c["trainable"]["calibration_batches"], "off_value": "zero",
                       "mask": {"kind": "topk_layer", "k": k, "score": "absolute"}, "train": "weights"}
+    if test in STUDENT_DEVICES:
+        c["trainable"]["student_devices"] = STUDENT_DEVICES[test]
     c["optim"].update({"lr": rate, "schedule": "cosine", "warmup_steps": WEIGHT_WARMUP, "min_lr_factor": 1.0,
                        "max_grad_norm": WEIGHT_CLIP, "fused": True})
     c["log"]["probe"]["lean"] = True
@@ -65,22 +105,75 @@ def distilled(count: int, seed: int, rate: float = WEIGHT_RATE) -> dict:
     return improve.named(c, improve.curve_arm("topk-distil", 1, rate))
 
 
-def band(count: int, seed: int, corrected: bool) -> dict:
+def band(count: int, seed: int, corrected: bool, test: str = TEST) -> dict:
     """The band mask at this count: every neuron's band from its ``f / 2`` to its ``1 - f / 2`` percentile with
     ``f = count / d_mlp``, on the first 500 contexts of the run's training order; inside its band a neuron takes its
     mean over the same contexts. ``corrected``: with the trained correction, everything else the tuned arm's. Without:
     nothing is trained and the run is scored only (the same pool of contexts, so the same 500 as the corrected run
     of this seed)."""
-    c = tuned(count, seed)
-    c["trainable"]["mask"] = {"kind": "band", "initial_active": float(improve.k_for(TEST, count))}
+    c = tuned(count, seed, test)
+    c["trainable"]["mask"] = {"kind": "band", "initial_active": float(improve.k_for(test, count))}
     c["trainable"]["calibration_contexts"] = CALIBRATION_CONTEXTS
     c["trainable"]["calibration_batches"] = math.ceil(CALIBRATION_CONTEXTS / c["data"]["batch_contexts"])  # not read
     if corrected:
-        return improve.named(c, ARMS["band_corrected"])
+        return improve.named(c, _arm(test, count, "band_corrected"))
     del c["trainable"]["correction"], c["trainable"]["train"]
+    c["trainable"].pop("slice_gradients", None)
     c["optim"].update({"train_contexts": 0, "repeat": False})
     c["log"].update({"validate_at": [], "snapshot_at": []})
     return improve.named(c, ARMS["band"])
+
+
+def alone_on(count: int, test: str) -> dict:
+    """Top-k alone on a larger model (nothing trained, dropped neurons at their mean), scored for the tables' row:
+    the tuned arm of that model with its correction taken off and no steps."""
+    c = tuned(count, SEED, test)
+    del c["trainable"]["correction"], c["trainable"]["train"]
+    c["trainable"].pop("slice_gradients", None)
+    c["optim"].update({"train_contexts": 0, "repeat": False})
+    c["log"].update({"validate_at": [], "snapshot_at": []})
+    return improve.named(c, "topk-alone-ck")
+
+
+def model_configs(test: str) -> dict[str, list[dict]]:
+    """Every run of the published baselines on a larger model, by arm: what Qwen3-0.6B ended with (three seeds of
+    M1 and M2 at the four budgets, seed 42 of M3 as published and with the correction), and top-k alone."""
+    return {"band": [band(c, SEED, False, test) for c in COUNTS],
+            "alone": [alone_on(c, test) for c in COUNTS],
+            "band_corrected": [band(c, SEED, True, test) for c in COUNTS],
+            "rank1": [rank1(c, s, test) for s in SEEDS for c in (64, 128, 32, 256)],
+            "distilled": [distilled(c, s, test=test) for s in SEEDS for c in (64, 128, 32, 256)]}
+
+
+def spread_check() -> list[dict]:
+    """M1 on one card against the same run spread over four (Qwen3-1.7B, 128 a layer, 60 steps): the two must give
+    the same training curve, since only where each layer sits differs."""
+    out = []
+    for devices in (1, 4):
+        c = model_checks("il17")[1]
+        c["trainable"]["student_devices"] = devices
+        c["run"]["name"] = c["run"]["name"].replace("-check-", f"-check-on{devices}-")
+        out.append(c)
+    return out
+
+
+def model_checks(test: str) -> list[dict]:
+    """The full-size check on a larger model: 60 steps of each trained arm at 128 a layer and the band mask alone,
+    scored on a few contexts."""
+    out = []
+    for c in (rank1(128, SEED, test), distilled(128, SEED, test=test), band(128, SEED, True, test), band(128, SEED, False, test)):
+        trained = c["optim"]["train_contexts"] > 0
+        c = improve.shortened(c, 60)
+        if not trained:
+            c["optim"]["train_contexts"] = 0
+            c["log"].update({"validate_at": [], "snapshot_at": []})
+        else:
+            c["log"]["snapshot_at"] = []
+        c["eval"]["contexts"] = 16
+        c["eval"]["matched"]["contexts"] = 16
+        c["log"]["probe"]["final_rows"] = [c["log"]["probe"]["final_rows"][0], c["log"]["probe"]["final_rows"][0] + 16]
+        out.append(c)
+    return out
 
 
 def alone(count: int, arm: str = "topk-alone-ck") -> dict:

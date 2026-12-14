@@ -126,7 +126,15 @@ class NeuronMask(nn.Module):
         if cfg.train == "weights":
             # the student: a copy of the model whose weights this run trains under the mask (a submodule, so it is
             # trained and saved); ``self.model`` stays the frozen teacher
-            self.student = copy.deepcopy(model)
+            # in single precision whatever the frozen model is held in: a rate of 1e-5 is under half precision's steps
+            self.student = copy.deepcopy(model).float()
+            if hasattr(self.student.cfg, "dtype"):
+                self.student.cfg.dtype = torch.float32
+            if cfg.student_devices > 1:
+                if model.cfg.n_layers % cfg.student_devices:
+                    raise ValueError(f"student_devices must divide the model's {model.cfg.n_layers} layers")
+                self.student.cfg.n_devices = cfg.student_devices
+                self._spread()
             for parameter in self.student.parameters():
                 parameter.requires_grad_(True)
         if cfg.correction is not None:
@@ -177,6 +185,33 @@ class NeuronMask(nn.Module):
         self.gate_scale = 1.0
 
     REMIXED = ("recon_skip", "recon", "recon_skip_rank1")   # the forms with the re-mixing matrix
+
+    def _spread(self) -> None:
+        """Put the trained copy's blocks where the library's forward pass sends the residual stream (block ``i`` on
+        card ``i // (layers / cards)``), the embedding with the first block and the final norm and unembedding with
+        the last. On a machine without that many cards (a unit test, the laptop) everything stays where it is."""
+        from transformer_lens.utilities import devices
+
+        student = self.student
+        if torch.device(student.cfg.device).type != "cuda" or torch.cuda.device_count() < student.cfg.n_devices:
+            student.cfg.n_devices = 1
+            return
+        first = devices.get_device_for_block_index(0, student.cfg)
+        last = devices.get_device_for_block_index(student.cfg.n_layers - 1, student.cfg)
+        student.embed.to(first)
+        student.hook_embed.to(first)
+        for index, block in enumerate(student.blocks):
+            block.to(devices.get_device_for_block_index(index, student.cfg))
+        if hasattr(student, "ln_final"):
+            student.ln_final.to(last)
+        student.unembed.to(last)
+
+    def to(self, *args, **kwargs):
+        out = super().to(*args, **kwargs)
+        if self.cfg.train == "weights" and self.cfg.student_devices > 1:
+            self.student.cfg.n_devices = self.cfg.student_devices
+            self._spread()             # moving the module gathers the copy on one card: spread it again
+        return out
 
     @property
     def model(self):
@@ -628,15 +663,17 @@ class NeuronMask(nn.Module):
         pooled = self._pooled(tokens) if self.cfg.mask.kind == "topk_pooled" else None
         counts, kept = [], []
 
+        home = self.baseline.device      # a trained copy spread over several cards hands each layer's activations over
+
         def mask(layer: int, acts: torch.Tensor) -> torch.Tensor:
-            out, count, keep = self._mask_layer(layer, acts, pooled, training,
+            out, count, keep = self._mask_layer(layer, acts.to(home), pooled, training,
                                                 None if patched is None else patched[:, :, layer])
             counts.append(count)
             kept.append(keep)
-            return out
+            return out.to(acts.device)
 
         correct = self._correct if self.cfg.correction is not None else None
-        logits = forward(self.masked_model, tokens, mlp_post=mask, mlp_out=correct).logits
+        logits = forward(self.masked_model, tokens, mlp_post=mask, mlp_out=correct).logits.to(home)
         return logits, counts, kept
 
     def _matrix(self, name: str, layer: int) -> torch.Tensor:

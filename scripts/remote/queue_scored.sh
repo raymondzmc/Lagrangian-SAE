@@ -8,9 +8,14 @@
 #   bash scripts/remote/queue_scored.sh [--quick] configs/published-baselines/<a>.yaml ...
 #
 # --quick: the full-size check; the benchmarks are scored on a few rows of everything (quick-behaviour.json).
+# LSAE_PYTHON: the interpreter (.venv/bin/python on a rented machine; "python" in a cluster job, whose environment
+# is built in the job's own folder). LSAE_BATCH_TOKENS: padded tokens a benchmark batch (4096 for Qwen3-8B); a
+# scoring that fails is tried once more at a quarter of it.
 set -uo pipefail
 # shellcheck source=scripts/remote/threads.sh
 source "$(dirname "$0")/threads.sh"
+py="${LSAE_PYTHON:-.venv/bin/python}"
+tokens="${LSAE_BATCH_TOKENS:-8192}"
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 mkdir -p logs
@@ -18,12 +23,12 @@ quick=""; scored="behaviour.json"
 if [ "${1:-}" = "--quick" ]; then quick="--quick"; scored="quick-behaviour.json"; shift; fi
 for config in "$@"; do
   name="$(basename "$config" .yaml)"
-  model="$(.venv/bin/python -c "import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))['model']['name'])" "$config")"
+  model="$($py -c "import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))['model']['name'])" "$config")"
   if [ -f "runs/$name/final.json" ]; then
     echo "$(stamp) skip $name"
   else
     echo "$(stamp) start $name"
-    if .venv/bin/python -m lsae.run "$config" > "logs/$name.log" 2>&1; then
+    if $py -m lsae.run "$config" > "logs/$name.log" 2>&1; then
       echo "$(stamp) done $name"
     else
       echo "$(stamp) FAILED $name"
@@ -33,9 +38,12 @@ for config in "$@"; do
   if [ ! -f "runs/$name/$scored" ]; then
     echo "$(stamp) start $name behaviour"
     # shellcheck disable=SC2086
-    if .venv/bin/python scripts/behaviour.py --model "$model" --reuse-scale --reference-cache data/behaviour $quick "runs/$name" \
+    if $py scripts/behaviour.py --model "$model" --reuse-scale --reference-cache data/behaviour --batch-tokens "$tokens" $quick "runs/$name" \
         > "logs/$name.behaviour.log" 2>&1; then
       echo "$(stamp) done $name behaviour"
+    elif $py scripts/behaviour.py --model "$model" --reuse-scale --reference-cache data/behaviour --batch-tokens "$((tokens / 4))" $quick "runs/$name" \
+        > "logs/$name.behaviour2.log" 2>&1; then
+      echo "$(stamp) done $name behaviour (at $((tokens / 4)) tokens a batch)"
     else
       echo "$(stamp) FAILED $name behaviour"
     fi

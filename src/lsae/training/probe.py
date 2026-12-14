@@ -278,8 +278,12 @@ class Probe:
         counts, kept = [], []
         tally = {key: [] for key in ("topk_both", "topk_either", "inside", "kept")}
 
+        home = mask.baseline.device      # a trained copy spread over several cards hands each layer over
+
         def mask_layer(layer: int, acts: torch.Tensor) -> torch.Tensor:
+            there, acts = acts.device, acts.to(home)
             out, count, keep = mask._mask_layer(layer, acts, pooled, training=False)
+            out = out.to(there)
             keep, count = keep[:, first:], count[:, first:]
             magnitude = (acts[:, first:] - mask.baseline[layer]).abs()
             top = torch.zeros_like(keep).scatter_(-1, magnitude.topk(uniform, dim=-1).indices, True)
@@ -297,6 +301,7 @@ class Probe:
 
         def correct(layer: int, mlp_in: torch.Tensor, written: torch.Tensor) -> torch.Tensor:
             form = mask.cfg.correction
+            there, written, mlp_in = written.device, written.to(home), mlp_in.to(home)
             neurons, offset = (written - self.constant[layer])[:, first:], self.constant[layer]
             bypass = None
             if form in mask.REMIXED:
@@ -310,10 +315,10 @@ class Probe:
             parts["neurons"].append(float(neurons.norm(dim=-1).mean()))
             parts["bypass"].append(0.0 if bypass is None else float(bypass.norm(dim=-1).mean()))
             parts["offset"].append(float(offset.norm()))
-            return written if form is None else mask._correct(layer, mlp_in, written)
+            return (written if form is None else mask._correct(layer, mlp_in, written)).to(there)
 
         # the model the mask sits in: the frozen one, or the trained copy of a run that trains the weights
-        kl = self._kl(clean, forward(mask.masked_model, self.tokens, mlp_post=mask_layer, mlp_out=correct).logits)
+        kl = self._kl(clean, forward(mask.masked_model, self.tokens, mlp_post=mask_layer, mlp_out=correct).logits.to(clean.device))
         self.add(step, "validation_kl", kl.mean())
         total = torch.stack(counts).sum(0)
         self.add(step, "active_count", total.mean())

@@ -5,6 +5,8 @@
     python scripts/derive_published.py e           the extra seeds of the arms that came close (reads runs/)
     python scripts/derive_published.py alone       the paper's top-k alone row at the four budgets, checkpoint kept, for its benchmarks
     python scripts/derive_published.py home        M3 as published at the Goodfire report's own three bands: a check, no table row
+    python scripts/derive_published.py model il17|il8    every run of the baselines on Qwen3-1.7B or Qwen3-8B -> configs/published-baselines-<test>/,
+                                                   its full-size check, and M1 on one card against four (il17) -> configs/published-baselines-check/
     python scripts/derive_published.py fallback <run>    M1's one rerun at 3e-6, if that run diverged (reads its log)
 
 Configs and hypotheses already written are left as they are.
@@ -68,6 +70,25 @@ def hypothesis(config: dict) -> str:
             f"mask_alone: none\nprevious_best: {P.name('method', count, seed)}\n---\n## Hypothesis\n\n{why}\n\n## Predictions\n\n{lines}\n")
 
 
+LARGER = {"rank1": "within 2% of this model's top-k + trained correction on the three-seed mean, as on Qwen3-0.6B (within 0.6% there)",
+          "distilled": "near this model's top-k + trained correction (Qwen3-0.6B: 7% above it at 32 a layer, 4% below at 256) and above the method",
+          "band": "worse than top-k alone at this budget, as on Qwen3-0.6B",
+          "band_corrected": "10% to 20% above this model's top-k + trained correction (Qwen3-0.6B: 12% to 17%) and above the method",
+          "alone": "far above every trained arm; a reference row"}
+
+
+def larger_hypothesis(config: dict, arm: str, test: str) -> str:
+    """A run of the baselines on a larger model: the same change as on Qwen3-0.6B, and what that model's result
+    predicts for this one."""
+    count = round(config["eval"]["matched"]["target_l0"]) // improve.SETTINGS[test].n_layers
+    seed = config["run"]["seed"]
+    change = HYPOTHESES[arm][0]
+    return (f"---\nparent: {P.name('tuned', count, seed, test)}\nchange: {change}\nbaseline: {P.name('tuned', count, seed, test)}\n"
+            f"mask_alone: none\nprevious_best: {P.name('method', count, seed, test)}\n---\n## Hypothesis\n\n"
+            f"The published baselines carried from Qwen3-0.6B to {P.MODEL[test]}: the same arm, built from this model's tuned top-k + trained correction run.\n\n"
+            f"## Predictions\n\n- {LARGER[arm]}\n")
+
+
 def emit(configs: list[dict], out: Path, runs: Path, hypotheses: bool = True) -> None:
     written = 0
     for config in configs:
@@ -84,11 +105,21 @@ def emit(configs: list[dict], out: Path, runs: Path, hypotheses: bool = True) ->
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("what", choices=["checks", "a", "b", "c", "d", "e", "alone", "home", "fallback"])
-    parser.add_argument("run", nargs="?", help="with fallback: the M1 run to test")
+    parser.add_argument("what", choices=["checks", "a", "b", "c", "d", "e", "alone", "home", "fallback", "model"])
+    parser.add_argument("run", nargs="?", help="with fallback: the M1 run to test; with model: il17 or il8")
     parser.add_argument("--runs", type=Path, default=Path("runs"))
     args = parser.parse_args()
-    if args.what == "checks":
+    if args.what == "model":
+        test = args.run
+        for arm, configs in P.model_configs(test).items():
+            emit(configs, Path(f"configs/published-baselines-{test}"), args.runs, hypotheses=False)
+            for config in configs:
+                note = args.runs / config["run"]["name"] / "hypothesis.md"
+                if not note.exists():
+                    note.parent.mkdir(parents=True, exist_ok=True)
+                    note.write_text(larger_hypothesis(config, arm, test))
+        emit(P.model_checks(test) + (P.spread_check() if test == "il17" else []), CHECK, args.runs, hypotheses=False)
+    elif args.what == "checks":
         emit(P.checks(), CHECK, args.runs, hypotheses=False)
     elif args.what == "alone":
         emit(P.alone_configs(), OUT, args.runs)

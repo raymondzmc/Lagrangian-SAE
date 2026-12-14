@@ -542,6 +542,11 @@ class NeuronMaskSection(Strict):
     # model (the student, saved in its checkpoint); the model given to it stays frozen and is the teacher whose
     # next-token distribution the loss and every score are measured against.
     train: Literal["mask", "correction", "both", "weights"] = "mask"
+    # with ``train: weights`` on a model too large for one card (14 Dec; Qwen3-8B's trained copy, its gradients and
+    # Adam's two moments are about 160 GB): the trained copy's blocks are spread evenly over this many GPUs, the
+    # embedding on the first and the unembedding on the last. Only where each layer sits changes: the arithmetic is
+    # the single-card run's (checked on Qwen3-1.7B, one card against four).
+    student_devices: int = Field(1, ge=1)
     # one-run plan of 24 Nov: per threshold, the distance travelled and the number of reversals of its update, kept
     # in the state (and so in every snapshot)
     instrument: bool = False
@@ -570,6 +575,8 @@ class NeuronMaskSection(Strict):
     def _correction_to_train(self):
         if self.train in ("correction", "both") and self.correction is None:
             raise ValueError(f"train: {self.train} needs a correction")
+        if self.student_devices != 1 and self.train != "weights":
+            raise ValueError("student_devices spreads the trained copy of a run with train: weights")
         if self.train == "weights" and (self.correction is not None or self.loss != "kl"):
             raise ValueError("train: weights trains the model's own weights on the KL; it takes no correction")
         if self.mask.kind == "band" and self.train not in ("mask", "correction"):

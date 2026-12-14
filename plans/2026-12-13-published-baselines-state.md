@@ -1,44 +1,32 @@
-# Published baselines: state (14 Dec 2026, 04:00 UTC)
+# Published baselines: state (14 Dec 2026, 05:10 UTC): done
 
 Brief: `2026-12-13-published-baselines.md` (the 17:35 PT revision). Goal set by the lead author on 13 Dec: run the
-plan to the end of stage E, so that the full Qwen3-0.6B results exist.
+plan to the end of stage E, so that the full Qwen3-0.6B results exist. Report: the section "Published baselines on
+Qwen3-0.6B" of `reports/2026-12-12-consolidated-results.md`.
 
 ## Where it stands
 
-- **Stage A: done but for R1 with a leading BOS** (running on `pb-a`). M3 (P) at the four budgets: 5.43, 4.75, 3.44,
-  1.73 nats with each layer at K, worse than top-k alone (3.85, 2.63, 1.49, 0.80). At the Goodfire report's own P25
-  to P75 band it costs 0.12 nats, so the rule is implemented as described and fails only this far out. R1 without
-  BOS: 3.44 nats on its own checkpoint; its loading matches the model card (116 active features in total, 19.5%
-  unexplained variance).
-- **Stage B (M2): 6 of 12 runs in.** Seed 42: 0.5430, 0.4396, 0.3313 (two seeds), 0.2514 at 32 to 256, within 3% of
-  top-k + trained correction either way.
-- **Stage C (M1): 4 of 8 in.** 64 a layer on three seeds: 0.4459 (the method beats it by the rule, -18.5%); 128 on
-  seed 42: 0.3324. It ends where top-k + trained correction ends. It needs 31 GB, so it runs on L40S cards.
-- **Stage D (M3 (C)): 2 of 4 in.** 0.4779 at 64 and 0.3859 at 128 on seed 42 (each layer at K).
-- **Stage E: decided.** M1 is close (24.7% above the method at 64 on seed 42; the line is 25%): its seeds 0 and 1
-  at 32 and 256 are running (`pb-e1` to `pb-e3`; the fourth goes on `pb-a`). M3 (C) is not close (34% and 37%
-  above at 64 and 128): no more seeds.
-- Machines up (14 Dec, UTC): `pb-a` 65745917 L40S (R1 with BOS, then the band-share diagnostic); `pb-b1` to `pb-b4`
-  65747758, 65748423, 65748430, 65748438 (M2, second and third runs); `pb-c1` to `pb-c4` 65752306, 65752309,
-  65752311, 65752322 (M1, second runs); `pb-d1`, `pb-d2` 65748450, 65748458 (M3 (C) at 32 and 256); `pb-e1`,
-  `pb-e2` 65761342, 65761346 (L40S) and `pb-e3` 65761348 (RTX 6000 Ada). `pb-x` 65753923 is destroyed ($0.39):
-  it ran the home-regime check and the top-k alone rows.
-- Postmortems written and indexed for every run fetched so far (19). Waiting: the runs still on machines.
-- Money: credit $199.80 at 01:36 UTC. About $9 an hour is rented now; about $12 spent by 04:00. Cap $40.
+- Every stage is finished: 32 runs of the plan (M3 (P) 4, M2 12, M1 12 with stage E's 4, M3 (C) 4), R1 without
+  and with a leading BOS, and three additions without training (top-k alone with its checkpoint at the four
+  budgets, M3 (P) at the Goodfire report's three bands, R1's error-term check in single precision). Each run has
+  its benchmark scores, digest, postmortem and index line.
+- Test KL, 32 / 64 / 128 / 256 a layer: the method 0.4557 / 0.3632 / 0.2856 / 0.2252; top-k + trained correction
+  0.5455 / 0.4310 / 0.3317 / 0.2539; M2 0.5437 / 0.4333 / 0.3306 / 0.2544; M1 0.5857 / 0.4459 / 0.3331 / 0.2443
+  (three seeds each); M3 (C) 0.6121 / 0.4779 / 0.3859 / 0.2927 and M3 (P) 5.43 / 4.75 / 3.44 / 1.73 (seed 42, each
+  layer at K); R1 3.44 nats (5.20 with BOS) on its own checkpoint. No baseline is below the method in any seed.
+- Stage E: M1 was close (24.7% above the method at 64 on seed 42), so its seeds 0 and 1 at 32 and 256 ran; M3 (C)
+  was not (34% and 37% above), so it has seed 42 only. No M1 run diverged by the brief's test.
+- No machine is listed. Credit $181.39 of $199.80: $18.41 spent, cap $40.
 
-## Next three actions
+## Open, for the lead author
 
-1. `pb-a`: fetch R1 with BOS and the band shares; then the single-precision error-term check of R1 (the bfloat16
-   one gives 4.0e-4 nats, not zero) and M1 at 256 on seed 1.
-2. Fetch each machine as it finishes (`ops/fetch_mine.sh` in the scratchpad: the stock fetch times out on the
-   2,000 plot files shipped with the commit), verify its expected files (`ops/verify.py`), destroy it; digest,
-   postmortem, index line per run.
-3. M1's divergence test on each run's log; the report section in `reports/2026-12-12-consolidated-results.md`
-   from `scripts/published_tables.py --write`; the final state and commit.
-
-Added to the brief's run list: the paper's top-k alone row at the four budgets with its checkpoint kept (for its
-benchmark scores; 64 and 128 reproduce the reported 2.6327 and 1.4917 exactly), and M3 (P) at the report's three
-bands as a check of the implementation. Both without training, on `pb-x`.
+1. Which baselines go to Qwen3-1.7B and the larger models (the report has one line on each). M1 needs 31 GB on
+   Qwen3-0.6B and would not fit one 80 GB card on Qwen3-8B as built.
+2. M3 is scored two ways (each layer at K, and the total at K as every other threshold arm is); which goes in the
+   paper. They differ by 1% to 5%.
+3. M2's row rests on our reading of a term the source gives no formula for; a third reading exists and was not run.
+4. The settings table is in the report, ready for the paper's appendix; nothing was added to the paper.
+5. Nothing is pushed: the commits are on `rewrite/pipeline` locally.
 
 ## Rules in force that differ from the skill
 

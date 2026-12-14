@@ -9,6 +9,7 @@ The same document with its three figures (the method diagram, the differences fr
 - We learn which MLP neurons of a language model to keep at each token, under a budget on their number, together with a small linear correction. The aim is a sparse version of the model that uses its own neurons as the units of analysis and stays close to the original.
 - Measured by KL divergence from the original model, the method is lower than both baselines in every seed, at every setting, on four models (Qwen3-0.6B, 1.7B, 8B and 14B). On three-seed means it is 8% to 17% below top-k and 1% to 12% below an untrained per-layer cut-off.
 - Public dictionaries trained on reconstruction are far from this regime when every layer is replaced (8.6 and 11.7 nats against 0.46 to 0.72 for our arms).
+- Four published baselines were added on Qwen3-0.6B on 14 December (all weights trained under top-k; a rank-1 term on the correction; a percentile-band mask; released cross-layer transcoders). None is below the method in KL at any budget or seed; the section "Published baselines on Qwen3-0.6B" has the tables.
 - On downstream tasks the picture is weak. At an equal number of neurons the method is usually ahead, but on the two small models the advantage disappears once KL is matched. We do not yet have a task that shows a benefit beyond what the lower KL already explains, and we need one.
 
 ## Motivation
@@ -69,6 +70,366 @@ Read as a Pareto curve (KL against neurons per layer), the method reaches the KL
 
 The Qwen3-8B and Qwen3-14B runs came from the co-author's cluster (72 of 72 runs finished, none failed).
 
+## Published baselines on Qwen3-0.6B
+
+14 December 2026. Four baselines from published work on the neuron basis, run on Qwen3-0.6B only, so that the lead author can choose which to carry to the other models. The task is `plans/2026-12-13-published-baselines.md`; its state file beside it holds the predictions written before any run. The tables in this section are written by `scripts/published_tables.py` from the run files.
+
+- **No baseline is below the method in test KL**, at any of the four budgets or in any seed. On benchmarks it is not ahead everywhere: at 256 a layer, on the two seeds both were scored on, M1 is ahead of the method on ARC-Easy (1.8 points) and MMLU (2.2 points), as top-k + trained correction already was there (1.4 and 0.3 points).
+- **M2 (the rank-1 term) is top-k + trained correction again.** Its three-seed means are within 0.6% of that arm's at every budget (0.5437, 0.4333, 0.3306, 0.2544 against 0.5455, 0.4310, 0.3317, 0.2539). The method's lead over it is its lead over top-k: 16.2%, 16.2%, 13.6% and 11.5%.
+- **M1 (every weight trained) ends near top-k + trained correction**, with thirteen times the trained numbers: 0.5857, 0.4459, 0.3331, 0.2443 on three seeds, which is 7.4% and 3.5% above that arm at 32 and 64, level with it at 128, and 3.8% below it at 256. The method is 22.2%, 18.5%, 14.3% and 7.8% below M1, in every seed.
+- **M3 as published is worse than top-k alone** at every budget (5.43, 4.75, 3.44, 1.73 nats against 3.85, 2.63, 1.49, 0.80). The implementation behaves as its source describes where the source uses it: at the P25 to P75 band it costs 0.12 nats. With our trained correction it is 0.6121, 0.4779, 0.3859, 0.2927 (seed 42), 12% to 17% above top-k + trained correction of the same seed and 31% to 37% above the method.
+- **R1 (released cross-layer transcoders) is 3.44 nats** on its own checkpoint with every MLP replaced and no error term (5.20 with a leading BOS), with benchmark accuracy near chance. A reference row only.
+- By the existing rule (lower in every seed and at least 15% lower on the mean) the method beats M1 and M2 at 32 and 64 a layer. At 128 and 256 it is lower in every seed and under the 15% line, as it is against top-k + trained correction.
+
+### What was run
+
+| | Baseline | Source | Label on its rows | Runs |
+|---|---|---|---|---|
+| M1 | Top-k with every weight of the model trained on the KL from a frozen copy | Goodfire report, "Fine-tuning for performance recovery" (the distillation stage) | weights trained | three seeds at each budget (seeds 0 and 1 at 32 and 256 were added in stage E, because M1 came close) |
+| M2 | Top-k + trained correction with the rank-1 term | Shabalin and Piotrowski, appendix A.1, "recon+skip+rank1" | our reading of the rank-1 form | three seeds at each budget |
+| M3 (P) | Percentile-band mask, nothing trained | Goodfire report, sparsity section | as published | seed 42 at each budget |
+| M3 (C) | The same mask with our trained correction | the pairing is ours | + trained correction (our pairing) | seed 42 at each budget (not close, so no more seeds) |
+| R1 | Cross-layer transcoders as released, every MLP replaced, no error term | BluelightAI, `bluelightai/clt-qwen3-0.6b-base-20k` | reference: different checkpoint, count not matched | scored without and with a leading BOS |
+
+Every trained arm read the same 40,000 contexts once, 8 contexts an update (5,000 updates, 10.2M tokens), in the order of the reported run of the same seed. Nothing about the method, its configs or the scoring routine was changed.
+
+<!-- generated by scripts/published_tables.py main: start -->
+### Test KL and benchmark scores, by budget
+
+Mean over the seeds run; a bracket names the seeds when they are not all three (42, 0, 1). KL, loss increase and top-1 agreement: 2,000 test contexts at exactly K. ARC-Easy, HellaSwag, MMLU: accuracy. IOI, MCQA: the logit difference kept, as a share of the unmodified model's.
+
+**32 neurons a layer**
+
+| Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Top-k alone | nothing trained | 0 | 3.8514 [42] | 3.4911 [42] | 0.179 [42] | 0.315 [42] | 0.270 [42] | 0.219 [42] | -0.013 [42] | 0.407 [42] |
+| Top-k + trained correction | re-mixing + bypass; tuned | 58,748,928 | 0.5455 | 0.3438 | 0.630 | 0.482 [0, 1] | 0.338 [0, 1] | 0.267 [0, 1] | 0.920 [0, 1] | 0.093 [0, 1] |
+| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 58,978,304 | 0.5437 | 0.3411 | 0.631 | 0.480 | 0.337 | 0.282 | 0.894 | 0.620 |
+| M3 (P): percentile-band mask | as published | 0 | 5.4296 [42] | 5.0124 [42] | 0.087 [42] | 0.306 [42] | 0.272 [42] | 0.227 [42] | -0.041 [42] | 0.160 [42] |
+| M3 (C): percentile-band mask | + trained correction (our pairing) | 58,748,928 | 0.6121 [42] | 0.4167 [42] | 0.610 [42] | 0.479 [42] | 0.345 [42] | 0.235 [42] | 0.798 [42] | 0.824 [42] |
+| M1: top-k + KL distillation of the weights | weights trained | 751,984,000 | 0.5857 | 0.3795 | 0.619 | 0.475 | 0.347 | 0.272 | 0.894 | 0.486 |
+| The method |  | 58,834,944 | 0.4557 | 0.2536 | 0.657 | 0.495 [0, 1] | 0.360 [0, 1] | 0.286 [0, 1] | 0.897 [0, 1] | 0.181 [0, 1] |
+| Unmodified model |  | 0 | 0 | 0 | 1 | 0.609 | 0.478 | 0.400 | 1 | 1 |
+
+**64 neurons a layer**
+
+| Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Top-k alone | nothing trained | 0 | 2.6327 [42] | 2.3455 [42] | 0.284 [42] | 0.341 [42] | 0.268 [42] | 0.223 [42] | 0.011 [42] | 0.459 [42] |
+| Top-k + trained correction | re-mixing + bypass; tuned | 58,748,928 | 0.4310 | 0.2371 | 0.667 | 0.509 | 0.371 | 0.301 | 0.896 | 0.759 |
+| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 58,978,304 | 0.4333 | 0.2377 | 0.666 | 0.501 | 0.363 | 0.303 | 0.945 | 0.441 |
+| M3 (P): percentile-band mask | as published | 0 | 4.7456 [42] | 4.3590 [42] | 0.123 [42] | 0.330 [42] | 0.294 [42] | 0.222 [42] | -0.003 [42] | -0.198 [42] |
+| M3 (C): percentile-band mask | + trained correction (our pairing) | 58,748,928 | 0.4779 [42] | 0.2857 [42] | 0.651 [42] | 0.523 [42] | 0.364 [42] | 0.268 [42] | 0.807 [42] | 1.078 [42] |
+| M1: top-k + KL distillation of the weights | weights trained | 751,984,000 | 0.4459 | 0.2462 | 0.661 | 0.513 | 0.378 | 0.293 | 0.898 | 0.621 |
+| The method |  | 58,834,944 | 0.3632 | 0.1684 | 0.689 | 0.528 | 0.379 | 0.303 | 0.888 | 0.335 |
+| Unmodified model |  | 0 | 0 | 0 | 1 | 0.609 | 0.478 | 0.400 | 1 | 1 |
+
+**128 neurons a layer**
+
+| Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Top-k alone | nothing trained | 0 | 1.4917 [42] | 1.2607 [42] | 0.420 [42] | 0.408 [42] | 0.317 [42] | 0.226 [42] | 0.147 [42] | -0.166 [42] |
+| Top-k + trained correction | re-mixing + bypass; tuned | 58,748,928 | 0.3317 | 0.1446 | 0.704 | 0.537 | 0.400 | 0.295 | 0.951 | 0.600 |
+| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 58,978,304 | 0.3306 | 0.1439 | 0.704 | 0.537 | 0.395 | 0.304 | 0.927 | 0.891 |
+| M3 (P): percentile-band mask | as published | 0 | 3.4381 [42] | 3.1235 [42] | 0.218 [42] | 0.376 [42] | 0.305 [42] | 0.220 [42] | 0.042 [42] | -0.336 [42] |
+| M3 (C): percentile-band mask | + trained correction (our pairing) | 58,748,928 | 0.3859 [42] | 0.2008 [42] | 0.682 [42] | 0.529 [42] | 0.391 [42] | 0.284 [42] | 0.857 [42] | 0.191 [42] |
+| M1: top-k + KL distillation of the weights | weights trained | 751,984,000 | 0.3331 | 0.1438 | 0.702 | 0.543 | 0.407 | 0.338 | 0.950 | 0.673 |
+| The method |  | 58,834,944 | 0.2856 | 0.1000 | 0.720 | 0.564 | 0.409 | 0.341 | 0.952 | 0.619 |
+| Unmodified model |  | 0 | 0 | 0 | 1 | 0.609 | 0.478 | 0.400 | 1 | 1 |
+
+**256 neurons a layer**
+
+| Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Top-k alone | nothing trained | 0 | 0.7997 [42] | 0.6074 [42] | 0.552 [42] | 0.487 [42] | 0.372 [42] | 0.243 [42] | 0.378 [42] | -0.520 [42] |
+| Top-k + trained correction | re-mixing + bypass; tuned | 58,748,928 | 0.2539 | 0.0779 | 0.737 | 0.577 [0, 1] | 0.424 [0, 1] | 0.344 [0, 1] | 0.962 [0, 1] | 0.902 [0, 1] |
+| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 58,978,304 | 0.2544 | 0.0772 | 0.737 | 0.571 | 0.410 | 0.355 | 0.954 | 0.725 |
+| M3 (P): percentile-band mask | as published | 0 | 1.7312 [42] | 1.5132 [42] | 0.406 [42] | 0.462 [42] | 0.348 [42] | 0.223 [42] | 0.111 [42] | 0.161 [42] |
+| M3 (C): percentile-band mask | + trained correction (our pairing) | 58,748,928 | 0.2927 [42] | 0.1194 [42] | 0.719 [42] | 0.566 [42] | 0.415 [42] | 0.341 [42] | 0.995 [42] | 0.290 [42] |
+| M1: top-k + KL distillation of the weights | weights trained | 751,984,000 | 0.2443 | 0.0702 | 0.741 | 0.578 | 0.425 | 0.369 | 0.884 | 0.916 |
+| The method |  | 58,834,944 | 0.2252 | 0.0523 | 0.750 | 0.564 [0, 1] | 0.425 [0, 1] | 0.341 [0, 1] | 0.962 [0, 1] | 0.916 [0, 1] |
+| Unmodified model |  | 0 | 0 | 0 | 1 | 0.609 | 0.478 | 0.400 | 1 | 1 |
+<!-- generated by scripts/published_tables.py main: end -->
+
+<!-- generated by scripts/published_tables.py against: start -->
+### The method against each baseline
+
+For an arm with three seeds: the method's difference in each seed (method less arm, over the arm), their mean, and the reading by the existing rule (lower in every seed and at least 15% lower on the mean = "beats"; otherwise the signed difference and no claim). For an arm with one seed: seed 42 against seed 42, no reading. Noise: 1.4% for one run, 2.9% for a three-seed mean.
+
+| Neurons a layer | Arm | Seeds | Arm, test KL | The method | Difference by seed | Mean of the differences | Reading |
+|---|---|---|---|---|---|---|---|
+| 32 | Top-k alone | 42 | 3.8514 | 0.4544 | -88.2% | -88.2% | one seed |
+| 32 | Top-k + trained correction | 42, 0, 1 | 0.5455 | 0.4557 | -16.0%, -15.8%, -17.5% | -16.5% | beats |
+| 32 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.5437 | 0.4557 | -16.3%, -15.6%, -16.7% | -16.2% | beats |
+| 32 | M3 (P): percentile-band mask | 42 | 5.4296 | 0.4544 | -91.6% | -91.6% | one seed |
+| 32 | M3 (C): percentile-band mask | 42 | 0.6121 | 0.4544 | -25.8% | -25.8% | one seed |
+| 32 | M1: top-k + KL distillation of the weights | 42, 0, 1 | 0.5857 | 0.4557 | -21.1%, -24.0%, -21.4% | -22.2% | beats |
+| 64 | Top-k alone | 42 | 2.6327 | 0.3573 | -86.4% | -86.4% | one seed |
+| 64 | Top-k + trained correction | 42, 0, 1 | 0.4310 | 0.3632 | -16.6%, -13.6%, -17.0% | -15.7% | beats |
+| 64 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.4333 | 0.3632 | -18.7%, -13.3%, -16.5% | -16.2% | beats |
+| 64 | M3 (P): percentile-band mask | 42 | 4.7456 | 0.3573 | -92.5% | -92.5% | one seed |
+| 64 | M3 (C): percentile-band mask | 42 | 0.4779 | 0.3573 | -25.2% | -25.2% | one seed |
+| 64 | M1: top-k + KL distillation of the weights | 42, 0, 1 | 0.4459 | 0.3632 | -19.8%, -16.4%, -19.4% | -18.5% | beats |
+| 128 | Top-k alone | 42 | 1.4917 | 0.2823 | -81.1% | -81.1% | one seed |
+| 128 | Top-k + trained correction | 42, 0, 1 | 0.3317 | 0.2856 | -14.6%, -13.7%, -13.4% | -13.9% | no claim |
+| 128 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.3306 | 0.2856 | -13.5%, -13.8%, -13.6% | -13.6% | no claim |
+| 128 | M3 (P): percentile-band mask | 42 | 3.4381 | 0.2823 | -91.8% | -91.8% | one seed |
+| 128 | M3 (C): percentile-band mask | 42 | 0.3859 | 0.2823 | -26.8% | -26.8% | one seed |
+| 128 | M1: top-k + KL distillation of the weights | 42, 0, 1 | 0.3331 | 0.2856 | -15.1%, -13.2%, -14.5% | -14.3% | no claim |
+| 256 | Top-k alone | 42 | 0.7997 | 0.2236 | -72.0% | -72.0% | one seed |
+| 256 | Top-k + trained correction | 42, 0, 1 | 0.2539 | 0.2252 | -12.8%, -9.6%, -11.5% | -11.3% | no claim |
+| 256 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.2544 | 0.2252 | -11.1%, -13.2%, -10.2% | -11.5% | no claim |
+| 256 | M3 (P): percentile-band mask | 42 | 1.7312 | 0.2236 | -87.1% | -87.1% | one seed |
+| 256 | M3 (C): percentile-band mask | 42 | 0.2927 | 0.2236 | -23.6% | -23.6% | one seed |
+| 256 | M1: top-k + KL distillation of the weights | 42, 0, 1 | 0.2443 | 0.2252 | -8.3%, -6.7%, -8.6% | -7.8% | no claim |
+<!-- generated by scripts/published_tables.py against: end -->
+
+<!-- generated by scripts/published_tables.py benchmarks: start -->
+### Benchmarks, the method against each baseline on the seeds both were scored on
+
+The method's accuracy less the arm's, in points, mean over the seeds in common (a bracket: the seeds). "Every seed": the method is ahead on that benchmark in each of them. The reported runs of the method and of top-k + trained correction kept no checkpoint at some settings, so the seeds in common are fewer than three there.
+
+| Neurons a layer | Arm | Seeds in common | ARC-Easy, points | HellaSwag, points | MMLU, points | Ahead in every seed on |
+|---|---|---|---|---|---|---|
+| 32 | Top-k + trained correction | 0, 1 | +1.3 | +2.3 | +1.9 | ARC-Easy, HellaSwag |
+| 32 | M2: top-k + trained correction with the rank-1 term | 0, 1 | +1.2 | +1.7 | +0.6 | ARC-Easy, HellaSwag |
+| 32 | M1: top-k + KL distillation of the weights | 0, 1 | +1.9 | +1.4 | +1.0 | ARC-Easy, HellaSwag |
+| 64 | Top-k alone | 42 | +18.6 | +10.8 | +10.5 | ARC-Easy, HellaSwag, MMLU |
+| 64 | Top-k + trained correction | 42, 0, 1 | +1.9 | +0.8 | +0.2 | ARC-Easy |
+| 64 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | +2.8 | +1.6 | +0.0 | ARC-Easy, HellaSwag |
+| 64 | M3 (P): percentile-band mask | 42 | +19.7 | +8.2 | +10.6 | ARC-Easy, HellaSwag, MMLU |
+| 64 | M3 (C): percentile-band mask | 42 | +0.5 | +1.2 | +6.0 | ARC-Easy, HellaSwag, MMLU |
+| 64 | M1: top-k + KL distillation of the weights | 42, 0, 1 | +1.6 | +0.1 | +1.0 | ARC-Easy |
+| 128 | Top-k alone | 42 | +15.8 | +8.8 | +10.0 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Top-k + trained correction | 42, 0, 1 | +2.7 | +0.9 | +4.6 | ARC-Easy, HellaSwag |
+| 128 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | +2.7 | +1.5 | +3.7 | ARC-Easy, HellaSwag, MMLU |
+| 128 | M3 (P): percentile-band mask | 42 | +19.0 | +10.0 | +10.6 | ARC-Easy, HellaSwag, MMLU |
+| 128 | M3 (C): percentile-band mask | 42 | +3.7 | +1.4 | +4.2 | ARC-Easy, HellaSwag, MMLU |
+| 128 | M1: top-k + KL distillation of the weights | 42, 0, 1 | +2.1 | +0.2 | +0.2 | ARC-Easy |
+| 256 | Top-k + trained correction | 0, 1 | -1.4 | +0.2 | -0.3 | none |
+| 256 | M2: top-k + trained correction with the rank-1 term | 0, 1 | -0.1 | +1.3 | -0.1 | HellaSwag |
+| 256 | M1: top-k + KL distillation of the weights | 0, 1 | -1.8 | +0.5 | -2.2 | none |
+<!-- generated by scripts/published_tables.py benchmarks: end -->
+
+<!-- generated by scripts/published_tables.py bands: start -->
+### M3: the count before any rescaling, and the two ways of scoring at exactly K
+
+"As fitted": the bands as calibrated on the unmodified model, every layer masked at once (and, for (C), as the correction was trained). "Each layer at K": one factor a layer on the band widths (the brief's rule for this arm; the benchmarks are scored there). "Total at K": one common factor, the routine every other threshold arm is scored by.
+
+| Neurons a layer | Arm | Seed | Count as fitted, a layer (smallest to largest layer) | KL as fitted | KL, each layer at K | KL, total at K | Common factor |
+|---|---|---|---|---|---|---|---|
+| 32 | M3 (P) | 42 | 27.8 (2.0 to 58.3) | 5.6940 | 5.4296 | 5.5981 | 0.958 |
+| 32 | M3 (C) | 42 | 38.4 (15.0 to 61.0) | 0.6045 | 0.6121 | 0.6276 | 1.064 |
+| 64 | M3 (P) | 42 | 52.3 (3.1 to 102.9) | 5.1729 | 4.7456 | 4.9675 | 0.937 |
+| 64 | M3 (C) | 42 | 78.3 (48.4 to 109.3) | 0.4638 | 0.4779 | 0.4891 | 1.079 |
+| 128 | M3 (P) | 42 | 104.0 (9.9 to 182.6) | 4.0169 | 3.4381 | 3.5655 | 0.932 |
+| 128 | M3 (C) | 42 | 167.1 (127.8 to 205.3) | 0.3579 | 0.3859 | 0.3909 | 1.121 |
+| 256 | M3 (P) | 42 | 217.2 (62.8 to 316.1) | 2.0439 | 1.7312 | 1.6642 | 0.938 |
+| 256 | M3 (C) | 42 | 327.6 (255.6 to 375.8) | 0.2648 | 0.2927 | 0.2953 | 1.133 |
+
+On the unmodified model's calibration tokens (the check of the fit):
+
+| Neurons a layer | Calibration tokens | Values beyond each edge | A neuron's kept share over the share asked for, lowest and highest | A layer's count, lowest and highest |
+|---|---|---|---|---|
+| 32 | 127,500 | 664 | 0.5067, 0.9999 | 31.99, 32.00 |
+| 64 | 127,500 | 1,328 | 0.5033, 0.9999 | 63.98, 63.99 |
+| 128 | 127,500 | 2,656 | 0.5016, 0.9999 | 127.97, 127.99 |
+| 256 | 127,500 | 5,312 | 0.5008, 0.9999 | 255.93, 255.98 |
+<!-- generated by scripts/published_tables.py bands: end -->
+
+<!-- generated by scripts/published_tables.py home: start -->
+### A check of the band mask where its source reports it
+
+M3 (P) at the Goodfire report's own three bands, nothing trained, as fitted (no rescaling). The report's numbers are for a 35B mixture-of-experts model on its own text and are set beside ours only to show the regime.
+
+| Band | Share of activations ablated | Count as fitted, a layer | Test KL as fitted | Loss increase | Top-1 agreement | The report: share ablated, KL, loss increase |
+|---|---|---|---|---|---|---|
+| P25 to P75 | 50% | 1493 of 3,072 | 0.1188 | 0.0292 | 0.814 | 49.7%, 0.033, 0.010 |
+| P10 to P90 | 80% | 560 of 3,072 | 0.6184 | 0.4685 | 0.616 | 78.6%, 0.088, 0.040 |
+| P5 to P95 | 90% | 265 of 3,072 | 1.5996 | 1.4147 | 0.434 | 88.8%, 0.162, 0.091 |
+
+How evenly the fitted bands keep their neurons, on the unmodified model's calibration tokens:
+
+| Neurons a layer | A neuron's kept share over the share asked for: lowest, 1st percentile, median, 99th, highest | Neurons more than 5% away, of 86,016 | A layer's count, lowest and highest |
+|---|---|---|---|
+| 32 | 0.507, 1.000, 1.000, 1.000, 1.000 | 1 | 31.99, 32.00 |
+| 64 | 0.503, 1.000, 1.000, 1.000, 1.000 | 1 | 63.98, 63.99 |
+| 128 | 0.502, 1.000, 1.000, 1.000, 1.000 | 1 | 127.97, 127.99 |
+| 256 | 0.501, 1.000, 1.000, 1.000, 1.000 | 1 | 255.93, 255.98 |
+<!-- generated by scripts/published_tables.py home: end -->
+
+<!-- generated by scripts/published_tables.py references: start -->
+### Reference rows: released transcoders, every MLP replaced, no error term
+
+Not matched to K and, for the cross-layer transcoders, on another checkpoint: no difference to the method is computed.
+
+| Reference | Checkpoint | Leading BOS | Features a layer | Active a layer | Active in total | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Per-layer transcoders (as already reported) | Qwen/Qwen3-0.6B | no | 163,840 | 44.6 | 1248 | 8.5959 | 8.2568 | 0.022 | 0.282 | 0.282 | 0.245 | -0.146 | -0.871 |
+| Per-layer transcoders (as already reported) | Qwen/Qwen3-0.6B | yes | 163,840 | 87.4 | 2447 | 8.8572 | 8.4755 | 0.009 | 0.265 | 0.263 | 0.244 | -0.146 | -0.871 |
+| R1: cross-layer transcoders (reference: different checkpoint, count not matched) | Qwen/Qwen3-0.6B-Base | no | 20,480 | 5.7 | 160 | 3.4389 | 3.4165 | 0.207 | 0.351 | 0.299 | 0.220 | -0.052 | 1.165 |
+| R1: cross-layer transcoders (reference: different checkpoint, count not matched) | Qwen/Qwen3-0.6B-Base | yes | 20,480 | 14.0 | 391 | 5.2003 | 5.1772 | 0.084 | 0.317 | 0.278 | 0.242 | -0.052 | 1.155 |
+
+- R1 without a leading BOS: with the error term on, KL 3.96e-04 and top-1 agreement 0.9919 on 64 contexts (transcoders in bfloat16, as scored). On the checkpoint's own inputs, unexplained variance 0.195 (0.129 to 0.373 by layer) and 4.2 active features a layer (116 in total); the model card states about 23% and about 115.
+  With the transcoders in single precision the same check gives KL 1.45e-08 and top-1 agreement 1.0000 on 16 contexts.
+- R1 with a leading BOS: with the error term on, KL 3.98e-04 and top-1 agreement 0.9909 on 64 contexts (transcoders in bfloat16, as scored). On the checkpoint's own inputs, unexplained variance 0.182 (0.112 to 0.370 by layer) and 4.2 active features a layer (116 in total); the model card states about 23% and about 115.
+  With the transcoders in single precision the same check gives KL 5.95e-07 and top-1 agreement 0.9998 on 16 contexts.
+- The cross-layer transcoders' checkpoint itself (Qwen/Qwen3-0.6B-Base), without a leading BOS: ARC-Easy 0.653, HellaSwag 0.560, MMLU 0.492.
+- The cross-layer transcoders' checkpoint itself (Qwen/Qwen3-0.6B-Base), with a leading BOS: ARC-Easy 0.689, HellaSwag 0.559, MMLU 0.500.
+<!-- generated by scripts/published_tables.py references: end -->
+
+<!-- generated by scripts/published_tables.py close: start -->
+### Close or not (seed 42, within 25% of the method at 64 or at 128 a layer)
+
+| Arm | 64 a layer | 128 a layer | Close |
+|---|---|---|---|
+| M2 | 0.4396 against 0.3573 (+23.0%) | 0.3262 against 0.2823 (+15.5%) | yes |
+| M1 | 0.4454 against 0.3573 (+24.6%) | 0.3324 against 0.2823 (+17.8%) | yes |
+| M3 (C) | 0.4779 / 0.4891 against 0.3573 (+33.7%) | 0.3859 / 0.3909 against 0.2823 (+36.7%) | no |
+<!-- generated by scripts/published_tables.py close: end -->
+
+### Is each one worth carrying to Qwen3-1.7B and the larger models
+
+| Baseline | How close it came to the method | Cost on Qwen3-0.6B | Trouble | Worth carrying |
+|---|---|---|---|---|
+| M1 | 8% to 29% above on three-seed means (the method is 8% to 22% below it); the nearest baseline at 256 | 12 runs, about an hour each on a 48 GB card: about $10 | Needs 31 GB on a 0.6B model (a second copy of the model, its gradients and optimiser state), and each checkpoint is the whole model. On Qwen3-8B and 14B it would not fit one 80 GB card as built | Yes, as the one baseline that trains something other than the correction; plan its memory first, and Qwen3-1.7B is the natural next step |
+| M2 | 13% to 19% above; within 0.6% of top-k + trained correction | 12 runs of 35 minutes on a 24 GB card: about $4 | None. The source gives no formula, so the row has to stay labelled as our reading | Little to gain: it would repeat the top-k + trained correction row on every model. One sentence and this table may be enough |
+| M3 (P) | 8 to 13 times the method's KL | 4 scorings, no training: under $1 | None. One neuron in 86,016 falls short of its share because of tied values | As a no-training row it is cheap on any model, but it says only that the rule was not built for 1% to 8% of a layer |
+| M3 (C) | 31% to 37% above (seed 42) | 4 runs: about $1.70 | Its count drifts 20% to 30% over K while the correction trains, so it is scored away from where it trained | Not needed: it is behind top-k + trained correction at every budget, and the pairing is ours, not the source's |
+| R1 | Not comparable (3.4 nats on another checkpoint, count not matched) | One scoring of 20 minutes on a 48 GB card; 18 GB of weights | The checkpoint is not in the model library's list and was loaded through the instruct model's architecture | The collection also has Qwen3-1.7B-Base; nothing for 8B or 14B |
+
+### Settings as used, and why each can be defended
+
+| Arm | Setting | Value used | Why |
+|---|---|---|---|
+| M1 | Optimiser | Adam with the fused step (AdamW at weight decay 0), betas 0.9 and 0.999, epsilon 1e-8 | The source gives none for this stage; the standard choice for fine-tuning every weight |
+| M1 | Rate and schedule | 1e-5 after 200 linear warm-up updates, then constant | The low end of the usual range for fine-tuning all weights of a pretrained language model; the schedule is Shabalin and Piotrowski's published one |
+| M1 | Gradient clipping | norm 1.0 (every update of every run was clipped; the largest norm seen was 2,438) | Standard for full fine-tuning |
+| M1 | Budget | 40,000 contexts of 256 tokens, 8 an update, 5,000 updates, one pass | Equal training budget across arms |
+| M1 | What is trained | 751,984,000 numbers: every weight of the library's copy of the model (its input and output embeddings are separate parameters there) | "All weights are trained" |
+| M1 | Mask | the K largest of \|a\| per token and layer, the rest zeroed, applied at every update | As the source states it |
+| M2 | Everything but the term | the tuned top-k + trained correction arm: Adam, 1e-4 after 100 warm-up updates, cosine decay to a tenth, no clipping; dropped neurons at their mean over the first 128 contexts | The arm it extends; its rate was chosen on validation for that arm |
+| M2 | Rank-1 parameters | 229,376 numbers (per layer and sign, 3,072 + 1,024); the same group and rate (1e-4); q from zero, p uniform within 1/sqrt(3072) | The same rate as the rest of the correction; the arm starts exactly as the arm it extends |
+| M3 | Calibration | the first 500 contexts of the run's training order (127,500 scored tokens) on the unmodified model: 664, 1,328, 2,656 and 5,312 values beyond each edge of a neuron's band at 32, 64, 128 and 256 a layer | The narrowest tail rests on several hundred values a neuron |
+| M3 | Value inside the band | the neuron's mean over the same 500 contexts | The source says "mean-ablating" and names no constant |
+| M3 (C) | Trained correction | exactly the tuned arm's settings (1e-4) | The same component at the same settings in every arm |
+
+No rate was searched and no run was repeated to improve a baseline. M1's fallback (a rerun at 3e-6 if the training KL stayed above its starting value for 200 updates in a row after warm-up) was not triggered by any run.
+
+<!-- generated by scripts/published_tables.py health: start -->
+### Health numbers of every trained run (reported, not acted on)
+
+Probe KL: the 8 held-out contexts every run measures before its first update and at its last (at the count it trains at). Change over the last tenth: the training KL's mean over the last twentieth of the updates against the twentieth before it. A run is marked failed only if its final probe KL is above its starting one.
+
+| Neurons a layer | Arm | Seed | Probe KL at the start | at the end | Validation KL at the end (400 contexts) | Training KL, change over the last tenth | Failed |
+|---|---|---|---|---|---|---|---|
+| 32 | Top-k + trained correction | 42 | 3.9536 | 0.5293 | 0.5477 | -0.9% | no |
+| 32 | Top-k + trained correction | 0 | 3.9464 | 0.5394 | 0.5464 | -2.7% | no |
+| 32 | Top-k + trained correction | 1 | 3.9863 | 0.5495 | 0.5489 | -2.6% | no |
+| 32 | M2: top-k + trained correction with the rank-1 term | 42 | 3.9536 | 0.5232 | 0.5445 | -0.7% | no |
+| 32 | M2: top-k + trained correction with the rank-1 term | 0 | 3.9464 | 0.5401 | 0.5460 | -2.8% | no |
+| 32 | M2: top-k + trained correction with the rank-1 term | 1 | 3.9863 | 0.5422 | 0.5433 | -2.4% | no |
+| 32 | M3 (C): percentile-band mask | 42 | 6.3865 | 0.6102 | 0.6067 | -0.2% | no |
+| 32 | M1: top-k + KL distillation of the weights | 42 | 8.2543 | 0.5668 | 0.5769 | -0.9% | no |
+| 32 | M1: top-k + KL distillation of the weights | 0 | 8.2543 | 0.5820 | 0.6048 | +3.3% | no |
+| 32 | M1: top-k + KL distillation of the weights | 1 | 8.2543 | 0.5733 | 0.5766 | -2.6% | no |
+| 32 | The method | 42 | 4.4158 | 0.4466 | 0.4559 | -1.0% | no |
+| 32 | The method | 0 | 4.4521 | 0.4446 | 0.4612 | -2.4% | no |
+| 32 | The method | 1 | 4.4489 | 0.4353 | 0.4529 | -2.4% | no |
+| 64 | Top-k + trained correction | 42 | 2.9132 | 0.4225 | 0.4292 | -0.9% | no |
+| 64 | Top-k + trained correction | 0 | 2.9360 | 0.4236 | 0.4320 | -3.0% | no |
+| 64 | Top-k + trained correction | 1 | 2.8786 | 0.4284 | 0.4359 | -2.5% | no |
+| 64 | M2: top-k + trained correction with the rank-1 term | 42 | 2.9132 | 0.4324 | 0.4415 | -1.2% | no |
+| 64 | M2: top-k + trained correction with the rank-1 term | 0 | 2.9360 | 0.4293 | 0.4292 | -3.0% | no |
+| 64 | M2: top-k + trained correction with the rank-1 term | 1 | 2.8786 | 0.4323 | 0.4312 | -2.7% | no |
+| 64 | M3 (C): percentile-band mask | 42 | 5.6642 | 0.4600 | 0.4646 | -0.7% | no |
+| 64 | M1: top-k + KL distillation of the weights | 42 | 5.6291 | 0.4444 | 0.4459 | -1.0% | no |
+| 64 | M1: top-k + KL distillation of the weights | 0 | 5.6291 | 0.4377 | 0.4454 | -3.0% | no |
+| 64 | M1: top-k + KL distillation of the weights | 1 | 5.6291 | 0.4488 | 0.4471 | -2.5% | no |
+| 64 | The method | 42 | 3.0808 | 0.3517 | 0.3576 | -1.7% | no |
+| 64 | The method | 0 | 3.0823 | 0.3706 | 0.3745 | -3.6% | no |
+| 64 | The method | 1 | 3.1104 | 0.3596 | 0.3593 | -2.0% | no |
+| 128 | Top-k + trained correction | 42 | 1.8276 | 0.3183 | 0.3319 | -1.4% | no |
+| 128 | Top-k + trained correction | 0 | 1.7957 | 0.3263 | 0.3340 | -2.6% | no |
+| 128 | Top-k + trained correction | 1 | 1.7039 | 0.3204 | 0.3287 | -3.0% | no |
+| 128 | M2: top-k + trained correction with the rank-1 term | 42 | 1.8276 | 0.3169 | 0.3283 | -1.2% | no |
+| 128 | M2: top-k + trained correction with the rank-1 term | 0 | 1.7957 | 0.3232 | 0.3354 | -3.6% | no |
+| 128 | M2: top-k + trained correction with the rank-1 term | 1 | 1.7039 | 0.3228 | 0.3303 | -2.4% | no |
+| 128 | M3 (C): percentile-band mask | 42 | 4.6471 | 0.3635 | 0.3611 | -0.8% | no |
+| 128 | M1: top-k + KL distillation of the weights | 42 | 2.9725 | 0.3303 | 0.3337 | -0.9% | no |
+| 128 | M1: top-k + KL distillation of the weights | 0 | 2.9725 | 0.3289 | 0.3330 | -2.9% | no |
+| 128 | M1: top-k + KL distillation of the weights | 1 | 2.9725 | 0.3375 | 0.3338 | -2.6% | no |
+| 128 | The method | 42 | 1.9032 | 0.2727 | 0.2827 | -1.3% | no |
+| 128 | The method | 0 | 1.9390 | 0.2773 | 0.2881 | -3.9% | no |
+| 128 | The method | 1 | 1.9315 | 0.2756 | 0.2860 | -2.6% | no |
+| 256 | Top-k + trained correction | 42 | 0.7567 | 0.2466 | 0.2574 | -1.7% | no |
+| 256 | Top-k + trained correction | 0 | 0.8029 | 0.2456 | 0.2512 | -4.2% | no |
+| 256 | Top-k + trained correction | 1 | 0.7692 | 0.2440 | 0.2545 | -3.0% | no |
+| 256 | M2: top-k + trained correction with the rank-1 term | 42 | 0.7567 | 0.2383 | 0.2518 | -1.6% | no |
+| 256 | M2: top-k + trained correction with the rank-1 term | 0 | 0.8029 | 0.2552 | 0.2607 | -4.1% | no |
+| 256 | M2: top-k + trained correction with the rank-1 term | 1 | 0.7692 | 0.2456 | 0.2505 | -2.8% | no |
+| 256 | M3 (C): percentile-band mask | 42 | 2.0966 | 0.2559 | 0.2632 | -0.9% | no |
+| 256 | M1: top-k + KL distillation of the weights | 42 | 1.6262 | 0.2457 | 0.2451 | -0.9% | no |
+| 256 | M1: top-k + KL distillation of the weights | 0 | 1.6262 | 0.2386 | 0.2433 | -3.0% | no |
+| 256 | M1: top-k + KL distillation of the weights | 1 | 1.6262 | 0.2451 | 0.2436 | -2.1% | no |
+| 256 | The method | 42 | 0.7490 | 0.2147 | 0.2246 | -2.0% | no |
+| 256 | The method | 0 | 0.7552 | 0.2223 | 0.2290 | -3.6% | no |
+| 256 | The method | 1 | 0.7362 | 0.2176 | 0.2249 | -2.6% | no |
+<!-- generated by scripts/published_tables.py health: end -->
+
+### Departures from each source
+
+| Baseline | Item | The source | What we ran |
+|---|---|---|---|
+| M1 | Model | Qwen3.6-35B-A3B, a mixture of experts; a neuron's score includes its expert's routing weight | Qwen3-0.6B, dense; the score is the neuron value's size |
+| M1 | Mask | the 320 strongest of each layer's 4,096 routed neurons per token (7.8% kept), the rest zeroed | the K strongest by \|a\| of each layer's 3,072 neurons per token, K = 32 to 256 (1.0% to 8.3% kept), the rest zeroed |
+| M1 | Stages | distillation, then reinforcement learning with verifiable rewards | the distillation stage only |
+| M1 | Text and tokens | the unmasked model's own reasoning traces plus 20% general web and reasoning text; 91M tokens over 1,000 steps | our OpenWebText contexts; 10.2M tokens over 5,000 updates of 8 contexts, one pass |
+| M1 | Loss | KL against the unmasked model as teacher | the same |
+| M1 | Optimiser and rate | not stated for this stage (1e-6 for the later reinforcement-learning stage) | Adam (AdamW at weight decay 0), 1e-5 after 200 warm-up updates and constant after, gradient norm clipped at 1.0 |
+| M1 | What is trained | all weights | all weights of the library's copy of the model, in which the input and output embeddings are separate parameters |
+| M2 | The term itself | "a per-neuron rank-1 contribution gated on the (sign-split) activation, with positive and negative-activation regimes receiving independent rank-1 vectors"; no formula | our reading: per layer and sign, a vector p over neurons and a vector q over the residual stream; the layer's output gains (sum of p over the kept neurons of that sign) times q |
+| M2 | Initialisation | not stated | q at zero, p uniform within 1/sqrt(3072) (with both at zero neither would get a gradient); the arm starts identical to top-k + trained correction |
+| M2 | Loss | per-layer reconstruction error plus a KL scaled to match it | KL only |
+| M2 | Optimiser | Muon for the matrices, Adam for the 1D parameters; 1e-4, 200 warm-up steps, no decay | Adam for everything; 1e-4, 100 warm-up updates, cosine decay to a tenth (the tuned arm's settings) |
+| M2 | Dropped neurons and ranking | zero; top-k by \|a\| | the neuron's mean; top-k by distance from the mean |
+| M2 | Text and tokens | FineWeb, 10,000 steps of 32 sequences of 128 tokens with accumulation 4 (about 164M tokens) | our OpenWebText contexts, 10.2M tokens |
+| M3 | Bands | P25–P75, P10–P90, P5–P95: 49.7%, 78.6% and 88.8% of activations ablated | bands that ablate 99.0%, 97.9%, 95.8% and 91.7% (K = 32, 64, 128, 256) |
+| M3 | Percentiles | each neuron's own, over "all its activations across a corpus"; corpus and size not stated for the bands | each neuron's own, over 127,500 tokens (500 training contexts) of the unmodified model |
+| M3 | Value inside the band | "mean-ablating"; the constant is not stated | the neuron's mean over the same 500 contexts |
+| M3 | Model | the mixture of experts above, without routing weights for these rows | Qwen3-0.6B, dense |
+| M3 | Count | whatever the fixed bands give | reported as fitted, and rescaled to exactly K two ways |
+| M3 (C) | Trained correction | none | ours, at the tuned arm's settings (our pairing) |
+| R1 | Checkpoint | Qwen3-0.6B-Base | the same (not the checkpoint our arms use) |
+| R1 | Text | not our text | our test contexts and benchmarks, without and with a leading BOS |
+| R1 | Count | about 115 active features (the model card) | as released; not matched to K |
+
+### Where the work departs from the task as written
+
+- **Scoring at exactly K.** The task says the existing matched scoring brings each layer's mean count to K. It does not: it applies one common factor to every threshold of the mask, so that the total over the 28 layers is 28 K; a layer's own count is free. The method and both cut-off arms were scored that way. For M3 the task asks for one factor a layer, so both are reported: "each layer at K" (the headline, and what its benchmarks are scored at) and "total at K". The two differ by 1% to 5%, and no conclusion depends on which is read.
+- **M2's start.** The task says the rank-1 parameters start at zero. With both factors at zero neither ever receives a gradient (each one's gradient is proportional to the other), so the term would stay zero and the arm would be top-k + trained correction run twice; a unit test shows this. The output factor starts at zero and the per-neuron factor at a small random value, so the arm still starts identical to the arm it extends.
+- **M2's reading.** Appendix A.1 gives no formula. It calls the rank-1 vectors "1D parameters" trained with Adam, apart from the 2D matrices, which rules out one learned output vector per neuron (the task's reading 2) and leaves reading 1. A third reading fits the wording too (one trained gain per neuron and sign on the neuron's own output direction); it is not one of the task's two and was not run.
+- **M3's check at full size.** The task asks that every neuron be kept on a share of calibration tokens within 5% of the share asked for. At each budget one neuron of 86,016 is not: it is kept on half its share, because many of its calibration values are equal at one edge of its band and a value on an edge counts as inside. Every layer's count is within 0.03% of K.
+- **R1's check with the error term.** With the error term on, the replaced model is 4.0e-4 nats from the checkpoint (top-1 agreement 0.991 to 0.992), not zero, when the transcoders are held in bfloat16 as circuit-tracer's own example loads them and as they were scored. With them in single precision the same check gives 1.4e-8 nats and top-1 agreement 1.0000 without a leading BOS, and 5.9e-7 and 0.9998 with one (16 contexts each). The hooks, shapes and layer order are therefore right, and the 4.0e-4 is half-precision arithmetic.
+- **Three additions, none of them a trained run.** (1) The paper's top-k alone row at the four budgets with its checkpoint kept, so that the main table has its benchmark scores; at 64 and 128 it reproduces the reported 2.6327 and 1.4917 exactly. (2) M3 (P) at the Goodfire report's own three bands, because its numbers at our budgets were far worse than either prediction and the implementation had to be ruled out. (3) The single-precision check of R1 above.
+- **Order.** Stages B, C and D ran side by side on separate machines after stage A's checks had passed, not one after the other. The order in the task guards a stop for money, and the whole plan was far inside its cap.
+- **The noise lines.** The task quotes 1.4% for one run. That figure is the spread measured between two data orders; the improvement loop's own line for one run against one run was three times it, 4.3%. A rerun of the tuned arm with the same seed and order reproduces its test KL to four decimals, so M2's run-by-run differences from it (-2.0% to +4.1%) come from the term and its random start, and they average out over three seeds.
+- **Differences by seed.** The task asks for the mean of the per-seed differences; the earlier tables of this report give the difference of the means. The two agree to 0.1 point here.
+
+### Predictions, written before the runs, against what came out
+
+| | The lead author's | Mine | Outcome |
+|---|---|---|---|
+| M2 | Within 3% of top-k + trained correction at every budget | Within 2% on the three-seed mean | Both confirmed on the means (within 0.6%). Single runs differ from the same seed's tuned run by -2.0% to +4.1% |
+| M3 (P) | Near the earlier mask alone (0.99 at 64), far below top-k alone | 1.2 to 2.2 nats at 64, below top-k alone; its count above K before rescaling | Both refuted: 4.75 nats at 64, above top-k alone at every budget; the count as fitted is below K on the mean, with late layers keeping 2 to 10 at 32 a layer |
+| M3 (C) | Between 0.3776 and 0.4037 at 64; close | 0.42 to 0.47 at 64, about where top-k + trained correction is; close, more likely than not | Both refuted: 0.4779 at 64 (0.4891 with the total at K), 11.6% above top-k + trained correction of the same seed, and not close |
+| R1 | Several nats | 3 to 9 nats, top-1 agreement under 30%, benchmarks near chance, unexplained variance near the card's 23% | Confirmed: 3.44 nats, 20.7%, ARC-Easy 0.351 against the checkpoint's own 0.653; 19.5% unexplained |
+| M1 | Not predicted; it may fall below every frozen arm | Ends at about 0.75 at 64 (0.5 to 1.1), above top-k + trained correction; not below the method | It ended at 0.4459, below my range and 3.5% above top-k + trained correction; at 256 it is below top-k + trained correction; never below the method |
+
+### Cost
+
+The account held $199.80 before the first machine and $181.39 after the last was destroyed: **$18.41 of the $40 cap**, against the task's estimate of $21.50 to $30. Fifteen machines were rented between 01:58 and 05:05 UTC on 14 December (RTX 4090s for M2 and M3, L40S and one RTX 6000 Ada for M1 and R1); each was destroyed only after its expected files were on the laptop from the commit it was sent, and none is listed now. One launch cost about five idle minutes on four machines (a staged file made the shipping script refuse), and the first R1 scoring stopped on a check of the checkpoint's architecture that was too strict.
+
 ## Other reconstruction-based references
 
 - Top-k with the correction trained as published, with a reconstruction term beside the KL. Against our tuned top-k baseline it is 1.0% lower at 64 neurons on Qwen3-0.6B, and 2.0%, 4.8% and 10.7% higher at the other three settings tested (three seeds). Our baseline is therefore at least as strong as the published recipe. The reconstruction term halves the single-layer reconstruction error (0.234 against 0.469) without lowering the KL.
@@ -127,6 +488,7 @@ We would like your view on which of these, or which other task, is the most conv
 |---|---|
 | Qwen3-0.6B and Qwen3-1.7B, the reconstruction references, small-model downstream tasks, probing, circuits | `plans/archive/2026-11-27-improvement-loop-report.md` and the reports in `reports/archive/` |
 | Qwen3-8B and Qwen3-14B KL and downstream tasks | `final.json` and `behaviour.json` of the 72 runs in the private dataset `lsae-cluster` (commit `b92ec75`, uploaded 11 December) |
+| Published baselines on Qwen3-0.6B (14 December) | `final.json` and `behaviour.json` of the `il06-topk-distil-*`, `il06-topk-rcorr-rank1-*`, `il06-band-*` and `il06-topk-alone-ck-*` runs and `runs/published-clt-qwen3-0.6b-base/`; tables by `scripts/published_tables.py`; task and state in `plans/2026-12-13-published-baselines*.md` |
 
 ## Appendix A: the full improvement-loop report (27 November to 9 December)
 

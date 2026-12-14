@@ -23,6 +23,26 @@ from lsae.toy import ToySource
 from lsae.training.runlog import RunDir
 
 
+@torch.no_grad()
+def clip_gradients(parameters, max_norm: float) -> torch.Tensor:
+    """``torch.nn.utils.clip_grad_norm_`` for parameters that may sit on several cards, with one arithmetic whatever
+    the placement: each parameter's squared norm is taken where the parameter is, the squares are summed in the
+    parameters' order on one device, and every gradient is scaled by the same number. (PyTorch's own version sums
+    card by card, so a model spread over cards is clipped by a total that differs in its last bits, and Adam turns
+    that into different updates within a few steps.) Returns the norm before clipping."""
+    grads = [p.grad for p in parameters if p.grad is not None]
+    if not grads:
+        return torch.tensor(0.0)
+    home = grads[0].device
+    squares = torch.stack([g.detach().double().pow(2).sum().to(home) for g in grads])
+    total = squares.sum().sqrt().float()
+    scale = float(torch.clamp(max_norm / (total + 1e-6), max=1.0))
+    if scale < 1.0:
+        for g in grads:
+            g.mul_(scale)
+    return total
+
+
 def lr_factor(step: int, n_steps: int, warmup_steps: int, min_factor: float) -> float:
     """Linear warm-up to 1 over ``warmup_steps``, then a half cosine down to ``min_factor``."""
     if step < warmup_steps:

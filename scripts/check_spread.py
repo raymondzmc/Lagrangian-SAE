@@ -52,14 +52,23 @@ def compare(a: dict, b: dict) -> dict:
             "largest_relative_difference_of_one_parameter": worst}
 
 
+FUSED, CLIP = True, "torch"     # set by --variant
+
+
 def train(mask, cfg, batches, steps: int) -> tuple[list[float], dict]:
-    optimizer = torch.optim.Adam(mask.param_groups(cfg.optim.lr), lr=cfg.optim.lr, betas=tuple(cfg.optim.betas), eps=cfg.optim.eps, fused=True)
+    from lsae.training.loop import clip_gradients
+
+    optimizer = torch.optim.Adam(mask.param_groups(cfg.optim.lr), lr=cfg.optim.lr, betas=tuple(cfg.optim.betas), eps=cfg.optim.eps,
+                                 **({"fused": True} if FUSED else {}))
     losses = []
     for batch in batches[:steps]:
         optimizer.zero_grad(set_to_none=True)
         out = mask.training_step(batch)
         out.task_loss.backward()
-        torch.nn.utils.clip_grad_norm_(mask.parameters(), cfg.optim.max_grad_norm)
+        if CLIP == "torch":
+            torch.nn.utils.clip_grad_norm_(mask.parameters(), cfg.optim.max_grad_norm)
+        elif CLIP == "ours":
+            clip_gradients(mask.parameters(), cfg.optim.max_grad_norm)
         optimizer.step()
         losses.append(float(out.task_loss))
     return losses, {n: p.detach().to("cuda:0").clone() for n, p in mask.named_parameters()}
@@ -71,7 +80,10 @@ def main() -> None:
     parser.add_argument("--devices", type=int, default=4)
     parser.add_argument("--steps", type=int, default=20)
     parser.add_argument("--out", type=Path, default=Path("logs/check-spread.json"))
+    parser.add_argument("--variant", default="fused+torch", help="<fused|plain>+<torch|ours|none>: Adam's step and the clipping")
     args = parser.parse_args()
+    global FUSED, CLIP
+    FUSED, CLIP = args.variant.split("+")[0] == "fused", args.variant.split("+")[1]
     cfg = load_config(args.config)
     store = TokenStore(cfg.data.token_file)
     rows = store.train_rows(cfg.data)
@@ -79,7 +91,7 @@ def main() -> None:
     batches = [torch.from_numpy(np.stack([rows[i] for i in order[j:j + cfg.data.batch_contexts]]).astype(np.int64)).to(cfg.run.device)
                for j in range(0, len(order), cfg.data.batch_contexts)]
     model = load_model(cfg.model.name, cfg.run.device, cfg.model.dtype)
-    result = {"config": str(args.config), "devices": args.devices, "gpus_visible": torch.cuda.device_count()}
+    result = {"config": str(args.config), "devices": args.devices, "gpus_visible": torch.cuda.device_count(), "variant": args.variant}
 
     one = build(cfg, model, 1, batches)
     loss_a, grad_a = gradients(one, batches[0])

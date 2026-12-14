@@ -105,6 +105,60 @@ READING: dict[str, dict] = {
 }
 
 
+# The larger models (Qwen3-1.7B, Qwen3-8B): the same arms, read against that model's own reference runs and against
+# what the arm did on Qwen3-0.6B. Written after the first digests of each arm on each model were read.
+READING_LARGER: dict[str, dict] = {
+    "band": {
+        "gap": [
+            "(o) The kept set shares little with magnitude ranking: its overlap with top-k of the same count on the probe batch is {overlap:.3f} (digest f, step 0).",
+            "(o) One layer masked by itself costs {single_first:.3f} nats at layer 0 and {single_median:.4f} at the median layer; the layers' own costs add up to "
+            "{single_sum:.2f} nats, and all of them masked together cost {probe_end:.2f} on the same batch (digest g).",
+            "(o) With every layer masked, the layer that keeps fewest keeps {as_fitted_low:.1f} against the {count} it was fitted for.",
+            "(i) As on Qwen3-0.6B: every neuron is kept on the same share of tokens whatever its size, so the budget does not go to the neurons that move the output most.",
+        ],
+        "surprises": ["(o) {alone_line}", "(o) The count as fitted is {as_fitted:.1f} a layer against {count}."],
+        "verdict": "M3 (P) at {count} a layer on {model}, as published.",
+    },
+    "rank1": {
+        "gap": [
+            "(o) q has mean norm {q_norm:.3f} over layers and signs (largest {q_norm_max:.3f}) and p grew to {p_growth:.2f} times its starting size "
+            "(mean size {p_abs:.4f}), while the re-mixing matrix moved {recon_change:.2f} from the identity and the bypass has norm {skip_norm:.2f} "
+            "(`rank1-norms.json`, read from the checkpoint on the cluster).",
+            "(i) With {count} kept neurons a layer the sum of p is of order {p_sum:.2f}, so the term writes a vector of norm of order {rank1_size:.3f} "
+            "(the offset vector's norm: {bias_norm:.3f}): as on Qwen3-0.6B, little beside a full matrix on the layer's output and a full bypass.",
+        ],
+        "surprises": ["(o) Validation KL at exactly K is {vs_tuned} against the tuned arm of the same seed and data order; on Qwen3-0.6B single runs differed by -2.0% to +4.1% and the three-seed means by under 0.6%."],
+        "verdict": "M2 at {count} a layer on {model}, seed {seed}; our reading of the rank-1 form.",
+    },
+    "band_corrected": {
+        "gap": [
+            "(o) The kept set stays far from magnitude ranking to the end: its overlap with top-k of the same count is {overlap:.3f} at the last step (digest f).",
+            "(o) The count is {val_count:.1f} a layer at the last step against {count} ({drift} over): probe KL {probe_end:.4f} at its own count and "
+            "{probe_at_k:.4f} at exactly K (digest d).",
+            "(i) The correction is the tuned arm's, so what is left is the selection, which costs {vs_tuned} against keeping the largest deviations of each token "
+            "(Qwen3-0.6B: 12% to 17%).",
+        ],
+        "surprises": ["(o) Probe KL {probe_start:.2f} before training and {probe_early:.2f} at step {probe_early_step} (digest f)."],
+        "verdict": "M3 (C) at {count} a layer on {model}, seed {seed}; + trained correction (our pairing).",
+    },
+    "distilled": {
+        "gap": [
+            "(o) It trains {trained:,} numbers against the correction's {tuned_trained:,} ({ratio:.1f} times), with no bypass and no offset; "
+            "{clipped:.0%} of its updates had their gradient clipped (norm above 1; the largest was {max_grad:.0f}).",
+            "(o) Probe KL {probe_start:.2f} before the first update, {probe_early:.3f} at step {probe_early_step} and {probe_end:.4f} at the last.{tuned_curve}",
+            "(i) As on Qwen3-0.6B, training every weight under the same top-k rule leaves fixed which neurons are kept.",
+        ],
+        "surprises": ["(o) Ends {vs_tuned} from top-k + trained correction and {vs_method} from the method (Qwen3-0.6B: 7% above top-k + trained correction at 32 a layer, 4% below at 256).{spread_line}"],
+        "verdict": "M1 at {count} a layer on {model}, seed {seed}; weights trained.",
+    },
+    "alone": {
+        "gap": ["(o) Not looked at: a reference row with nothing trained."],
+        "surprises": ["(o) Nothing unexpected."],
+        "verdict": "Top-k alone at {count} a layer on {model}, for the tables' reference row.",
+    },
+}
+
+
 def arm_of(run: str) -> str | None:
     for arm, tag in (("rank1", "topk-rcorr-rank1"), ("distilled", "topk-distil"), ("band_corrected", "band-rcorr"), ("band", "band-alone"),
                      ("alone", "topk-alone-ck")):
@@ -199,6 +253,16 @@ def facts(run: str) -> dict:
                     "as_fitted_kl": f["eval"]["kl"], "common_test": matched["common_scale"]["kl"],
                     "common_factor": matched["common_scale"]["gate_scale"],
                     "factor_low": min(matched["layer_scales"]), "factor_high": max(matched["layer_scales"])})
+    if test != "il06":
+        k = int(re.search(r"-K(\d+)-s", run)[1])
+        alone = load(f"{test}-topk-alone-ck-K{k}-s42")
+        out["alone_line"] = ("Top-k alone at this budget is not in yet." if alone is None else
+                             f"Top-k alone at this budget is {alone['eval_matched']['kl']:.2f} nats; this run is {f['eval_matched']['kl']:.2f} "
+                             f"({'worse' if f['eval_matched']['kl'] > alone['eval_matched']['kl'] else 'better'}; on Qwen3-0.6B it was worse at every budget).")
+        out["ratio"] = f["trained_parameters"] / max(tuned["trained_parameters"], 1)
+        out["tuned_curve"] = ""
+        out["spread_line"] = (" Its trained copy was spread over four cards; the same run on one card and on four is bitwise the same (`scripts/check_spread.py`)."
+                              if test == "il8" and arm == "distilled" else "")
     if arm == "distilled":
         rows = [json.loads(line) for line in (RUNS / run / "metrics.jsonl").read_text().splitlines() if line.strip()]
         norms = [r["grad_norm"] for r in rows if "grad_norm" in r]
@@ -207,6 +271,7 @@ def facts(run: str) -> dict:
         if with_probe is not None:
             theirs = probe(with_probe, "validation_kl")
             out.update({"tuned_probe_early": float(theirs[theirs.index >= out["probe_early_step"]].iloc[0]), "tuned_probe_end": float(theirs.iloc[-1])})
+            out["tuned_curve"] = (f" Top-k + trained correction of this count and seed: {out['tuned_probe_early']:.3f} and {out['tuned_probe_end']:.4f}.")
     if arm == "rank1":
         norms = load(run, "rank1-norms.json")     # measured on the machine, where the checkpoint is
         if norms is not None:
@@ -219,7 +284,27 @@ def facts(run: str) -> dict:
     return out
 
 
+def predictions_larger(x: dict) -> list[str]:
+    """The one prediction each larger-model run carries (``derive_published.LARGER``)."""
+    arm = x["arm"]
+    d, m = x["val"] / x["tuned_val"] - 1, x["val"] / x["method_val"] - 1
+    if arm == "rank1":
+        return [f"Within 2% of this model's top-k + trained correction (a three-seed statement; this run alone): **{'inside' if abs(d) <= 0.02 else 'outside'}** "
+                f"({x['val']:.4f} against {x['tuned_val']:.4f}, {100 * d:+.1f}%)."]
+    if arm == "distilled":
+        return [f"Near this model's top-k + trained correction and above the method: **{'confirmed' if abs(d) <= 0.10 and m > 0 else 'refuted'}** "
+                f"({x['val']:.4f} against {x['tuned_val']:.4f} and {x['method_val']:.4f}: {100 * d:+.1f}% and {100 * m:+.1f}%)."]
+    if arm == "band_corrected":
+        return [f"10% to 20% above this model's top-k + trained correction and above the method: **{'confirmed' if 0.10 <= d <= 0.20 and m > 0 else 'refuted'}** "
+                f"({x['val']:.4f} against {x['tuned_val']:.4f} and {x['method_val']:.4f}: {100 * d:+.1f}% and {100 * m:+.1f}%)."]
+    if arm == "band":
+        return [f"Worse than top-k alone at this budget: {x['alone_line']}"]
+    return [f"Far above every trained arm: **confirmed** ({x['val']:.2f} against top-k + trained correction's {x['tuned_val']:.4f})."]
+
+
 def predictions(x: dict) -> list[str]:
+    if x["test_name"] != "il06":
+        return predictions_larger(x)
     arm, out = x["arm"], []
     if arm == "rank1":
         d = x["val"] / x["tuned_val"] - 1
@@ -273,15 +358,14 @@ def write(run: str, force: bool = False) -> bool:
         return False
     if target.exists() and not force:
         return False
-    if arm not in READING:
-        raise SystemExit(f"{arm}: its reading has not been written yet (READING in this script)")
+    larger = test_of(run) != "il06"
     digest = (folder / "digest.md").read_text()
     x = facts(run)
     f = x["final"]
     health = [line[2:] for line in section(digest, "c") if line.startswith("- ")]
     timeline = [line[2:] for line in section(digest, "e") if line.startswith("- ")]
     lines = [f"# Postmortem: {run}", "",
-             f"{ARM[arm]}, seed {x['seed']}, {x['count']} a layer, {f['tokens'] // 255 if f['steps'] else 0:,} contexts trained on. "
+             f"{ARM[arm]}, {x['model']}, seed {x['seed']}, {x['count']} a layer, {f['tokens'] // 255 if f['steps'] else 0:,} contexts trained on. "
              "Sections 1 to 6 were written from the digest and the run's validation numbers before the test KL was read. (o) observed, (i) inferred.", "",
              "## 1. Health", ""]
     lines += [f"- (o) {line}" for line in health]
@@ -299,7 +383,7 @@ def write(run: str, force: bool = False) -> bool:
                      f"the factors that bring each layer to {x['count']} run from {x['factor_low']:.3f} to {x['factor_high']:.3f}; "
                      f"the one common factor is {x['common_factor']:.3f}.")
     lines += ["", "## 4. Predictions", ""] + [f"- {p}" for p in predictions(x)]
-    reading = READING[arm]
+    reading = (READING_LARGER if larger else READING)[arm]
     lines += ["", "## 5. Where the gap comes from", ""] + [f"- {t.format(**x)}" for t in reading["gap"]]
     lines += ["", "## 6. Surprises", ""] + [f"- {t.format(**x)}" for t in reading["surprises"]]
     verdict = "reference" if arm == "alone" else "baseline"

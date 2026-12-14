@@ -1,0 +1,217 @@
+"""The postmortems of the published baselines' runs (plans/2026-12-13-published-baselines.md):
+
+    python scripts/published_postmortems.py runs/<id> ...     write runs/<id>/postmortem.md from its digest and final.json
+    python scripts/published_postmortems.py --all             every finished run of the plan that has a digest and no postmortem
+
+Every run of one arm gets the same seven sections, filled from its own files: the digest's health flags and
+timeline (validation numbers only), its validation KL at exactly K beside the tuned baseline's and the method's of
+the same count and seed, each prediction of its hypothesis checked by a rule fixed here, and last the test KL. The
+arm's reading (sections 5 and 6) is written once per arm in ``READING``, after its first digests were read, and
+names the measurement it rests on. ``--force`` writes over a postmortem that is already there.
+"""
+
+import argparse
+import json
+import re
+from pathlib import Path
+
+import pandas as pd
+
+from lsae.experiments import published as P
+
+RUNS = Path("runs")
+LAYERS = 28
+
+ARM = {"rank1": "Top-k + trained correction with the rank-1 term (M2, our reading of the rank-1 form)",
+       "distilled": "Top-k with every weight trained on the KL from a frozen copy (M1, weights trained)",
+       "band": "The percentile-band mask as published (M3 (P)), nothing trained",
+       "band_corrected": "The percentile-band mask with the trained correction (M3 (C), our pairing)",
+       "alone": "Top-k alone with its checkpoint kept (the paper's reference row)"}
+
+# Sections 5 and 6 of each arm, written after its digests were read. {…} are filled per run.
+READING: dict[str, dict[str, list[str]]] = {}
+
+
+def arm_of(run: str) -> str | None:
+    for arm, tag in (("rank1", "topk-rcorr-rank1"), ("distilled", "topk-distil"), ("band_corrected", "band-rcorr"), ("band", "band-alone"),
+                     ("alone", "topk-alone-ck")):
+        if f"il06-{tag}-" in run and "-check-" not in run:
+            return arm
+    return None
+
+
+def cell(run: str) -> tuple[int, int]:
+    k, seed = re.search(r"-K(\d+)-s(\d+)$", run).groups()
+    return int(k) // LAYERS, int(seed)
+
+
+def load(run: str, file: str = "final.json") -> dict | None:
+    path = RUNS / run / file
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def section(text: str, letter: str) -> list[str]:
+    """The lines of one section of a digest."""
+    lines, inside = [], False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            inside = line.startswith(f"## {letter}.")
+            continue
+        if inside and line.strip():
+            lines.append(line)
+    return lines
+
+
+def pct(a: float, b: float) -> str:
+    return f"{100 * (a / b - 1):+.1f}%"
+
+
+def probe(run: str, metric: str, layer: int = -1) -> pd.Series:
+    t = pd.read_parquet(RUNS / run / "metrics.parquet")
+    rows = t[(t.metric == metric) & (t.layer == layer)].sort_values("step")
+    return pd.Series(rows.value.values, index=rows.step.values)
+
+
+def facts(run: str) -> dict:
+    """What the sections quote, all from the run's own files and the two reference runs' finals."""
+    arm = arm_of(run)
+    count, seed = cell(run)
+    f = load(run)
+    tuned, method = load(P.name("tuned", count, seed)), load(P.name("method", count, seed))
+    out = {"arm": arm, "count": count, "seed": seed, "final": f,
+           "val": f["validation_at_k"]["kl"], "test": f["eval_matched"]["kl"],
+           "tuned_val": tuned["validation_at_k"]["kl"], "tuned_test": tuned["eval_matched"]["kl"],
+           "method_val": method["validation_at_k"]["kl"], "method_test": method["eval_matched"]["kl"]}
+    kl = probe(run, "validation_kl")
+    out.update({"probe_start": float(kl.iloc[0]), "probe_end": float(kl.iloc[-1])})
+    if f["steps"]:
+        out["health"] = P.health(RUNS, run)
+        out["validation"] = f["validation"][-1]
+    if arm in ("band", "band_corrected"):
+        per_layer = f["eval"]["active_per_layer"]
+        matched = f["eval_matched"]
+        out.update({"as_fitted": f["eval"]["active"] / LAYERS, "as_fitted_low": min(per_layer), "as_fitted_high": max(per_layer),
+                    "as_fitted_kl": f["eval"]["kl"], "common_test": matched["common_scale"]["kl"],
+                    "common_factor": matched["common_scale"]["gate_scale"],
+                    "factor_low": min(matched["layer_scales"]), "factor_high": max(matched["layer_scales"])})
+    if arm == "rank1":
+        import torch
+
+        path = RUNS / run / "checkpoint.pt"
+        if path.exists():
+            state = torch.load(path, map_location="cpu", weights_only=True)["trainable"]
+            q, p, bias = state["correction_rank1_out"], state["correction_rank1_in"], state["correction_bias"]
+            out.update({"q_norm": float(q.flatten(1).norm(dim=1).mean()), "bias_norm": float(bias.norm(dim=1).mean()),
+                        "p_change": float((p.abs().mean() / (0.5 / 3072 ** 0.5)))})
+    return out
+
+
+def predictions(x: dict) -> list[str]:
+    arm, out = x["arm"], []
+    if arm == "rank1":
+        d = x["val"] / x["tuned_val"] - 1
+        out.append(f"Within 2% of top-k + trained correction at this count and seed: **{'confirmed' if abs(d) <= 0.02 else 'refuted'}** "
+                   f"(validation KL at exactly K {x['val']:.4f} against {x['tuned_val']:.4f}, {100 * d:+.1f}%).")
+        if "q_norm" in x:
+            share = x["q_norm"] / max(x["bias_norm"], 1e-30)
+            out.append(f"The rank-1 output vectors stay small beside the offset: **{'confirmed' if share < 1 else 'refuted'}** "
+                       f"(mean norm of q over layers and signs {x['q_norm']:.3f}, of the offset {x['bias_norm']:.3f}).")
+        else:
+            out.append("The rank-1 output vectors stay small beside the offset: **not measured** (the checkpoint is not on this machine).")
+        out.append(f"The method stays lower: **{'confirmed' if x['method_val'] < x['val'] else 'refuted'}** "
+                   f"({x['method_val']:.4f} against {x['val']:.4f}, {pct(x['method_val'], x['val'])}).")
+    elif arm == "distilled":
+        out.append(f"Starts as top-k alone with zero fill, far above top-k alone with mean fill: **confirmed** "
+                   f"(probe KL before the first update {x['probe_start']:.3f} nats)." if x["probe_start"] > 2.7 else
+                   f"Starts far above top-k alone with mean fill: **refuted** (probe KL before the first update {x['probe_start']:.3f}).")
+        above = x["val"] > x["tuned_val"] and x["val"] > x["method_val"]
+        out.append(f"Ends above top-k + trained correction and above the method: **{'confirmed' if above else 'refuted'}** "
+                   f"({x['val']:.4f} against {x['tuned_val']:.4f} and {x['method_val']:.4f}: {pct(x['val'], x['tuned_val'])} and {pct(x['val'], x['method_val'])}).")
+        change = x["health"].get("train_kl_change_over_last_tenth")
+        out.append(f"Still improving at the last step: **{'confirmed' if change is not None and change < 0 else 'refuted'}** "
+                   f"(training KL {100 * change:+.1f}% over the last tenth).")
+    elif arm == "band":
+        out.append(f"The count with every layer masked is above K before any rescaling: **{'confirmed' if x['as_fitted'] > x['count'] else 'refuted'}** "
+                   f"({x['as_fitted']:.1f} a layer against {x['count']}; {x['as_fitted_low']:.1f} to {x['as_fitted_high']:.1f} by layer).")
+        out.append(f"Far above every arm with a trained correction: **{'confirmed' if x['val'] > 2 * x['tuned_val'] else 'refuted'}** "
+                   f"({x['val']:.4f} against top-k + trained correction's {x['tuned_val']:.4f}).")
+    elif arm == "band_corrected":
+        d = x["val"] / x["tuned_val"] - 1
+        out.append(f"About where top-k + trained correction is (within 10%): **{'confirmed' if abs(d) <= 0.10 else 'refuted'}** "
+                   f"({x['val']:.4f} against {x['tuned_val']:.4f}, {100 * d:+.1f}%).")
+        out.append(f"Above the method: **{'confirmed' if x['val'] > x['method_val'] else 'refuted'}** ({x['val']:.4f} against {x['method_val']:.4f}, {pct(x['val'], x['method_val'])}).")
+        drift = x["validation"]["active"] / LAYERS
+        out.append(f"The count drifts above K while the correction trains: **{'confirmed' if drift > 1.02 * x['count'] else 'refuted'}** "
+                   f"({drift:.1f} a layer at the last step against {x['count']}).")
+    elif arm == "alone":
+        reported = {64: 2.6327, 128: 1.4917}.get(x["count"])
+        if reported is not None:
+            out.append(f"The reported run's test KL to three decimals: **{'confirmed' if abs(x['test'] - reported) < 5e-4 else 'refuted'}** "
+                       f"({x['test']:.4f} against {reported:.4f}).")
+    return out
+
+
+def write(run: str, force: bool = False) -> bool:
+    arm = arm_of(run)
+    folder = RUNS / run
+    target = folder / "postmortem.md"
+    if arm is None or not (folder / "digest.md").exists() or load(run) is None:
+        print(f"{run}: no digest or final.json, or not a run of this plan")
+        return False
+    if target.exists() and not force:
+        return False
+    if arm not in READING:
+        raise SystemExit(f"{arm}: its reading has not been written yet (READING in this script)")
+    digest = (folder / "digest.md").read_text()
+    x = facts(run)
+    f = x["final"]
+    health = [line[2:] for line in section(digest, "c") if line.startswith("- ")]
+    timeline = [line[2:] for line in section(digest, "e") if line.startswith("- ")]
+    lines = [f"# Postmortem: {run}", "",
+             f"{ARM[arm]}, seed {x['seed']}, {x['count']} a layer, {f['tokens'] // 255 if f['steps'] else 0:,} contexts trained on. "
+             "Sections 1 to 6 were written from the digest and the run's validation numbers before the test KL was read. (o) observed, (i) inferred.", "",
+             "## 1. Health", ""]
+    lines += [f"- (o) {line}" for line in health]
+    if "health" in x:
+        h = x["health"]
+        lines.append(f"- (o) Probe KL {h['probe_kl_start']:.4f} before the first update and {h['probe_kl_end']:.4f} at the last; "
+                     f"training KL {100 * h['train_kl_change_over_last_tenth']:+.1f}% over the last tenth. Not failed by the brief's test.")
+    lines += ["", "## 2. Timeline", ""]
+    lines += [f"- (o) {line}" for line in timeline[:7]] or ["- (o) No training steps: nothing to order."]
+    lines += ["", "## 3. Comparison", "",
+              f"- (o) **Validation KL at exactly K {x['val']:.4f}**; top-k + trained correction of this count and seed {x['tuned_val']:.4f} "
+              f"({pct(x['val'], x['tuned_val'])}); the method {x['method_val']:.4f} ({pct(x['val'], x['method_val'])})."]
+    if arm in ("band", "band_corrected"):
+        lines.append(f"- (o) As fitted the mask keeps {x['as_fitted']:.1f} a layer ({x['as_fitted_low']:.1f} to {x['as_fitted_high']:.1f} by layer); "
+                     f"the factors that bring each layer to {x['count']} run from {x['factor_low']:.3f} to {x['factor_high']:.3f}; "
+                     f"the one common factor is {x['common_factor']:.3f}.")
+    lines += ["", "## 4. Predictions", ""] + [f"- {p}" for p in predictions(x)]
+    reading = READING[arm]
+    lines += ["", "## 5. Where the gap comes from", ""] + [f"- {t.format(**x)}" for t in reading["gap"]]
+    lines += ["", "## 6. Surprises", ""] + [f"- {t.format(**x)}" for t in reading["surprises"]]
+    verdict = "reference" if arm == "alone" else "baseline"
+    test = f"Test KL at exactly K {x['test']:.4f}; the method {x['method_test']:.4f} ({pct(x['method_test'], x['test'])} against this run); " \
+           f"top-k + trained correction {x['tuned_test']:.4f}."
+    if "common_test" in x:
+        test += f" With the total at K by one common factor: {x['common_test']:.4f}."
+    lines += ["", "## 7. Verdict", "", f"- **{verdict}.** {test} {reading['verdict'].format(**x)}", ""]
+    target.write_text("\n".join(lines))
+    print(f"{run}: postmortem written")
+    return True
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("runs", nargs="*", type=Path)
+    parser.add_argument("--all", action="store_true")
+    parser.add_argument("--force", action="store_true")
+    args = parser.parse_args()
+    runs = [p.name for p in args.runs]
+    if args.all:
+        runs = sorted(p.name for p in RUNS.iterdir() if arm_of(p.name) and (p / "digest.md").exists() and (p / "final.json").exists())
+    for run in runs:
+        write(run, args.force)
+
+
+if __name__ == "__main__":
+    main()

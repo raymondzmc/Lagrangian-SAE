@@ -1,23 +1,38 @@
-# Published baselines: state (14 Dec 2026, 02:05 UTC)
+# Published baselines: state (14 Dec 2026, 02:20 UTC)
 
 Brief: `2026-12-13-published-baselines.md` (the 17:35 PT revision). Goal set by the lead author on 13 Dec: run the
 plan to the end of stage E, so that the full Qwen3-0.6B results exist.
 
 ## Where it stands
 
-- Stage: A, running. Code and unit tests are in commit `2a9f98e` (943 tests pass).
-- Running: one L40S (instance 65745917, label `pb-a`, $0.748/h, rented 01:58 UTC, deadline 420 min). Its job, in
-  order: the full-size check (100 steps of M2, M1 and M3 (C) at 128 a layer and M3 (P), each with a quick benchmark
-  scoring); M3 (P) at the four budgets with benchmarks; R1 without and with a leading BOS.
+- Stages A, B and D are running; C waits for M1's memory reading. Code and unit tests: commits `2a9f98e` and
+  `6c4c22e` (944 tests pass).
+- Machines (label, instance, card, $/h; all rented 01:58 to 02:15 UTC on 14 Dec):
+  - `pb-a` 65745917, L40S, 0.748, deadline 420 min: the full-size check of every arm, M3 (P) at the four budgets
+    with benchmarks, R1 without and with a leading BOS. Built its token file itself (23 min).
+  - `pb-b1` 65747758, RTX 4090, 0.384: the full-size check (M2, M3 (C), M3 (P), then M1 to see whether it fits
+    24 GB), then M2 at 32 s42, 64 s0, 128 s1.
+  - `pb-b2` 65748423, 0.411: M2 at 64 s42, 128 s0, 256 s1. `pb-b3` 65748430, 0.424: M2 at 128 s42, 256 s0, 32 s1.
+    `pb-b4` 65748438, 0.421: M2 at 256 s42, 32 s0, 64 s1.
+  - `pb-d1` 65748450, 0.398: M3 (C) at 64 and 32, seed 42. `pb-d2` 65748458, 0.422: M3 (C) at 128 and 256.
+  - Every machine but `pb-a` got the token file from the laptop (80 s, in place of 23 min) and runs its own arm's
+    100-step check first; its runs start only if the check's files appear. Deadlines 240 min.
+- Each run is followed on its machine by its benchmark scoring (`scripts/remote/queue_scored.sh`).
 - Waiting for a postmortem: nothing yet.
-- Money: credit $199.80 at 01:36 UTC on 14 Dec. Spent under this plan: about $0.10. Cap $40, no approvals inside it.
+- Money: credit $199.80 at 01:36 UTC on 14 Dec. Committed so far: 7 machines, about $3.2 an hour together.
+  Cap $40, no approvals inside it.
 
 ## Next three actions
 
-1. Read the check's logs (M1's peak memory and step time decide its card); fetch stage A; postmortems.
-2. Stages B, C and D on separate machines at once. The brief's order guards a stop for money; the whole plan is
-   estimated at $15 to $22 against a cap of $40, so running them side by side cannot leave a table half done.
-3. Stage E for any arm that is close; then the report.
+1. Read `pb-b1`'s check (M1's peak memory and step time decide stage C's card); rent stage C.
+2. Fetch each machine as it finishes (`fleet.py fetch`, then `destroy --finished`); digest and postmortem per run.
+3. Stage E for any arm that is close (`derive_published.py e`); then the report section and the tables.
+
+B, C and D run side by side. The brief's order guards a stop for money; the whole plan is estimated at $15 to $22
+against a cap of $40, so no table can be left half done by the cap.
+
+Added to the brief's run list, to fill its main table: the paper's top-k alone row at the four budgets with its
+checkpoint kept (`il06-topk-alone-ck-*`, nothing trained), so that its benchmarks can be scored. Not yet launched.
 
 ## Rules in force that differ from the skill
 

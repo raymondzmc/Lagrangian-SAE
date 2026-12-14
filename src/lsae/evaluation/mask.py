@@ -7,7 +7,9 @@
   never kept on the scored tokens.
 
 ``solve_mask_scale`` finds the common scale on a threshold mask's thresholds at which it keeps a given number of
-neurons per token on some rows, so that arms are compared at one count.
+neurons per token on some rows, so that arms are compared at one count. For a band mask the same number widens or
+narrows every band around its neuron's median; ``solve_layer_scales`` finds one such number a layer instead, so
+that every layer keeps its own budget (published baselines, 13 Dec).
 
 Positions before the first scored one are masked like the rest but not scored. The loss
 needs a next token, so it leaves out each context's last position; the other measures
@@ -35,7 +37,7 @@ def evaluate_mask(model, mask, tokens: np.ndarray, batch_contexts: int, drop_fir
     for index in range(tokens.shape[0] // batch_contexts):
         rows = tokens[index * batch_contexts:(index + 1) * batch_contexts]
         batch = torch.from_numpy(np.array(rows, dtype=np.int64)).to(device)
-        clean = forward(model, batch).logits.log_softmax(-1)
+        clean = forward(model, batch).logits.log_softmax(-1)   # the frozen model: the teacher of a run that trains weights
         logits, counts, kept = mask.masked(batch)
         ever |= kept[:, first:].flatten(0, 1).any(0).cpu()
         total_sq += counts[:, first:].sum(-1).double().pow(2).sum().item()
@@ -85,8 +87,9 @@ def solve_mask_scale(model, mask, tokens: np.ndarray, batch_contexts: int, first
                      tolerance: float = 0.001, max_steps: int = 60) -> dict:
     """The common scale on a threshold mask's thresholds at which it keeps ``target`` neurons per token on
     ``tokens``: bisection on the log of the scale, stopped inside ``tolerance`` (relative) or after ``max_steps``.
-    The mask's scale is put back as it was. A top-k mask keeps what it keeps: scale 1 and its measured count."""
-    if mask.cfg.mask.kind != "threshold":
+    The mask's scale is put back as it was. A top-k mask keeps what it keeps: scale 1 and its measured count. A band
+    mask's scale multiplies every band's width around its neuron's median."""
+    if mask.cfg.mask.kind not in ("threshold", "band"):
         return {"gate_scale": 1.0, "active": _count(model, mask, tokens, batch_contexts, first)}
     before = mask.gate_scale
 
@@ -117,6 +120,66 @@ def solve_mask_scale(model, mask, tokens: np.ndarray, batch_contexts: int, first
         return {"gate_scale": scale, "active": count}
     finally:
         mask.gate_scale = before
+
+
+@torch.no_grad()
+def solve_layer_scales(model, mask, tokens: np.ndarray, batch_contexts: int, first: int, target: float,
+                       tolerance: float = 0.001, max_steps: int = 60) -> dict:
+    """One scale a layer on a band mask's widths, at which every layer keeps ``target`` neurons per token on
+    ``tokens`` with all layers masked at once (and the trained correction applied, if there is one). Layers are
+    solved in order, because a layer's count depends on the masks before it and on nothing after it: a layer's
+    activations are read once with the earlier layers at their solved scales and held on the device while its own
+    scale is bisected. The mask's scales are put back as they were."""
+    if mask.cfg.mask.kind != "band":
+        raise ValueError("one scale a layer is solved for a band mask")
+    device = next(iter(mask.buffers())).device
+    before = mask.layer_scale
+    scales = torch.ones(mask.n_layers, dtype=torch.float64)
+    mask.layer_scale = scales
+    counts = []
+    try:
+        for layer in range(mask.n_layers):
+
+            def earlier(index: int, acts: torch.Tensor, layer=layer) -> torch.Tensor:
+                return acts if index >= layer else mask._mask_layer(index, acts, None, training=False)[0]
+
+            def corrected(index: int, mlp_in: torch.Tensor, written: torch.Tensor, layer=layer) -> torch.Tensor:
+                return written if index >= layer else mask._correct(index, mlp_in, written)
+
+            held = torch.cat([forward(mask.masked_model, batch, capture={(layer, "mlp_post")}, mlp_post=earlier,
+                                      mlp_out=corrected if mask.cfg.correction is not None else None, logits=False)
+                              .captured[layer, "mlp_post"][:, first:].flatten(0, 1)
+                              for batch in _batches(tokens, batch_contexts, device)])
+
+            def active(scale: float, layer=layer, held=held) -> float:
+                scales[layer] = scale
+                return mask._mask_layer(layer, held, None, training=False)[1].double().mean().item()
+
+            low, high = 1.0, 1.0   # the count is above the target at ``low`` and at or under it at ``high``
+            for _ in range(40):
+                if active(low) > target:
+                    break
+                low /= 2
+            for _ in range(40):
+                if active(high) <= target:
+                    break
+                high *= 2
+            scale, count = high, active(high)
+            for _ in range(max_steps):
+                if abs(count - target) <= tolerance * target:
+                    break
+                scale = (low * high) ** 0.5
+                count = active(scale)
+                if count > target:
+                    low = scale
+                else:
+                    high = scale
+            scales[layer] = scale
+            counts.append(count)
+            del held
+        return {"layer_scales": scales.tolist(), "active_per_layer": counts, "active": sum(counts)}
+    finally:
+        mask.layer_scale = before
 
 
 def _batches(tokens: np.ndarray, batch_contexts: int, device):
@@ -250,7 +313,7 @@ def mask_budget(cfg) -> float:
     if terms:
         return float(terms[0].target)
     mask = cfg.trainable.mask
-    if mask.kind == "threshold":
+    if mask.kind in ("threshold", "band"):
         return float(mask.initial_active)
     if mask.kind == "hard_concrete":
         return float(round(mask.initial_active))

@@ -87,11 +87,32 @@ def _evaluate_matched(cfg: RunConfig, model, trainable, store: TokenStore | None
                                  cfg.run.device, solve_on=solve_on, tolerance=matched.tolerance)
         return {**scored, "solved_on": {"split": matched.split, "contexts": matched.contexts}}
     if cfg.trainable.kind == "neuron_mask":
-        from lsae.evaluation.mask import solve_mask_scale
+        from lsae.evaluation.mask import solve_layer_scales, solve_mask_scale
 
         rows = store.rows(getattr(cfg.data, matched.split))[:matched.contexts]
         first = 1 if cfg.data.drop_first_position else 0
         solved = solve_mask_scale(model, trainable, rows, cfg.eval.batch_contexts, first, matched.target_l0, matched.tolerance)
+        if cfg.trainable.mask.kind == "band":
+            # published baselines, 13 Dec: a band mask is scored with one scale a layer, every layer at its own
+            # budget (the brief's rule for this arm); the common scale every other threshold arm is scored by is
+            # kept beside it under ``common_scale``
+            trainable.gate_scale = solved["gate_scale"]
+            try:
+                common = _evaluate(cfg, model, trainable, store)
+            finally:
+                trainable.gate_scale = 1.0
+            common = {**common, "gate_scale": solved["gate_scale"],
+                      "solved_on": {"split": matched.split, "contexts": matched.contexts, "active": solved["active"]}}
+            budget = matched.target_l0 / trainable.n_layers
+            layers = solve_layer_scales(model, trainable, rows, cfg.eval.batch_contexts, first, budget, matched.tolerance)
+            trainable.layer_scale = torch.tensor(layers["layer_scales"], dtype=torch.float64)
+            try:
+                scored = _evaluate(cfg, model, trainable, store)
+            finally:
+                trainable.layer_scale = None
+            return {**scored, "gate_scale": 1.0, "layer_scales": layers["layer_scales"], "common_scale": common,
+                    "solved_on": {"split": matched.split, "contexts": matched.contexts, "active": layers["active"],
+                                  "active_per_layer": layers["active_per_layer"], "each_layer_at": budget}}
         trainable.gate_scale = solved["gate_scale"]
         try:
             scored = _evaluate(cfg, model, trainable, store)
@@ -126,10 +147,13 @@ def _validation_at_k(cfg: RunConfig, model, trainable, store: TokenStore, matche
     scale is the matched scoring's, solved on the first validation rows)."""
     rows = store.rows(cfg.log.probe.final_rows)
     trainable.gate_scale = 1.0 if matched is None else matched["gate_scale"]
+    if matched is not None and "layer_scales" in matched:      # a band mask: one scale a layer
+        trainable.layer_scale = torch.tensor(matched["layer_scales"], dtype=torch.float64)
     try:
         scored = evaluate_mask(model, trainable, rows, cfg.eval.batch_contexts, cfg.data.drop_first_position, cfg.run.device)
     finally:
         trainable.gate_scale = 1.0
+        trainable.layer_scale = None
     return {"rows": list(cfg.log.probe.final_rows), "gate_scale": 1.0 if matched is None else matched["gate_scale"],
             **{key: scored[key] for key in ("tokens", "kl", "ce_delta", "active", "active_per_layer", "active_sd_over_tokens")}}
 
@@ -161,6 +185,8 @@ def execute(cfg: RunConfig, model=None, force: bool = False) -> dict:
     }
     if getattr(trainable, "greedy_history", None):
         final["greedy"] = {"allocation": trainable.greedy_k.tolist(), "history": trainable.greedy_history}
+    if getattr(trainable, "band_check", None):   # what a band mask's fitted bands keep on their calibration tokens
+        final["band_calibration"] = trainable.band_check
     matched = _evaluate_matched(cfg, model, trainable, store)
     if matched is not None:
         final["eval_matched"] = matched

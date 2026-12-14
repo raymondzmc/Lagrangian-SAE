@@ -494,13 +494,30 @@ class HardConcreteMask(Strict):
     initial_log_alpha: float | None = None  # every gate starts here (10: all open, as Edge Pruning's code does)
 
 
+class BandMask(Strict):
+    """The percentile-band mask of the Goodfire report "Neurons as an Interpretable Basis" (Tigges et al., 10 Nov 2026;
+    published baselines, 13 Dec): each neuron has a band between two of its own percentiles, symmetric in
+    percentile rank around its median and computed on the signed activations of the unmodified model on the
+    calibration contexts. An activation inside the band (or on an edge) takes the neuron's off value; one outside is
+    kept as it is. Nothing about it is trained. With a kept share ``f = initial_active / (layers * neurons)`` the
+    band runs from the ``f / 2`` percentile to the ``1 - f / 2`` percentile, so every neuron is kept on ``f`` of the
+    calibration tokens and every layer keeps ``initial_active / layers`` neurons a token there."""
+
+    kind: Literal["band"]
+    initial_active: float  # kept neurons per token over all layers, on the unmodified model's calibration tokens
+
+
 class NeuronMaskSection(Strict):
-    """The model's own MLP neurons, kept or zeroed per token; the model's weights stay frozen."""
+    """The model's own MLP neurons, kept or zeroed per token; the model's weights stay frozen (but see ``train``)."""
 
     kind: Literal["neuron_mask"]
-    mask: Annotated[ThresholdMask | TopKLayerMask | TopKPooledMask | HardConcreteMask | TopKGreedyMask | TopKScaledMask,
+    mask: Annotated[ThresholdMask | TopKLayerMask | TopKPooledMask | HardConcreteMask | TopKGreedyMask | TopKScaledMask | BandMask,
                     Field(discriminator="kind")]
     calibration_batches: int  # training batches used for per-neuron scales and the initial thresholds
+    # published baselines, 13 Dec: the calibration set as a number of contexts, the first of the training order, read
+    # in batches of ``data.batch_contexts`` and one smaller last batch (500 contexts are 62 batches of 8 and one of
+    # 4). ``calibration_batches`` is then not read. Absent, and so whole batches, in every run before.
+    calibration_contexts: int | None = Field(None, ge=1)
     # What a dropped neuron is set to, and what magnitude is measured from: zero, or the neuron's
     # mean activation on the calibration batches. A GELU neuron that is "off" is not at zero.
     off_value: Literal["zero", "mean"] = "zero"
@@ -509,13 +526,22 @@ class NeuronMaskSection(Strict):
     # "linear": y + x S + b, S and b from zero (the skip term alone). "recon_skip": y R + x S + b with R from the
     # identity, the form of Shabalin and Piotrowski (arXiv 2610.24521, appendix A.1), found by the source check of 17 Nov.
     # "recon" (one-run plan of 24 Nov, stage A2): y R + b alone, the re-mixing without the bypass from the MLP's input.
-    correction: Literal["linear", "recon_skip", "recon", "scale"] | None = None  # scale: s y + b, one s a layer
+    # "recon_skip_rank1" (published baselines, 13 Dec): the third form of the same appendix, "recon+skip+rank1", in
+    # our reading of it (the paper gives no formula): y R + x S + b + sum over the two signs s of (sum of p_s,i over
+    # the neurons kept at the token whose activation has sign s) q_s, with p_s of size d_mlp and q_s of size
+    # d_model. q starts at zero, so the form starts as "recon_skip" exactly; p starts uniform within
+    # 1 / sqrt(d_mlp), because with both at zero neither would ever get a gradient.
+    correction: Literal["linear", "recon_skip", "recon", "scale", "recon_skip_rank1"] | None = None  # scale: s y + b, one s a layer
     # improvement loop of 27 Nov: with ``run.init_from``, the start's trained correction is taken over as well as its
     # mask (a warm start from a finished baseline); absent, and so a correction from the identity, in every run before
     init_correction: bool = False
     # "both" (the joint test of 19 Nov): thresholds and correction trained together from the first step, the
     # correction at ``correction_lr`` (scaled by the run's schedule) and the thresholds at optim.lr.
-    train: Literal["mask", "correction", "both"] = "mask"
+    # "weights" (published baselines, 13 Dec; the distillation stage of the Goodfire report's fine-tuning): the mask
+    # stays as it is and every weight of the model is trained under it. The run then holds a trained copy of the
+    # model (the student, saved in its checkpoint); the model given to it stays frozen and is the teacher whose
+    # next-token distribution the loss and every score are measured against.
+    train: Literal["mask", "correction", "both", "weights"] = "mask"
     # one-run plan of 24 Nov: per threshold, the distance travelled and the number of reversals of its update, kept
     # in the state (and so in every snapshot)
     instrument: bool = False
@@ -544,6 +570,12 @@ class NeuronMaskSection(Strict):
     def _correction_to_train(self):
         if self.train in ("correction", "both") and self.correction is None:
             raise ValueError(f"train: {self.train} needs a correction")
+        if self.train == "weights" and (self.correction is not None or self.loss != "kl"):
+            raise ValueError("train: weights trains the model's own weights on the KL; it takes no correction")
+        if self.mask.kind == "band" and self.train not in ("mask", "correction"):
+            raise ValueError("a band mask is not trained: it is scored as it is (train: mask, no steps) or under a trained correction")
+        if self.mask.kind == "band" and self.calibration_contexts is None:
+            raise ValueError("a band mask names its calibration set in contexts (calibration_contexts)")
         if self.correction_lr is not None and self.train != "both":
             raise ValueError("correction_lr is the correction's own rate when both are trained (train: both)")
         if self.loss != "kl" and self.correction is None:

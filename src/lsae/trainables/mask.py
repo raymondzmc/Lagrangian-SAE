@@ -34,11 +34,21 @@ Either top-k can instead rank by ``|a_i - b_i| * ||w_i||``, with ``w_i`` the neu
 weights: the size of what dropping the neuron removes from the residual stream. That is a
 quantity in the same units in every layer.
 
+- ``band`` (published baselines, 13 Dec): the percentile-band mask of the Goodfire report. A neuron is kept when
+  its signed activation lies outside a band between two of its own percentiles, symmetric in percentile rank around
+  its median, taken on the unmodified model's calibration tokens. Nothing to train.
+
 The model's weights are frozen and are not part of this module's state. The task loss is
 the KL divergence from the unmodified model's next-token distribution to the masked
 model's, averaged over tokens. Masks apply at every position; positions before
 ``first_position`` are neither counted nor scored.
+
+With ``train: weights`` (published baselines, 13 Dec) the mask is applied to a copy of the model whose every weight
+is trained (the student, part of this module's state); the model given stays frozen and is the teacher.
 """
+
+import copy
+import math
 
 import torch
 from torch import nn
@@ -106,6 +116,19 @@ class NeuronMask(nn.Module):
             self.register_buffer("greedy_k", torch.full((self.n_layers,), cfg.mask.k // self.n_layers, dtype=torch.long))
             self.greedy_history: list[dict] = []
             self._greedy_clean = None  # the unmodified model's output on the calibration batch in use
+        if kind == "band":  # each neuron's band and its median, fitted in ``prepare`` and saved with the mask
+            for name in ("band_low", "band_high", "band_centre"):
+                self.register_buffer(name, torch.zeros(self.n_layers, self.n_neurons))
+            self.band_check: dict | None = None  # what the fitted bands keep on their own calibration tokens
+        # One number a layer multiplying that layer's band widths, solved at evaluation so that every layer keeps
+        # its own budget (``evaluation.mask.solve_layer_scales``); None in training. Not saved, like ``gate_scale``.
+        self.layer_scale = None
+        if cfg.train == "weights":
+            # the student: a copy of the model whose weights this run trains under the mask (a submodule, so it is
+            # trained and saved); ``self.model`` stays the frozen teacher
+            self.student = copy.deepcopy(model)
+            for parameter in self.student.parameters():
+                parameter.requires_grad_(True)
         if cfg.correction is not None:
             d = model.cfg.d_model
             if cfg.correction not in ("recon", "scale"):  # the bypass from the MLP's input; two forms have none
@@ -113,8 +136,16 @@ class NeuronMask(nn.Module):
             if cfg.correction == "scale":  # an offset and one scalar a layer (plan of 25 Nov, item 3, step 2)
                 self.correction_scale = nn.Parameter(torch.ones(self.n_layers))
             self.correction_bias = nn.Parameter(torch.zeros(self.n_layers, d))
-            if cfg.correction in ("recon_skip", "recon"):
+            if cfg.correction in self.REMIXED:
                 self.correction_recon = nn.Parameter(torch.eye(d).repeat(self.n_layers, 1, 1))
+            if cfg.correction == "recon_skip_rank1":
+                # our reading of the rank-1 form (config.py): per layer and sign, p of size d_mlp and q of size
+                # d_model. q from zero: the form starts as recon_skip exactly. p from the usual start of a low-rank
+                # term's first factor; with p at zero as well, neither would ever get a gradient.
+                bound = 1.0 / math.sqrt(self.n_neurons)
+                self.correction_rank1_in = nn.Parameter(torch.empty(self.n_layers, 2, self.n_neurons).uniform_(-bound, bound))
+                self.correction_rank1_out = nn.Parameter(torch.zeros(self.n_layers, 2, d))
+                self._rank1_sums: dict[int, torch.Tensor] = {}  # per layer, each token's sum of p over its kept neurons, by sign
         if cfg.train == "correction":
             for name in ("threshold", "log_alpha", "neuron_log_scale", "layer_log_shift"):
                 if hasattr(self, name):
@@ -145,9 +176,16 @@ class NeuronMask(nn.Module):
         # (``evaluation.mask.solve_mask_scale``); 1 in training. Not saved: it belongs to a scoring, not the mask.
         self.gate_scale = 1.0
 
+    REMIXED = ("recon_skip", "recon", "recon_skip_rank1")   # the forms with the re-mixing matrix
+
     @property
     def model(self):
         return self._model[0]
+
+    @property
+    def masked_model(self):
+        """The model the mask is applied to: the frozen model, or with ``train: weights`` this run's trained copy."""
+        return self.student if self.cfg.train == "weights" else self.model
 
     # ------------------------------------------------------------ before training
 
@@ -170,7 +208,8 @@ class NeuronMask(nn.Module):
         if not batches:
             raise ValueError("a neuron mask needs calibration batches")
         greedy_batches = batches
-        batches = batches[:self.cfg.calibration_batches]  # a greedy mask is given more, for its moves
+        if self.cfg.calibration_contexts is None:
+            batches = batches[:self.cfg.calibration_batches]  # a greedy mask is given more, for its moves
         n_tokens = sum(b.shape[0] * (b.shape[1] - self.first) for b in batches)
         if self.cfg.off_value == "mean":
             total = torch.zeros_like(self.baseline)
@@ -188,6 +227,10 @@ class NeuronMask(nn.Module):
         if self.cfg.mask.kind == "topk_greedy":
             self.prepared.fill_(True)
             self._allocate(greedy_batches[:self.cfg.mask.greedy_batches])
+            return
+        if self.cfg.mask.kind == "band":
+            self._fit_bands(batches)
+            self.prepared.fill_(True)
             return
         if self.cfg.mask.kind != "threshold":
             self.prepared.fill_(True)
@@ -243,7 +286,51 @@ class NeuronMask(nn.Module):
                 self.kernel_ratio[layer] = self.cfg.mask.bandwidth / (2 * half_width)
         self.prepared.fill_(True)
 
-    CORRECTION = ("correction_weight", "correction_bias", "correction_recon", "correction_scale")
+    @torch.no_grad()
+    def _fit_bands(self, batches: list[torch.Tensor]) -> None:
+        """Each neuron's band, from the unmodified model's signed activations on the calibration tokens. With ``n``
+        tokens and a kept share ``f``, ``round(f n / 2)`` values lie beyond each edge; an edge is halfway between
+        two neighbouring values, so none sits on it. The centre is the neuron's median. One layer at a time: a
+        layer's activations on 500 contexts of Qwen3-0.6B are 1.6 GB."""
+        share = self.cfg.mask.initial_active / (self.n_layers * self.n_neurons)
+        n = sum(b.shape[0] * (b.shape[1] - self.first) for b in batches)
+        tail = round(share * n / 2)
+        check = {"tokens": n, "kept_share": share, "values_beyond_each_edge": tail, "share_min": [], "share_max": [], "count": []}
+        for layer in range(self.n_layers):
+            acts = torch.cat([forward(self.model, tokens, capture={(layer, "mlp_post")}, logits=False)
+                              .captured[layer, "mlp_post"][:, self.first:].flatten(0, 1) for tokens in batches])
+            kept = torch.zeros(self.n_neurons, device=acts.device)
+            for start in range(0, self.n_neurons, 512):      # the sort's index tensor is twice the values' size
+                columns = slice(start, start + 512)
+                ordered = acts[:, columns].sort(dim=0).values
+                self.band_centre[layer, columns] = (ordered[(n - 1) // 2] + ordered[n // 2]) / 2
+                if tail <= 0:                     # nothing is kept
+                    low, high = torch.full_like(ordered[0], -torch.inf), torch.full_like(ordered[0], torch.inf)
+                elif 2 * tail >= n:               # everything is kept: the band is empty
+                    low, high = torch.full_like(ordered[0], torch.inf), torch.full_like(ordered[0], -torch.inf)
+                else:
+                    low = (ordered[tail - 1] + ordered[tail]) / 2
+                    high = (ordered[n - tail - 1] + ordered[n - tail]) / 2
+                self.band_low[layer, columns], self.band_high[layer, columns] = low, high
+                kept[columns] = ((acts[:, columns] < low) | (acts[:, columns] > high)).float().mean(0)
+            check["share_min"].append(float(kept.min()))
+            check["share_max"].append(float(kept.max()))
+            check["count"].append(float(kept.sum()))
+            del acts
+        self.band_check = check
+
+    def _band_edges(self, layer: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """A layer's band edges as they are scored: every band widened or narrowed around its neuron's median by the
+        common factor and the layer's own (both 1 in training)."""
+        factor = self.gate_scale * (1.0 if self.layer_scale is None else float(self.layer_scale[layer]))
+        low, high = self.band_low[layer], self.band_high[layer]
+        if factor == 1.0:
+            return low, high
+        centre = self.band_centre[layer]
+        return centre - (centre - low) * factor, centre + (high - centre) * factor
+
+    CORRECTION = ("correction_weight", "correction_bias", "correction_recon", "correction_scale",
+                  "correction_rank1_in", "correction_rank1_out")
 
     def param_groups(self, lr: float) -> list[dict]:
         """The optimiser's groups, each with its ``base_lr`` (the rate the schedule scales): one group at ``lr``,
@@ -387,11 +474,23 @@ class NeuronMask(nn.Module):
         """One layer's masked activations, the number kept per token, and which were kept. With ``counterfactual``
         (the layer's activations on another input, same shape) a dropped neuron takes that value instead of its off
         value; what is kept is decided as before."""
+        out, count, keep = self._select(layer, acts, pooled, training, counterfactual)
+        if self.cfg.correction == "recon_skip_rank1":
+            # what the rank-1 term of this layer's correction reads (``_correct`` runs after this in the same pass):
+            # per token and sign of the activation, the sum of p over the kept neurons of that sign
+            p = self.correction_rank1_in[layer]
+            held, value = keep.detach(), acts.detach()
+            self._rank1_sums[layer] = torch.stack([(held & (value > 0)).to(p.dtype) @ p[0],
+                                                   (held & (value < 0)).to(p.dtype) @ p[1]], dim=-1)
+        return out, count, keep
+
+    def _select(self, layer: int, acts: torch.Tensor, pooled: torch.Tensor | None, training: bool,
+                counterfactual: torch.Tensor | None = None):
         kind = self.cfg.mask.kind
         off = self.baseline[layer]
         deviation = acts - off
         if counterfactual is not None:
-            out, count, keep = self._mask_layer(layer, acts, pooled, training)
+            out, count, keep = self._select(layer, acts, pooled, training)
             if kind == "threshold" and training:
                 ratio = self.kernel_ratio[layer] if hasattr(self, "kernel_ratio") else 1.0
                 theta = self.threshold[layer] * self.gate_scale
@@ -423,6 +522,10 @@ class NeuronMask(nn.Module):
                 return out.detach() + estimate - estimate.detach(), step(magnitude * ratio, theta * ratio, bandwidth).sum(-1), keep
             estimate = torch.sign(deviation) * self._scale(layer) * jumprelu(magnitude, theta, bandwidth)
             return out.detach() + estimate - estimate.detach(), step(magnitude, theta, bandwidth).sum(-1), keep
+        if kind == "band":
+            low, high = self._band_edges(layer)
+            keep = (acts.detach() < low) | (acts.detach() > high)
+            return off + deviation * keep, keep.sum(-1).to(acts.dtype), keep
         if kind == "hard_concrete":
             if not training:
                 keep = self._static_keep()[layer].expand_as(acts)
@@ -533,7 +636,7 @@ class NeuronMask(nn.Module):
             return out
 
         correct = self._correct if self.cfg.correction is not None else None
-        logits = forward(self.model, tokens, mlp_post=mask, mlp_out=correct).logits
+        logits = forward(self.masked_model, tokens, mlp_post=mask, mlp_out=correct).logits
         return logits, counts, kept
 
     def _matrix(self, name: str, layer: int) -> torch.Tensor:
@@ -547,12 +650,14 @@ class NeuronMask(nn.Module):
         return _SliceGradient.apply(parameter.detach()[layer], self._anchor, [parameter], layer)
 
     def _correct(self, layer: int, mlp_in: torch.Tensor, written: torch.Tensor) -> torch.Tensor:
-        if self.cfg.correction in ("recon_skip", "recon"):
+        if self.cfg.correction in self.REMIXED:
             written = written @ self._matrix("correction_recon", layer)
         if self.cfg.correction == "scale":
             written = written * self.correction_scale[layer]
         elif self.cfg.correction != "recon":
             written = written + mlp_in @ self._matrix("correction_weight", layer)
+        if self.cfg.correction == "recon_skip_rank1":
+            written = written + self._rank1_sums[layer] @ self.correction_rank1_out[layer]
         return written + self.correction_bias[layer]
 
     @torch.no_grad()
@@ -644,7 +749,7 @@ class NeuronMask(nn.Module):
         """The number of neurons a layer is to keep per token: its k, or its share of a threshold mask's budget."""
         if self.cfg.mask.kind == "topk_layer":
             return float(self.cfg.mask.k[layer])
-        return float(self.cfg.mask.initial_active) / self.n_layers
+        return float(self.cfg.mask.initial_active) / self.n_layers   # a threshold or a band mask
 
     def capture_layers(self, tokens: torch.Tensor, layers: list[int] | None = None) -> dict:
         """The unmodified model's neuron activations, MLP inputs and MLP outputs at ``layers`` (this run's if not

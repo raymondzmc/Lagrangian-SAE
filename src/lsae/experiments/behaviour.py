@@ -1,8 +1,9 @@
 """Task behaviour and per-token analysis of a model whose MLPs are all replaced (fixed-KL task of 3 Dec, steps 3 and 5).
 
 A "replacement" is anything that gives logits and, per token, the number of active units: a trained neuron mask
-(with its trained correction), a set of public transcoders (``Transcoders``), or the unmodified model itself. Each
-is measured against the unmodified model on
+(with its trained correction), a set of public transcoders (``Transcoders``), released cross-layer transcoders
+(``CrossLayerTranscoders``; published baselines, 13 Dec), or the unmodified model itself. Each is measured against
+the unmodified model on
 
 - the test rows of the token file (KL, loss increase, top-1 agreement; per token the 50th, 90th and 99th
   percentiles of KL and the share of top-1 agreement, overall and by decile of the count the token received);
@@ -125,6 +126,116 @@ def load_transcoders(repo: str, n_layers: int, device: str, dtype=torch.bfloat16
         if set(state) != {"W_enc", "W_dec", "b_enc", "b_dec"}:
             raise ValueError(f"{repo} layer {layer} holds {sorted(state)}; expected W_enc, W_dec, b_enc, b_dec only")
         weights.append({k: v.to(device=device, dtype=dtype) for k, v in state.items()})
+    return weights
+
+
+class CrossLayerTranscoders(Transcoders):
+    """Cross-layer transcoders in circuit-tracer's format replacing every MLP at once (published baselines, 13 Dec;
+    the format is read from circuit-tracer's ``transcoder/cross_layer_transcoder.py`` at commit 61bb62f). Layer
+    ``l``'s features read that layer's MLP input ``x_l`` in the replaced model, ``pre = x_l W_enc_l^T + b_enc_l``,
+    and are ``pre`` where ``pre > threshold_l`` and zero elsewhere (a ReLU for a file with no thresholds). What
+    replaces the output of MLP ``L`` is ``sum over l <= L of features_l W_dec_l[:, L - l] + b_dec_L``. ``x`` is the
+    block's second norm with its weight applied, as for ``Transcoders``; the model is loaded the same way.
+    ``weights[l]`` holds W_enc [features, d], b_enc, b_dec, threshold (or None) and W_dec [features, layers - l, d].
+
+    ``run(tokens, error=True)`` adds each layer's error term: what the unmodified model's MLP writes less the
+    reconstruction from the unmodified model's own inputs. The replaced model's inputs are then the unmodified
+    model's at every layer, and its output must be the unmodified model's up to rounding: the check that the
+    hooks, shapes and layer order are right."""
+
+    def encode(self, layer: int, x: torch.Tensor) -> torch.Tensor:
+        w = self.weights[layer]
+        pre = x.to(w["W_enc"].dtype) @ w["W_enc"].T + w["b_enc"]
+        return pre * (pre > w["threshold"]) if w["threshold"] is not None else torch.relu(pre)
+
+    def _reconstruct(self, layer: int, x: torch.Tensor, pending: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Layer ``layer``'s features on ``x`` [tokens, d] added, through its decoders, to what every layer from it
+        on will write (``pending`` [tokens, layers, d]); returns what this layer writes and its count per token."""
+        w = self.weights[layer]
+        decoders = w["W_dec"].flatten(1)                       # [features, (layers - layer) * d]
+        counts = []
+        for start in range(0, x.shape[0], self.chunk):
+            acts = self.encode(layer, x[start:start + self.chunk])
+            counts.append((acts != 0).sum(-1))
+            pending[start:start + self.chunk, layer:] += (acts @ decoders).float().view(acts.shape[0], -1, pending.shape[-1])
+        return pending[:, layer] + w["b_dec"].float(), torch.cat(counts)
+
+    @torch.no_grad()
+    def clean_reconstruction(self, tokens: torch.Tensor) -> tuple[dict, torch.Tensor, torch.Tensor]:
+        """On the unmodified model's own MLP inputs: its MLP outputs (captured), every layer's reconstruction
+        [contexts, positions, layers, d] and every layer's count [contexts, positions, layers]."""
+        points = {(layer, p) for layer in range(self.n_layers) for p in ("ln2_normalized", "mlp_out")}
+        cap = forward(self.model, tokens, capture=points, logits=False).captured
+        n = tokens.shape[0] * tokens.shape[1]
+        d = cap[0, "mlp_out"].shape[-1]
+        pending = torch.zeros(n, self.n_layers, d, device=tokens.device)
+        recon, counts = [], []
+        for layer in range(self.n_layers):
+            out, count = self._reconstruct(layer, self.mlp_input(layer, cap[layer, "ln2_normalized"]).reshape(n, d), pending)
+            recon.append(out.view(*tokens.shape, d))
+            counts.append(count.view(tokens.shape))
+        return cap, torch.stack(recon, dim=2), torch.stack(counts, dim=-1)
+
+    @torch.no_grad()
+    def run(self, tokens: torch.Tensor, error: bool = False):
+        n = tokens.shape[0] * tokens.shape[1]
+        errors = None
+        if error:
+            cap, recon, _ = self.clean_reconstruction(tokens)
+            errors = [cap[layer, "mlp_out"].float() - recon[:, :, layer] for layer in range(self.n_layers)]
+            del cap, recon
+        state = {}
+        counts = {}
+
+        def replace(layer: int, normalized: torch.Tensor, written: torch.Tensor) -> torch.Tensor:
+            if "pending" not in state:
+                state["pending"] = torch.zeros(n, self.n_layers, written.shape[-1], device=written.device)
+            x = self.mlp_input(layer, normalized).reshape(n, -1)
+            out, count = self._reconstruct(layer, x, state["pending"])
+            counts[layer] = count.view(tokens.shape)
+            out = out.view(*tokens.shape, -1)
+            return out if errors is None else out + errors[layer]
+
+        logits = forward(self.model, tokens, mlp_out=replace).logits
+        per_layer = torch.stack([counts[layer] for layer in range(self.n_layers)], dim=-1).float()
+        if not error:
+            self.layer_sum += per_layer[:, self.first:].sum((0, 1)).double().cpu()
+            self.layer_tokens += per_layer[:, self.first:].shape[0] * per_layer[:, self.first:].shape[1]
+        return logits, per_layer.sum(-1)
+
+    @torch.no_grad()
+    def on_clean_inputs(self, tokens: torch.Tensor, first: int) -> dict:
+        """Per layer, on the unmodified model's inputs and over the scored tokens: the reconstruction's squared
+        error, the output's squared deviation from its mean, and the summed count (to be added up over batches)."""
+        cap, recon, counts = self.clean_reconstruction(tokens)
+        sse, spread = [], []
+        for layer in range(self.n_layers):
+            target = cap[layer, "mlp_out"].float()[:, first:]
+            sse.append(float((recon[:, first:, layer] - target).pow(2).sum()))
+            spread.append(float((target - target.mean((0, 1))).pow(2).sum()))
+        return {"sse": sse, "spread": spread, "count": counts[:, first:].sum((0, 1)).double().tolist(),
+                "tokens": tokens.shape[0] * (tokens.shape[1] - first)}
+
+
+def load_cross_layer_transcoders(repo: str, n_layers: int, device: str, dtype=torch.bfloat16) -> list[dict]:
+    """Every layer's encoder file and decoder file of a cross-layer transcoder in circuit-tracer's format."""
+    from huggingface_hub import hf_hub_download
+    from safetensors.torch import load_file
+
+    weights = []
+    for layer in range(n_layers):
+        enc = load_file(hf_hub_download(repo, f"W_enc_{layer}.safetensors"), device="cpu")
+        dec = load_file(hf_hub_download(repo, f"W_dec_{layer}.safetensors"), device="cpu")
+        known = {f"W_enc_{layer}", f"b_enc_{layer}", f"b_dec_{layer}", f"threshold_{layer}"}
+        if not {f"W_enc_{layer}", f"b_enc_{layer}", f"b_dec_{layer}"} <= set(enc) <= known or set(dec) != {f"W_dec_{layer}"}:
+            raise ValueError(f"{repo} layer {layer} holds {sorted(enc)} and {sorted(dec)}; a skip connection or another form is not read here")
+        w_dec = dec[f"W_dec_{layer}"]
+        if w_dec.shape[1] != n_layers - layer:
+            raise ValueError(f"{repo} layer {layer}: decoders for {w_dec.shape[1]} layers, expected {n_layers - layer}")
+        threshold = enc.get(f"threshold_{layer}")
+        weights.append({"W_enc": enc[f"W_enc_{layer}"].to(device=device, dtype=dtype), "b_enc": enc[f"b_enc_{layer}"].to(device=device, dtype=dtype),
+                        "b_dec": enc[f"b_dec_{layer}"].to(device=device, dtype=dtype), "W_dec": w_dec.to(device=device, dtype=dtype),
+                        "threshold": None if threshold is None else threshold.to(device=device, dtype=dtype)})
     return weights
 
 

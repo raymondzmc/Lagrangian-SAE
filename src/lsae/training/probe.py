@@ -82,6 +82,10 @@ SCHEMA = {
 }
 
 
+def mask_trains_weights(mask) -> bool:
+    return mask.cfg.train == "weights"
+
+
 def light_steps(n_steps: int) -> list[int]:
     """Every 10 steps up to 500, every 50 after, and the last step."""
     steps = set(range(0, min(n_steps, 500) + 1, 10)) | set(range(500, n_steps + 1, 50)) | {n_steps}
@@ -247,7 +251,8 @@ class Probe:
             if deep:
                 self._buckets(step, kl)
                 self._at_exactly_k(step, clean)
-                self._single_layers(step, clean)
+                if not mask_trains_weights(self.mask):   # one layer replaced in a model whose weights all moved measures nothing
+                    self._single_layers(step, clean)
             del clean
         if deep and not self.lean:   # two more backward passes and two copies of the gradients
             self._half_batch_gradients(step)
@@ -294,7 +299,7 @@ class Probe:
             form = mask.cfg.correction
             neurons, offset = (written - self.constant[layer])[:, first:], self.constant[layer]
             bypass = None
-            if form in ("recon_skip", "recon"):
+            if form in mask.REMIXED:
                 neurons, offset = neurons @ mask.correction_recon[layer], offset @ mask.correction_recon[layer]
             if form == "scale":
                 neurons, offset = neurons * mask.correction_scale[layer], offset * mask.correction_scale[layer]
@@ -307,7 +312,8 @@ class Probe:
             parts["offset"].append(float(offset.norm()))
             return written if form is None else mask._correct(layer, mlp_in, written)
 
-        kl = self._kl(clean, forward(self.model, self.tokens, mlp_post=mask_layer, mlp_out=correct).logits)
+        # the model the mask sits in: the frozen one, or the trained copy of a run that trains the weights
+        kl = self._kl(clean, forward(mask.masked_model, self.tokens, mlp_post=mask_layer, mlp_out=correct).logits)
         self.add(step, "validation_kl", kl.mean())
         total = torch.stack(counts).sum(0)
         self.add(step, "active_count", total.mean())

@@ -63,6 +63,24 @@ READING: dict[str, dict] = {
         ],
         "verdict": "M2 at {count} a layer, seed {seed}; our reading of the rank-1 form.",
     },
+    "band_corrected": {
+        "gap": [
+            "(o) The kept set stays far from magnitude ranking to the end: its overlap with top-k of the same count is {overlap:.3f} at the last step "
+            "(digest f).",
+            "(o) The bands are fixed and the activations move as the correction trains: the count is {val_count:.1f} a layer at the last step against "
+            "{count} ({drift} over). Scoring at exactly K therefore moves the run off the point it trained at: probe KL {probe_end:.4f} at its own count "
+            "and {probe_at_k:.4f} at exactly K (digest d).",
+            "(i) The correction is the tuned arm's, so what is left is the selection. Keeping every neuron equally often, whatever its size, costs "
+            "{vs_tuned} against keeping the largest deviations of each token.",
+        ],
+        "surprises": [
+            "(o) Above top-k + trained correction ({vs_tuned}), not between the own-scale thresholds and the fixed cut-off as the lead author predicted "
+            "(my own range at 64 a layer was 0.42 to 0.47).",
+            "(o) Most of the distance to M3 (P) is closed by the correction early: probe KL {probe_start:.2f} before training and {probe_early:.2f} at "
+            "step {probe_early_step} (digest f).",
+        ],
+        "verdict": "M3 (C) at {count} a layer, seed {seed}; + trained correction (our pairing).",
+    },
     "alone": {
         "gap": ["(o) Not looked at: a reference row with nothing trained."],
         "surprises": ["(o) Nothing unexpected."],
@@ -124,6 +142,9 @@ def facts(run: str) -> dict:
     out["vs_tuned"], out["vs_method"] = pct(out["val"], out["tuned_val"]), pct(out["val"], out["method_val"])
     kl = probe(run, "validation_kl")
     out.update({"probe_start": float(kl.iloc[0]), "probe_end": float(kl.iloc[-1])})
+    early = kl[kl.index >= 100]
+    if len(early):
+        out.update({"probe_early": float(early.iloc[0]), "probe_early_step": int(early.index[0])})
     table = pd.read_parquet(RUNS / run / "metrics.parquet")
     last = int(table.step.max())
     overlap = table[(table.metric == "kept_overlap_with_topk") & (table.layer == -1) & (table.step == last)]
@@ -132,9 +153,13 @@ def facts(run: str) -> dict:
     if len(single):
         values = single.value.tolist()
         out.update({"single_first": values[0], "single_median": sorted(values)[len(values) // 2], "single_sum": sum(values)})
+    at_k = table[(table.metric == "validation_kl_at_exactly_k") & (table.layer == -1) & (table.step == last)]
+    out["probe_at_k"] = float(at_k.value.iloc[0]) if len(at_k) else float("nan")
     if f["steps"]:
         out["health"] = P.health(RUNS, run)
         out["validation"] = f["validation"][-1]
+        out["val_count"] = f["validation"][-1]["active"] / LAYERS
+        out["drift"] = f"{100 * (out['val_count'] / count - 1):+.1f}%"
     if arm in ("band", "band_corrected"):
         per_layer = f["eval"]["active_per_layer"]
         matched = f["eval_matched"]

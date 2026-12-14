@@ -81,6 +81,22 @@ READING: dict[str, dict] = {
         ],
         "verdict": "M3 (C) at {count} a layer, seed {seed}; + trained correction (our pairing).",
     },
+    "distilled": {
+        "gap": [
+            "(o) Its curve tracks the tuned arm's on the probe batch: {probe_early:.3f} at step {probe_early_step} and {probe_end:.4f} at the last step, "
+            "against {tuned_probe_early:.3f} and {tuned_probe_end:.4f} for top-k + trained correction of this count and seed (both runs' `metrics.parquet`).",
+            "(o) It trains {trained:,} numbers against the correction's 58,748,928, with no bypass and no offset (digest d and g); "
+            "{clipped:.0%} of its updates had their gradient clipped (norm above 1; the largest was {max_grad:.0f}).",
+            "(i) Thirteen times the trained numbers end where the linear correction ends under the same top-k rule: what both leave fixed is which neurons "
+            "are kept, and that is where the method's lead comes from.",
+        ],
+        "surprises": [
+            "(o) Ends {vs_tuned} from top-k + trained correction, far below my guess of 0.75 at 64 a layer: the first hundred updates alone take the probe "
+            "KL from {probe_start:.2f} to {probe_early:.2f}, with the rate still in warm-up.",
+            "(o) No spike window in the digest (section c); the correction arms have several.",
+        ],
+        "verdict": "M1 at {count} a layer, seed {seed}; weights trained.",
+    },
     "alone": {
         "gap": ["(o) Not looked at: a reference row with nothing trained."],
         "surprises": ["(o) Nothing unexpected."],
@@ -167,6 +183,12 @@ def facts(run: str) -> dict:
                     "as_fitted_kl": f["eval"]["kl"], "common_test": matched["common_scale"]["kl"],
                     "common_factor": matched["common_scale"]["gate_scale"],
                     "factor_low": min(matched["layer_scales"]), "factor_high": max(matched["layer_scales"])})
+    if arm == "distilled":
+        theirs = probe(P.name("tuned", count, seed), "validation_kl")
+        rows = [json.loads(line) for line in (RUNS / run / "metrics.jsonl").read_text().splitlines() if line.strip()]
+        norms = [r["grad_norm"] for r in rows if "grad_norm" in r]
+        out.update({"tuned_probe_early": float(theirs[theirs.index >= out["probe_early_step"]].iloc[0]), "tuned_probe_end": float(theirs.iloc[-1]),
+                    "trained": f["trained_parameters"], "clipped": sum(n > 1.0 for n in norms) / len(norms), "max_grad": max(norms)})
     if arm == "rank1":
         norms = load(run, "rank1-norms.json")     # measured on the machine, where the checkpoint is
         if norms is not None:

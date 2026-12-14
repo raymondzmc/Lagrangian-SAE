@@ -51,6 +51,8 @@ def main() -> None:
     parser.add_argument("--transcoders", help="a Hugging Face repository of per-layer transcoders (circuit-tracer's format)")
     parser.add_argument("--clt", help="a Hugging Face repository of cross-layer transcoders (circuit-tracer's format)")
     parser.add_argument("--hf-weights", help="a checkpoint of the same architecture as --model whose weights are loaded in its place")
+    parser.add_argument("--clt-check-dtype", help="with --clt: only the error-term check, with the transcoders held in this precision (float32: "
+                        "36 GB for Qwen3-0.6B's), written to error-check-<dtype>.json; the scoring itself holds them in bfloat16, as circuit-tracer's example does")
     parser.add_argument("--out", type=Path, help="the folder for the transcoders' result")
     parser.add_argument("--batch", type=int, default=8, help="contexts a batch for the references' text passes")
     parser.add_argument("--fvu-contexts", type=int, default=64)
@@ -176,7 +178,8 @@ def score_clt(model, args, test_rows, reference: dict, common: dict, prefix: str
     checkpoint itself), then what they reconstruct on the checkpoint's own inputs (to set beside the model card),
     then every measure with every MLP replaced and no error term."""
     started = time.time()
-    weights = B.load_cross_layer_transcoders(args.clt, model.cfg.n_layers, device)
+    dtype = torch.bfloat16 if args.clt_check_dtype is None else getattr(torch, args.clt_check_dtype)
+    weights = B.load_cross_layer_transcoders(args.clt, model.cfg.n_layers, device, dtype=dtype)
     arm = B.CrossLayerTranscoders(model, weights)
     loaded = time.time() - started
     first = 1 + (bos is not None)
@@ -203,6 +206,11 @@ def score_clt(model, args, test_rows, reference: dict, common: dict, prefix: str
                     "active": sum(sums["count"]) / sums["tokens"]}
     print(f"on the checkpoint's own inputs: unexplained variance {clean_inputs['fvu']:.3f}, {clean_inputs['active'] / len(weights):.1f} "
           f"active features a layer", flush=True)
+    if args.clt_check_dtype is not None:
+        write(args.out / f"{prefix}error-check-{args.clt_check_dtype}.json",
+              {**common, "repository": args.clt, "bos": bos, "transcoder_dtype": args.clt_check_dtype, "error_term_check": error_check,
+               "clean_inputs": clean_inputs, "seconds": time.time() - started, "environment": environment(device)})
+        return
     result, _ = B.measure(model, arm, test_rows, args.data, device, 1, args.batch, reference, args.quick, bos)
     write(args.out / f"{prefix}behaviour.json", {**common, "replacement": "cross_layer_transcoders", "repository": args.clt, "bos": bos,
                                                  "features_a_layer": int(weights[0]["b_enc"].numel()),

@@ -1,3 +1,33 @@
+# Published baselines on Qwen3-1.7B and Qwen3-8B: state (14 Dec 2026, 22:40 UTC)
+
+Asked by the lead author on 14 Dec: the same baselines on Qwen3-1.7B and Qwen3-8B, on the Alliance clusters, until
+every row is finished; the multi-GPU run must behave as a single GPU does.
+
+## Where it stands
+
+- Cluster: Fir, account `rrg-carenini`, checkout `/scratch/liraymo6/lsae` (commit `5050032`). One-GPU jobs start at
+  once; four-GPU jobs wait minutes to an hour. Node `fc10611` fails to start its GPU and is excluded.
+- Runs: 36 a model, each built from that model's own tuned top-k + trained correction run (`published.model_configs`):
+  M2 and M1 on three seeds at the four budgets, M3 (P) and M3 (C) on seed 42, top-k alone. R1 on Qwen3-1.7B-Base
+  (`bluelightai/clt-qwen3-1.7b-base-20k`); none is released for Qwen3-8B. Job ids and their run lists are in the
+  scratchpad's `ops/cc_jobs.json`; `ops/cc_status.sh` gives the state in one call.
+- M1 on Qwen3-8B needs about 160 GB, so its trained copy is spread over the four cards of a node
+  (`student_devices: 4`; 1.6 s a step, about 2.3 h a run). Checked on Qwen3-1.7B, one card against four
+  (`scripts/check_spread.py`): loss and all 423 parameters' gradients bitwise equal; a single card bitwise
+  repeatable; but twelve updates differed with PyTorch's gradient clipping, which sums the norm card by card. With
+  `optim.clip: placement_free` (the norm summed in parameter order on one device) the weights after twelve updates
+  are bitwise the one-card run's. M1 on both larger models uses it. The end-to-end run of both through the real
+  loop (`pb-spread3`) is queued.
+- The full-size check passed for every arm on both models before anything was submitted.
+
+## Next three actions
+
+1. Watch the queue; resubmit any run a bad node kills (the queue script exits 0 even then: read FAILED lines).
+2. Fetch finished runs with rsync into `runs/`; digest, postmortem, index line per run.
+3. Tables for both models (`scripts/published_tables.py --test il17|il8`) and a report section.
+
+---
+
 # Published baselines: state (14 Dec 2026, 05:10 UTC): done
 
 Brief: `2026-12-13-published-baselines.md` (the 17:35 PT revision). Goal set by the lead author on 13 Dec: run the

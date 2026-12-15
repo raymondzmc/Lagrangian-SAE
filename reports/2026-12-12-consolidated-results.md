@@ -758,7 +758,7 @@ We would like your view on which of these, or which other task, is the most conv
 | Qwen3-0.6B and Qwen3-1.7B, the reconstruction references, small-model downstream tasks, probing, circuits | `plans/archive/2026-11-27-improvement-loop-report.md` and the reports in `reports/archive/` |
 | Qwen3-8B and Qwen3-14B KL and downstream tasks | `final.json` and `behaviour.json` of the 72 runs in the private dataset `lsae-cluster` (commit `b92ec75`, uploaded 11 December) |
 | Published baselines on Qwen3-0.6B (14 December) | `final.json` and `behaviour.json` of the `il06-topk-distil-*`, `il06-topk-rcorr-rank1-*`, `il06-band-*` and `il06-topk-alone-ck-*` runs and `runs/published-clt-qwen3-0.6b-base/`; tables by `scripts/published_tables.py`; task and state in `plans/2026-12-13-published-baselines*.md` |
-| Published baselines on Qwen3-1.7B and Qwen3-8B (15 December) | `final.json` and `behaviour.json` of the `il17-` and `il8-` runs named `topk-distil`, `topk-rcorr-rank1`, `band-*` and `topk-alone-ck`, and `runs/published-clt-qwen3-1.7b-base/`; run on Fir from `/scratch/liraymo6/lsae`; tables by `scripts/published_tables.py --test il17` and `--test il8` |
+| Published baselines on Qwen3-1.7B and Qwen3-8B (15 December) | `final.json` and `behaviour.json` of the `il17-` and `il8-` runs named `topk-distil`, `topk-rcorr-rank1`, `band-*` and `topk-alone-ck`, and `runs/published-clt-qwen3-1.7b-base/`; run on the Alliance cluster Fir; tables by `scripts/published_tables.py --test il17` and `--test il8` |
 
 ## Appendix A: the full improvement-loop report (27 November to 9 December)
 

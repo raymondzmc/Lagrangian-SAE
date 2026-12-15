@@ -120,8 +120,6 @@ class NeuronMask(nn.Module):
             for name in ("band_low", "band_high", "band_centre"):
                 self.register_buffer(name, torch.zeros(self.n_layers, self.n_neurons))
             self.band_check: dict | None = None  # what the fitted bands keep on their own calibration tokens
-            if cfg.mask.track is not None:  # one factor a layer on its bands' widths, following the batch; saved
-                self.register_buffer("band_track", torch.ones(self.n_layers, dtype=torch.float64))
         # One number a layer multiplying that layer's band widths, solved at evaluation so that every layer keeps
         # its own budget (``evaluation.mask.solve_layer_scales``); None in training. Not saved, like ``gate_scale``.
         self.layer_scale = None
@@ -360,29 +358,11 @@ class NeuronMask(nn.Module):
         """A layer's band edges as they are scored: every band widened or narrowed around its neuron's median by the
         common factor and the layer's own (both 1 in training)."""
         factor = self.gate_scale * (1.0 if self.layer_scale is None else float(self.layer_scale[layer]))
-        if hasattr(self, "band_track"):
-            factor = factor * float(self.band_track[layer])
         low, high = self.band_low[layer], self.band_high[layer]
         if factor == 1.0:
             return low, high
         centre = self.band_centre[layer]
         return centre - (centre - low) * factor, centre + (high - centre) * factor
-
-    @torch.no_grad()
-    def _track_band(self, layer: int, acts: torch.Tensor) -> None:
-        """Move the layer's factor towards the one at which it keeps its budget on this batch. A value is kept at
-        factor ``f`` when its distance from the neuron's median, in units of that side's half-band, is above ``f``;
-        so the factor that keeps ``n`` values is the ``n``-th largest such distance. Nothing is trained."""
-        values = acts[:, self.first:].float()
-        low, high, centre = self.band_low[layer].float(), self.band_high[layer].float(), self.band_centre[layer].float()
-        distance = torch.where(values > centre, (values - centre) / (high - centre).clamp_min(1e-12),
-                               (centre - values) / (centre - low).clamp_min(1e-12)).flatten()
-        n_tokens = values.shape[0] * values.shape[1]
-        kept = max(1, round(self.cfg.mask.initial_active / self.n_layers * n_tokens))
-        target = distance.topk(kept, sorted=False).values.min().double()
-        if torch.isfinite(target):
-            rate = self.cfg.mask.track
-            self.band_track[layer] = ((1 - rate) * self.band_track[layer] + rate * target.to(self.band_track.device)).clamp_min(1e-8)
 
     CORRECTION = ("correction_weight", "correction_bias", "correction_recon", "correction_scale",
                   "correction_rank1_in", "correction_rank1_out")
@@ -578,8 +558,6 @@ class NeuronMask(nn.Module):
             estimate = torch.sign(deviation) * self._scale(layer) * jumprelu(magnitude, theta, bandwidth)
             return out.detach() + estimate - estimate.detach(), step(magnitude, theta, bandwidth).sum(-1), keep
         if kind == "band":
-            if training and self.cfg.mask.track is not None:
-                self._track_band(layer, acts.detach())
             low, high = self._band_edges(layer)
             keep = (acts.detach() < low) | (acts.detach() > high)
             return off + deviation * keep, keep.sum(-1).to(acts.dtype), keep

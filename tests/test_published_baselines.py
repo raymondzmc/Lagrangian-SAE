@@ -200,9 +200,9 @@ def calibration(n=16):
     return [tokens(n // 2, seed=0), tokens(n // 2, seed=1)]
 
 
-def banded(model, active=16.0, n=16, track=None, **more):
-    mask = {"kind": "band", "initial_active": active} | ({} if track is None else {"track": track})
-    return build(model, calibration=calibration(n), mask=mask, calibration_contexts=n, off_value="mean", **more)
+def banded(model, active=16.0, n=16, **more):
+    return build(model, calibration=calibration(n), mask={"kind": "band", "initial_active": active}, calibration_contexts=n,
+                 off_value="mean", **more)
 
 
 @pytest.mark.parametrize("make_model", MODELS)
@@ -674,26 +674,7 @@ def test_a_collapse_is_a_run_that_ends_well_above_its_own_best_stretch():
     assert changed(again, P.distilled(128, 42, test="il17")) == {"run.name", "run.arm", "optim.lr"}
 
 
-def test_a_tracked_band_mask_follows_the_batch_to_its_budget_and_is_saved():
-    model = unsettled(tiny_gated_model())
-    fixed, tracked = banded(model, active=16.0), banded(model, active=16.0, track=1.0)
-    assert "band_track" in tracked.state_dict() and "band_track" not in fixed.state_dict()
-    batch = tokens(seed=5)
-    acts = tracked._clean_activations(batch)[:, :, 0]                           # layer 0 of the unmodified model
-    before = tracked._mask_layer(0, acts, None, training=False)[1][:, tracked.first:].mean().item()
-    assert torch.equal(tracked._mask_layer(0, acts, None, training=False)[2], fixed._mask_layer(0, acts, None, training=False)[2])
-    tracked._mask_layer(0, acts, None, training=True)                           # at rate 1 the factor is the batch's own
-    after = tracked._mask_layer(0, acts, None, training=False)[1][:, tracked.first:].mean().item()
-    budget = 16.0 / N_LAYERS
-    assert abs(after - budget) <= 1.0 / (acts[:, tracked.first:].shape[0] * acts[:, tracked.first:].shape[1]) + 1e-9, (before, after)
-    assert float(tracked.band_track[0]) != 1.0 and float(tracked.band_track[1]) == 1.0
-    half = banded(model, active=16.0, track=0.05)
-    half._mask_layer(0, acts, None, training=True)
-    assert float(half.band_track[0]) == pytest.approx(0.95 + 0.05 * float(tracked.band_track[0]))
-    for count in P.COUNTS:
-        for test in ("il06", "il17", "il8"):
-            assert changed(P.band_tracked(count, 42, test), P.band(count, 42, True, test)) == {"run.name", "run.arm", "trainable.mask.track"}
-            RunConfig.model_validate(P.band_tracked(count, 42, test))
+def test_the_rate_check_is_the_three_main_arms_of_qwen3_8b_at_a_third_and_three_times_their_rate():
     grid = P.rate_check()
     rates = sorted(c["trainable"].get("correction_lr") or c["optim"]["lr"] for c in grid)       # the method's is its correction's
     assert rates == [1e-5] * 3 + [1e-4] * 3 and len({c["run"]["name"] for c in grid}) == 6

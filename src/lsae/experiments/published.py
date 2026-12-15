@@ -30,7 +30,7 @@ CALIBRATION_CONTEXTS = 500            # M3: the percentiles and the means
 CLOSE = 0.25                          # an arm is close if its seed-42 test KL is within this of the method's at 64 or 128
 
 ARMS = {"rank1": "topk-rcorr-rank1-fresh-b1-lr0.0001", "distilled": "topk-distil-fresh-b1-lr1e-05",
-        "band": "band-alone", "band_corrected": "band-rcorr-fresh-b1-lr0.0001", "band_tracked": "band-track-rcorr-fresh-b1-lr0.0001",
+        "band": "band-alone", "band_corrected": "band-rcorr-fresh-b1-lr0.0001",
         "tuned": "topk-rcorr-fresh-b1-lr0.0001", "method": "joint-cut-bw0.5-thr0.005-fresh-b1"}
 
 # The same baselines on Qwen3-1.7B and Qwen3-8B (14 Dec): each model's own tuned top-k + trained correction run is
@@ -67,8 +67,6 @@ def _arm(test: str, count: int, key: str) -> str:
         return improve.curve_arm("topk-rcorr-rank1", 1, rate) + clip
     if key == "band_corrected":
         return improve.curve_arm("band-rcorr", 1, rate) + clip
-    if key == "band_tracked":
-        return improve.curve_arm("band-track-rcorr", 1, rate) + clip
     return {"distilled": ARMS["distilled"], "band": ARMS["band"]}[key]
 
 
@@ -132,15 +130,6 @@ def band(count: int, seed: int, corrected: bool, test: str = TEST) -> dict:
     c["optim"].update({"train_contexts": 0, "repeat": False})
     c["log"].update({"validate_at": [], "snapshot_at": []})
     return improve.named(c, ARMS["band"])
-
-
-def band_tracked(count: int, seed: int, test: str = TEST) -> dict:
-    """The band mask with the trained correction, its bands following the batch (15 Dec): untracked, a layer kept
-    1.2 to 6.2 times its budget while the correction trained, as the first cut-off baseline did. The one change is
-    ``mask.track`` at the tracked cut-off's rate."""
-    c = band(count, seed, True, test)
-    c["trainable"]["mask"]["track"] = improve.TRACK
-    return improve.named(c, _arm(test, count, "band_tracked"))
 
 
 def rate_check(test: str = "il8", count: int = 64, rates: tuple[float, ...] = (1e-5, 1e-4)) -> list[dict]:

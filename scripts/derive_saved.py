@@ -50,10 +50,10 @@ def main() -> None:
     sources, missing = {}, []
     for test in TESTS:
         T.use(test)
-        arms = ("tuned", "cutoff", "method") if test == "il8" else ("tuned", "cutoff", "method", "rank1", "band_corrected", "band", "alone")
+        arms = ("tuned", "cutoff", "method") if test == "il8" else ("tuned", "cutoff", "method", "rank1", "band", "alone")
         for arm in arms:
             for count in P.COUNTS:
-                for seed in ((P.SEED,) if arm in ("band", "band_corrected", "alone") else P.SEEDS):
+                for seed in ((P.SEED,) if arm in ("band", "alone") else P.SEEDS):
                     runs = [r for r in candidates(test, arm, count, seed) if (T.RUNS / r / "final.json").exists()]
                     if not runs:
                         missing.append((test, arm, count, seed))

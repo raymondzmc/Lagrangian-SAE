@@ -43,19 +43,19 @@ BEATS = 0.15
 
 # key, the row's label, the note the brief asks for on every row
 # The names the paper uses (15 Dec). The run records (digests, postmortems, the brief) call Top-k + Rank-1
-# Correction "M2", Percentile Band "M3 (P)", Percentile Band + Correction "M3 (C)" and Lagrangian Mask "the method".
+# Correction "M2", Percentile Band "M3 (P)" and Lagrangian Mask "the method".
 ROWS = (("alone", "Top-k Only", "nothing trained"),
         ("tuned", "Top-k + Correction", "re-mixing + bypass; tuned"),
         ("rank1", "Top-k + Rank-1 Correction", "our reading of the rank-1 form"),
         ("band", "Percentile Band", "as published; nothing trained"),
-        ("band_corrected", "Percentile Band + Correction", "+ trained correction (our pairing)"),
-        ("band_tracked", "Percentile Band + Correction, tracked", "our pairing; the bands follow the batch (our addition)"),
         ("distilled", "M1: top-k + KL distillation of the weights", "weights trained"),
         ("distilled_slow", "M1 again at 3e-6, for the seeds whose run collapsed", "weights trained; the brief's fallback rate"),
         ("method", "Lagrangian Mask", "ours"))
 # Set aside by the lead author on 15 Dec: M1 retrains the model's own weights, so it is not a baseline on the frozen
 # model's neurons. Its runs and their records stay in runs/; ``--with-m1`` puts its rows back in every table.
 SET_ASIDE = ("distilled", "distilled_slow")
+# Removed by the lead author on 15 Dec, with its runs' records kept: Percentile Band with our trained correction
+# (``band_corrected``; the pairing was ours, not a published method, and it trained at 1.2 to 6.2 times its budget).
 # Also set aside on 15 Dec: R1, the released cross-layer transcoders (another checkpoint, count not matched, 3 to 5
 # nats). Their scorings stay in runs/published-clt-*; ``--with-r1`` puts their rows back in the reference table.
 WITH_R1 = False
@@ -109,7 +109,7 @@ def behaviour(arm: str, count: int, seed: int) -> dict | None:
 
 
 def seeds_of(arm: str) -> tuple[int, ...]:
-    return (P.SEED,) if arm in ("alone", "band", "band_corrected", "band_tracked") else P.SEEDS
+    return (P.SEED,) if arm in ("alone", "band") else P.SEEDS
 
 
 def mean(values: list[float]) -> float:
@@ -245,7 +245,7 @@ def bands() -> None:
     print("| Neurons a layer | Arm | Seed | Count as fitted, a layer (smallest to largest layer) | KL as fitted | KL, each layer at K | KL, total at K | Common factor |")
     print("|---|---|---|---|---|---|---|---|")
     for count in COUNTS:
-        for arm, label in (("band", "Percentile Band"), ("band_corrected", "Percentile Band + Correction"), ("band_tracked", "Percentile Band + Correction, tracked")):
+        for arm, label in (("band", "Percentile Band"),):
             for seed in seeds_of(arm):
                 f = final(arm, count, seed)
                 if f is None:
@@ -348,7 +348,7 @@ def close() -> None:
     print("### Close or not (seed 42, within 25% of Lagrangian Mask at 64 or at 128 a layer)\n")
     print("| Arm | 64 a layer | 128 a layer | Close |")
     print("|---|---|---|---|")
-    for arm, label in (("rank1", "Top-k + Rank-1 Correction"), ("distilled", "M1"), ("band_corrected", "Percentile Band + Correction")):
+    for arm, label in (("rank1", "Top-k + Rank-1 Correction"), ("distilled", "M1")):
         if arm in SET_ASIDE and ROWS is not ALL_ROWS:
             continue
         try:

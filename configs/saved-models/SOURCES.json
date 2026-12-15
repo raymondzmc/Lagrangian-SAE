@@ -153,34 +153,6 @@
   "count": 256,
   "seed": 1
  },
- "il06-band-rcorr-fresh-b1-lr0.0001-ck-K896-s42": {
-  "first": "il06-band-rcorr-fresh-b1-lr0.0001-K896-s42",
-  "test": "il06",
-  "arm": "band_corrected",
-  "count": 32,
-  "seed": 42
- },
- "il06-band-rcorr-fresh-b1-lr0.0001-ck-K1792-s42": {
-  "first": "il06-band-rcorr-fresh-b1-lr0.0001-K1792-s42",
-  "test": "il06",
-  "arm": "band_corrected",
-  "count": 64,
-  "seed": 42
- },
- "il06-band-rcorr-fresh-b1-lr0.0001-ck-K3584-s42": {
-  "first": "il06-band-rcorr-fresh-b1-lr0.0001-K3584-s42",
-  "test": "il06",
-  "arm": "band_corrected",
-  "count": 128,
-  "seed": 42
- },
- "il06-band-rcorr-fresh-b1-lr0.0001-ck-K7168-s42": {
-  "first": "il06-band-rcorr-fresh-b1-lr0.0001-K7168-s42",
-  "test": "il06",
-  "arm": "band_corrected",
-  "count": 256,
-  "seed": 42
- },
  "il06-band-alone-ck-K896-s42": {
   "first": "il06-band-alone-K896-s42",
   "test": "il06",

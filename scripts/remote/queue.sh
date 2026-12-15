@@ -8,6 +8,7 @@ set -uo pipefail
 # shellcheck source=scripts/remote/threads.sh
 source "$(dirname "$0")/threads.sh"
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"   # less memory lost to fragmentation
+py="${LSAE_PYTHON:-.venv/bin/python}"     # "python" in a cluster job, whose environment is built in the job's own folder
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 mkdir -p logs
 for config in "$@"; do
@@ -17,7 +18,7 @@ for config in "$@"; do
     continue
   fi
   echo "$(stamp) start $name"
-  if .venv/bin/python -m lsae.run "$config" > "logs/$name.log" 2>&1; then
+  if $py -m lsae.run "$config" > "logs/$name.log" 2>&1; then
     echo "$(stamp) done $name"
   else
     echo "$(stamp) FAILED $name"

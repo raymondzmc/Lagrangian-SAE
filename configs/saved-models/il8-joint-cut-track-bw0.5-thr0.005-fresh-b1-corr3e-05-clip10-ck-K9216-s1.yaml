@@ -1,0 +1,116 @@
+run:
+  name: il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K9216-s1
+  test: il8
+  arm: joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck
+  seed: 1
+  out_dir: runs
+  device: cuda
+  init_from: null
+model:
+  name: Qwen/Qwen3-8B
+  dtype: bfloat16
+site: null
+data:
+  token_file: data/tokens/openwebtext-qwen2.5-c256-s42-300k.npy
+  token_sha256: f21781738535a4d22329ace6549e365e762fba0327e0ca7fbb9e641c57d5cbea
+  train:
+  - 0
+  - 40000
+  val:
+  - 40000
+  - 41000
+  test:
+  - 41000
+  - 43000
+  batch_contexts: 2
+  drop_first_position: true
+  order_seed: 1
+  train_more:
+  - 43000
+  - 300000
+  activation_cache: null
+trainable:
+  kind: neuron_mask
+  mask:
+    kind: threshold
+    bandwidth: 0.5
+    initial_active: 9216.0
+    per: neuron
+    average_from_step: null
+    band_share: null
+    units: layer_cut
+    track_cut: 0.05
+  calibration_batches: 64
+  calibration_contexts: null
+  off_value: mean
+  correction: recon_skip
+  init_correction: false
+  train: both
+  student_devices: 1
+  instrument: false
+  kl_clip_quantile: null
+  correction_lr: 3.0e-05
+  slice_gradients: true
+  loss: kl
+  layers: null
+objective:
+  terms:
+  - count: active
+    target: 9216.0
+    sense: upper
+    penalty:
+      kind: hinge
+      rho: 0.0
+    controller:
+      kind: pi
+      step_size: 0.1
+      proportional_gain: 1.0
+      initial: 0.0
+      signed: false
+    target_warmup: null
+    driven_by: null
+optim:
+  lr: 0.005
+  betas:
+  - 0.9
+  - 0.999
+  eps: 1.0e-08
+  schedule: cosine
+  lr_after: null
+  warmup_steps: 100
+  min_lr_factor: 0.1
+  max_grad_norm: 10.0
+  train_contexts: 20000
+  repeat: false
+  accumulate: 2
+  consistency_scaled: false
+  matrix_optimizer: adam
+  fused: true
+  clip: torch
+log:
+  probe:
+    rows:
+    - 40996
+    - 41000
+    deep_points: 14
+    reference: null
+    final_rows:
+    - 40400
+    - 40992
+    lean: true
+  every_steps: 1
+  checkpoint_every_steps: null
+  validate_at:
+  - 0.9
+  - 1.0
+  snapshot_at: []
+eval:
+  split: test
+  contexts: 2000
+  batch_contexts: 2
+  spliced_loss: false
+  matched:
+    target_l0: 9216.0
+    split: val
+    contexts: 400
+    tolerance: 0.001

@@ -1,6 +1,6 @@
 # Postmortem: il06-topk-distil-fresh-b1-lr1e-05-K1792-s42
 
-Top-k with every weight trained on the KL from a frozen copy (M1, weights trained), seed 42, 64 a layer, 40,000 contexts trained on. Sections 1 to 6 were written from the digest and the run's validation numbers before the test KL was read. (o) observed, (i) inferred.
+Top-k with every weight trained on the KL from a frozen copy (M1, weights trained), Qwen3-0.6B, seed 42, 64 a layer, 40,000 contexts trained on. Sections 1 to 6 were written from the digest and the run's validation numbers before the test KL was read. (o) observed, (i) inferred.
 
 ## 1. Health
 

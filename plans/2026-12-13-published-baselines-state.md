@@ -1,30 +1,31 @@
-# Published baselines on Qwen3-1.7B and Qwen3-8B: state (14 Dec 2026, 22:40 UTC)
+# Published baselines on Qwen3-1.7B and Qwen3-8B: state (15 Dec 2026, 04:35 UTC): done
 
 Asked by the lead author on 14 Dec: the same baselines on Qwen3-1.7B and Qwen3-8B, on the Alliance clusters, until
-every row is finished; the multi-GPU run must behave as a single GPU does.
+every row is finished; the multi-GPU run must behave as a single GPU does. Report: the section "Published
+baselines on Qwen3-1.7B and Qwen3-8B" of `reports/2026-12-12-consolidated-results.md`.
 
 ## Where it stands
 
-- Cluster: Fir, account `rrg-carenini`, checkout `/scratch/liraymo6/lsae` (commit `5050032`). One-GPU jobs start at
-  once; four-GPU jobs wait minutes to an hour. Node `fc10611` fails to start its GPU and is excluded.
-- Runs: 36 a model, each built from that model's own tuned top-k + trained correction run (`published.model_configs`):
-  M2 and M1 on three seeds at the four budgets, M3 (P) and M3 (C) on seed 42, top-k alone. R1 on Qwen3-1.7B-Base
-  (`bluelightai/clt-qwen3-1.7b-base-20k`); none is released for Qwen3-8B. Job ids and their run lists are in the
-  scratchpad's `ops/cc_jobs.json`; `ops/cc_status.sh` gives the state in one call.
-- M1 on Qwen3-8B needs about 160 GB, so its trained copy is spread over the four cards of a node
-  (`student_devices: 4`; 1.6 s a step, about 2.3 h a run). Checked on Qwen3-1.7B, one card against four
-  (`scripts/check_spread.py`): loss and all 423 parameters' gradients bitwise equal; a single card bitwise
-  repeatable; but twelve updates differed with PyTorch's gradient clipping, which sums the norm card by card. With
-  `optim.clip: placement_free` (the norm summed in parameter order on one device) the weights after twelve updates
-  are bitwise the one-card run's. M1 on both larger models uses it. The end-to-end run of both through the real
-  loop (`pb-spread3`) is queued.
-- The full-size check passed for every arm on both models before anything was submitted.
+- All 77 runs are finished, scored on the benchmarks, fetched, and have a digest, a postmortem and an index line:
+  36 a model (M2 and M1 on three seeds at the four budgets, M3 (P), M3 (C) and top-k alone on seed 42) and five
+  reruns of M1 on Qwen3-1.7B at 3e-6. R1 is scored on Qwen3-1.7B-Base; none is released for Qwen3-8B. Fir's queue
+  is empty; nothing was spent (cluster time).
+- **A baseline is below the method on Qwen3-8B**: M1 at 128 and 256 a layer, all three seeds (0.5282 against 0.5404;
+  0.4158 against 0.4539). The method is lower at 32 and 64 there, and lower than every baseline at every budget and
+  seed on Qwen3-1.7B.
+- M1 on Qwen3-1.7B: four of twelve runs collapsed at 1e-5 (rule fixed before the rest finished); their reruns at
+  3e-6 did not. M2 is within 1.2% of top-k + trained correction on both models. M3 (C) is 22% to 33% above it.
+- Multi-GPU: with `optim.clip: placement_free` a run spread over four cards is identical to the one-card run in
+  every update and every score (`scripts/check_spread.py`; `runs/il17-topk-distil-*-check-on1-*` and `-on4-*` on Fir).
 
-## Next three actions
+## Open, for the lead author
 
-1. Watch the queue; resubmit any run a bad node kills (the queue script exits 0 even then: read FAILED lines).
-2. Fetch finished runs with rsync into `runs/`; digest, postmortem, index line per run.
-3. Tables for both models (`scripts/published_tables.py --test il17|il8`) and a report section.
+1. What the Qwen3-8B result means for the paper: M1 changes the model's weights and trains 6.8 times the numbers,
+   so it is a different kind of arm, but at 128 and 256 it is the lowest KL and ahead on MMLU.
+2. Whether M1 at 3e-6 should be run on every Qwen3-1.7B cell (only the collapsed seeds have it), and whether the
+   method deserves the same look at Qwen3-8B's larger budgets (its rate there was never tuned at 128 and 256).
+3. Results on Fir's scratch are purged after 60 days; everything but the checkpoints is on the laptop.
+4. Nothing is pushed.
 
 ---
 

@@ -302,7 +302,7 @@ def references() -> None:
         print(f"- R1 {bos}: with the error term on, KL {check['kl']:.2e} and top-1 agreement {check['top1_agreement']:.4f} on "
               f"{check['contexts']} contexts (transcoders in bfloat16, as scored). On the checkpoint's own inputs, unexplained variance {clean['fvu']:.3f} "
               f"({min(clean['fvu_per_layer']):.3f} to {max(clean['fvu_per_layer']):.3f} by layer) and {clean['active'] / len(clean['active_per_layer']):.1f} "
-              f"active features a layer ({clean['active']:.0f} in total); the model card states about 23% and about 115.")
+              f"active features a layer ({clean['active']:.0f} in total)" + ("; the model card states about 23% and about 115." if TEST == "il06" else "."))
         exact = load(CLT[TEST], file.replace("behaviour.json", "error-check-float32.json"))
         if exact is not None:
             e = exact["error_term_check"]

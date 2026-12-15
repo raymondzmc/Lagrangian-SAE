@@ -1,3 +1,12 @@
+# Decision of 15 Dec 2026 (lead author): M1 is set aside
+
+M1 (top-k with every weight of the model trained) retrains the model, so it is out of the results: no table of the
+report has its rows, and one note in the report says it was run and why it is left out. Its runs and records stay in
+`runs/`; `scripts/published_tables.py --with-m1` shows the tables with it. What follows below is the state as it was
+before that decision.
+
+---
+
 # Published baselines on Qwen3-1.7B and Qwen3-8B: state (15 Dec 2026, 04:35 UTC): done
 
 Asked by the lead author on 14 Dec: the same baselines on Qwen3-1.7B and Qwen3-8B, on the Alliance clusters, until

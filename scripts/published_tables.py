@@ -49,6 +49,11 @@ ROWS = (("alone", "Top-k alone", "nothing trained"),
         ("distilled", "M1: top-k + KL distillation of the weights", "weights trained"),
         ("distilled_slow", "M1 again at 3e-6, for the seeds whose run collapsed", "weights trained; the brief's fallback rate"),
         ("method", "The method", ""))
+# Set aside by the lead author on 15 Dec: M1 retrains the model's own weights, so it is not a baseline on the frozen
+# model's neurons. Its runs and their records stay in runs/; ``--with-m1`` puts its rows back in every table.
+SET_ASIDE = ("distilled", "distilled_slow")
+ALL_ROWS = ROWS
+ROWS = tuple(row for row in ROWS if row[0] not in SET_ASIDE)
 BENCHMARKS = (("arc_easy", "ARC-Easy"), ("hellaswag", "HellaSwag"), ("mmlu", "MMLU"))
 TASKS = (("ioi", "IOI"), ("mcqa", "MCQA"))
 
@@ -321,6 +326,8 @@ def close() -> None:
     print("| Arm | 64 a layer | 128 a layer | Close |")
     print("|---|---|---|---|")
     for arm, label in (("rank1", "M2"), ("distilled", "M1"), ("band_corrected", "M3 (C)")):
+        if arm in SET_ASIDE and ROWS is not ALL_ROWS:
+            continue
         try:
             verdict = P.close(RUNS, arm) if TEST == "il06" else None
             if verdict is None:
@@ -386,7 +393,11 @@ def main() -> None:
     parser.add_argument("what", nargs="?", choices=sorted(TABLES))
     parser.add_argument("--write", type=Path, help="refresh the marked blocks of this report")
     parser.add_argument("--test", choices=P.TESTS, default="il06", help="the model: il06 (Qwen3-0.6B), il17 or il8")
+    parser.add_argument("--with-m1", action="store_true", help="include M1 (all weights trained), which the report leaves out")
     args = parser.parse_args()
+    if args.with_m1:
+        global ROWS
+        ROWS = ALL_ROWS
     use(args.test)
     if args.write:
         write_into(args.write)

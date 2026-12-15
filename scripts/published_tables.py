@@ -42,14 +42,17 @@ NOISE_ONE, NOISE_THREE = 0.014, 0.029
 BEATS = 0.15
 
 # key, the row's label, the note the brief asks for on every row
-ROWS = (("alone", "Top-k alone", "nothing trained"),
-        ("tuned", "Top-k + trained correction", "re-mixing + bypass; tuned"),
-        ("rank1", "M2: top-k + trained correction with the rank-1 term", "our reading of the rank-1 form"),
-        ("band", "M3 (P): percentile-band mask", "as published"),
-        ("band_corrected", "M3 (C): percentile-band mask", "+ trained correction (our pairing)"),
+# The names the paper uses (15 Dec). The run records (digests, postmortems, the brief) call Top-k + Rank-1
+# Correction "M2", Percentile Band "M3 (P)", Percentile Band + Correction "M3 (C)" and Lagrangian Mask "the method".
+ROWS = (("alone", "Top-k Only", "nothing trained"),
+        ("tuned", "Top-k + Correction", "re-mixing + bypass; tuned"),
+        ("rank1", "Top-k + Rank-1 Correction", "our reading of the rank-1 form"),
+        ("band", "Percentile Band", "as published; nothing trained"),
+        ("band_corrected", "Percentile Band + Correction", "+ trained correction (our pairing)"),
+        ("band_tracked", "Percentile Band + Correction, tracked", "our pairing; the bands follow the batch (our addition)"),
         ("distilled", "M1: top-k + KL distillation of the weights", "weights trained"),
         ("distilled_slow", "M1 again at 3e-6, for the seeds whose run collapsed", "weights trained; the brief's fallback rate"),
-        ("method", "The method", ""))
+        ("method", "Lagrangian Mask", "ours"))
 # Set aside by the lead author on 15 Dec: M1 retrains the model's own weights, so it is not a baseline on the frozen
 # model's neurons. Its runs and their records stay in runs/; ``--with-m1`` puts its rows back in every table.
 SET_ASIDE = ("distilled", "distilled_slow")
@@ -72,7 +75,8 @@ def names(arm: str, count: int, seed: int) -> list[str]:
         if TEST == "il17" and arm == "tuned" and seed == 0 and count in (64, 128):
             # the reported seed-0 row there is the data-order-0 run (nothing in the arm draws a random number)
             first = first.replace(f"-K{k}-s0", f"-order0-K{k}-s42")
-        return [first, first.replace(f"-K{k}-", f"-ck-K{k}-")]
+        # ... and the repeat that kept its checkpoint, which for that seed-0 row is named by its seed
+        return [first, first.replace(f"-K{k}-", f"-ck-K{k}-"), P.name(arm, count, seed, TEST).replace(f"-K{k}-", f"-ck-K{k}-")]
     if arm == "distilled_slow":
         return [P.name("distilled", count, seed, TEST).replace("lr1e-05", "lr3e-06")]
     return [P.name(arm, count, seed, TEST)]
@@ -105,7 +109,7 @@ def behaviour(arm: str, count: int, seed: int) -> dict | None:
 
 
 def seeds_of(arm: str) -> tuple[int, ...]:
-    return (P.SEED,) if arm in ("alone", "band") else P.SEEDS
+    return (P.SEED,) if arm in ("alone", "band", "band_corrected", "band_tracked") else P.SEEDS
 
 
 def mean(values: list[float]) -> float:
@@ -157,12 +161,12 @@ def main_table() -> None:
 
 
 def against() -> None:
-    print("### The method against each baseline\n")
-    print(f"For an arm with three seeds: the method's difference in each seed (method less arm, over the arm), their mean, "
+    print("### Lagrangian Mask against each baseline\n")
+    print(f"For an arm with three seeds: Lagrangian Mask's difference in each seed (Lagrangian Mask less arm, over the arm), their mean, "
           f"and the reading by the existing rule (lower in every seed and at least {BEATS:.0%} lower on the mean = \"beats\"; "
           f"otherwise the signed difference and no claim). For an arm with one seed: seed 42 against seed 42, no reading. "
           f"Noise: {NOISE_ONE:.1%} for one run, {NOISE_THREE:.1%} for a three-seed mean.\n")
-    print("| Neurons a layer | Arm | Seeds | Arm, test KL | The method | Difference by seed | Mean of the differences | Reading |")
+    print("| Neurons a layer | Arm | Seeds | Arm, test KL | Lagrangian Mask | Difference by seed | Mean of the differences | Reading |")
     print("|---|---|---|---|---|---|---|---|")
     for count in COUNTS:
         for arm, label, _ in ROWS:
@@ -188,9 +192,9 @@ def against() -> None:
 
 
 def benchmarks() -> None:
-    print("### Benchmarks, the method against each baseline on the seeds both were scored on\n")
-    print("The method's accuracy less the arm's, in points, mean over the seeds in common (a bracket: the seeds). \"Every seed\": the "
-          "method is ahead on that benchmark in each of them. The reported runs of the method and of top-k + trained correction kept "
+    print("### Benchmarks, Lagrangian Mask against each baseline on the seeds both were scored on\n")
+    print("Lagrangian Mask's accuracy less the arm's, in points, mean over the seeds in common (a bracket: the seeds). \"Every seed\": the "
+          "Lagrangian Mask is ahead on that benchmark in each of them. The reported runs of Lagrangian Mask and of Top-k + Correction kept "
           "no checkpoint at some settings, so the seeds in common are fewer than three there.\n")
     print("| Neurons a layer | Arm | Seeds in common | " + " | ".join(f"{label}, points" for _, label in BENCHMARKS) + " | Ahead in every seed on |")
     print("|---|---|---|---|---|---|---|")
@@ -234,14 +238,14 @@ def collapses() -> None:
 
 
 def bands() -> None:
-    print("### M3: the count before any rescaling, and the two ways of scoring at exactly K\n")
+    print("### Percentile Band: the count before any rescaling, and the two ways of scoring at exactly K\n")
     print("\"As fitted\": the bands as calibrated on the unmodified model, every layer masked at once (and, for (C), as the "
           "correction was trained). \"Each layer at K\": one factor a layer on the band widths (the brief's rule for this arm; "
           "the benchmarks are scored there). \"Total at K\": one common factor, the routine every other threshold arm is scored by.\n")
     print("| Neurons a layer | Arm | Seed | Count as fitted, a layer (smallest to largest layer) | KL as fitted | KL, each layer at K | KL, total at K | Common factor |")
     print("|---|---|---|---|---|---|---|---|")
     for count in COUNTS:
-        for arm, label in (("band", "M3 (P)"), ("band_corrected", "M3 (C)")):
+        for arm, label in (("band", "Percentile Band"), ("band_corrected", "Percentile Band + Correction"), ("band_tracked", "Percentile Band + Correction, tracked")):
             for seed in seeds_of(arm):
                 f = final(arm, count, seed)
                 if f is None:
@@ -295,7 +299,7 @@ def references() -> None:
         print("Not matched to K and, for the cross-layer transcoders, on another checkpoint: no difference to the method is computed.\n")
     else:
         print("### Reference row: released per-layer transcoders, every MLP replaced, no error term\n")
-        print("Not matched to K: no difference to the method is computed.\n")
+        print("Not matched to K: no difference to Lagrangian Mask is computed.\n")
     print("| Reference | Checkpoint | Leading BOS | Features a layer | Active a layer | Active in total | Test KL | Loss increase | Top-1 agreement | "
           + " | ".join(label for _, label in BENCHMARKS + TASKS) + " |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
@@ -341,10 +345,10 @@ def references() -> None:
 
 
 def close() -> None:
-    print("### Close or not (seed 42, within 25% of the method at 64 or at 128 a layer)\n")
+    print("### Close or not (seed 42, within 25% of Lagrangian Mask at 64 or at 128 a layer)\n")
     print("| Arm | 64 a layer | 128 a layer | Close |")
     print("|---|---|---|---|")
-    for arm, label in (("rank1", "M2"), ("distilled", "M1"), ("band_corrected", "M3 (C)")):
+    for arm, label in (("rank1", "Top-k + Rank-1 Correction"), ("distilled", "M1"), ("band_corrected", "Percentile Band + Correction")):
         if arm in SET_ASIDE and ROWS is not ALL_ROWS:
             continue
         try:
@@ -361,7 +365,7 @@ def close() -> None:
 
 def home() -> None:
     print("### A check of the band mask where its source reports it\n")
-    print("M3 (P) at the Goodfire report's own three bands, nothing trained, as fitted (no rescaling). The report's numbers are "
+    print("Percentile Band at the Goodfire report's own three bands, nothing trained, as fitted (no rescaling). The report's numbers are "
           "for a 35B mixture-of-experts model on its own text and are set beside ours only to show the regime.\n")
     print("| Band | Share of activations ablated | Count as fitted, a layer | Test KL as fitted | Loss increase | Top-1 agreement | The report: share ablated, KL, loss increase |")
     print("|---|---|---|---|---|---|---|")

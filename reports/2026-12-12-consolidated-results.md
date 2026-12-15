@@ -7,10 +7,10 @@ The same document with its three figures (the method diagram, the differences fr
 ## Summary
 
 - We learn which MLP neurons of a language model to keep at each token, under a budget on their number, together with a small linear correction. The aim is a sparse version of the model that uses its own neurons as the units of analysis and stays close to the original.
-- Measured by KL divergence from the original model, the method is lower than both of its two matched baselines (top-k and the tracked cut-off, each with the same correction) in every seed, at every setting, on four models (Qwen3-0.6B, 1.7B, 8B and 14B). On three-seed means it is 8% to 17% below top-k and 1% to 12% below an untrained per-layer cut-off.
+- Measured by KL divergence from the original model, Lagrangian Mask is lower than both of its two matched baselines (top-k and the tracked cut-off, each with the same correction) in every seed, at every setting, on four models (Qwen3-0.6B, 1.7B, 8B and 14B). On three-seed means it is 8% to 17% below top-k and 1% to 12% below an untrained per-layer cut-off.
 - Public dictionaries trained on reconstruction are far from this regime when every layer is replaced (8.6 and 11.7 nats against 0.46 to 0.72 for our arms).
-- Two published baselines on the frozen model's neurons were added on 14 and 15 December (a rank-1 term on the correction; a percentile-band mask, as published and with our correction), on Qwen3-0.6B, Qwen3-1.7B and Qwen3-8B. None is below the method in KL at any budget or seed on any of the three models; the two "Published baselines" sections have the tables.
-- On downstream tasks the picture is weak. At an equal number of neurons the method is usually ahead, but on the two small models the advantage disappears once KL is matched. We do not yet have a task that shows a benefit beyond what the lower KL already explains, and we need one.
+- Two published baselines on the frozen model's neurons were added on 14 and 15 December (a rank-1 term on the correction; a percentile-band mask, as published and with our correction), on Qwen3-0.6B, Qwen3-1.7B and Qwen3-8B. None is below Lagrangian Mask in KL at any budget or seed on any of the three models; the two "Published baselines" sections have the tables.
+- On downstream tasks the picture is weak. At an equal number of neurons Lagrangian Mask is usually ahead, but on the two small models the advantage disappears once KL is matched. We do not yet have a task that shows a benefit beyond what the lower KL already explains, and we need one.
 
 ## Motivation
 
@@ -72,22 +72,28 @@ The Qwen3-8B and Qwen3-14B runs came from the co-author's cluster (72 of 72 runs
 
 ## Published baselines on Qwen3-0.6B
 
-14 December 2026. Three baselines from published work on the neuron basis (and a fourth that was set aside, below), run on Qwen3-0.6B only, so that the lead author can choose which to carry to the other models. The task is `plans/2026-12-13-published-baselines.md`; its state file beside it holds the predictions written before any run. The tables in this section are written by `scripts/published_tables.py` from the run files.
+14 December 2026. Baselines from published work on the neuron basis, run first on Qwen3-0.6B only, so that the lead author can choose which to carry to the other models. The task is `plans/2026-12-13-published-baselines.md`; its state file beside it holds the predictions written before any run. The tables in this section are written by `scripts/published_tables.py` from the run files.
 
-- **No baseline is below the method in test KL**, at any of the four budgets or in any seed. On benchmarks it is not ahead everywhere: at 256 a layer, on the two seeds both were scored on, top-k + trained correction is ahead of it on ARC-Easy (1.4 points) and MMLU (0.3 points).
-- **M2 (the rank-1 term) is top-k + trained correction again.** Its three-seed means are within 0.6% of that arm's at every budget (0.5437, 0.4333, 0.3306, 0.2544 against 0.5455, 0.4310, 0.3317, 0.2539). The method's lead over it is its lead over top-k: 16.2%, 16.2%, 13.6% and 11.5%.
-- **M3 as published is worse than top-k alone** at every budget (5.43, 4.75, 3.44, 1.73 nats against 3.85, 2.63, 1.49, 0.80). The implementation behaves as its source describes where the source uses it: at the P25 to P75 band it costs 0.12 nats. With our trained correction it is 0.6121, 0.4779, 0.3859, 0.2927 (seed 42), 12% to 17% above top-k + trained correction of the same seed and 31% to 37% above the method.
-- By the existing rule (lower in every seed and at least 15% lower on the mean) the method beats M2 at 32 and 64 a layer. At 128 and 256 it is lower in every seed and under the 15% line, as it is against top-k + trained correction.
+- **No baseline is below Lagrangian Mask in test KL**, at any of the four budgets or in any seed. On benchmarks it is not ahead everywhere: at 256 a layer, on the two seeds both were scored on, Top-k + Correction is ahead of it on ARC-Easy (1.4 points) and MMLU (0.3 points).
+- **Top-k + Rank-1 Correction is Top-k + Correction again.** Its three-seed means are within 0.6% of that arm's at every budget (0.5437, 0.4333, 0.3306, 0.2544 against 0.5455, 0.4310, 0.3317, 0.2539). Lagrangian Mask's lead over it is its lead over top-k: 16.2%, 16.2%, 13.6% and 11.5%.
+- **Percentile Band is worse than Top-k Only** at every budget (5.43, 4.75, 3.44, 1.73 nats against 3.85, 2.63, 1.49, 0.80). The implementation behaves as its source describes where the source uses it: at the P25 to P75 band it costs 0.12 nats. With our trained correction it is 0.6121, 0.4779, 0.3859, 0.2927 (seed 42), 12% to 17% above Top-k + Correction of the same seed and 31% to 37% above Lagrangian Mask.
+- By the existing rule (lower in every seed and at least 15% lower on the mean) Lagrangian Mask beats Top-k + Rank-1 Correction at 32 and 64 a layer. At 128 and 256 it is lower in every seed and under the 15% line, as it is against Top-k + Correction.
 
 ### What was run
 
-| | Baseline | Source | Label on its rows | Runs |
-|---|---|---|---|---|
-| M2 | Top-k + trained correction with the rank-1 term | Shabalin and Piotrowski, appendix A.1, "recon+skip+rank1" | our reading of the rank-1 form | three seeds at each budget |
-| M3 (P) | Percentile-band mask, nothing trained | Goodfire report, sparsity section | as published | seed 42 at each budget |
-| M3 (C) | The same mask with our trained correction | the pairing is ours | + trained correction (our pairing) | seed 42 at each budget (not close, so no more seeds) |
+| Name | What it is | Citation | Seeds at each budget |
+|---|---|---|---|
+| Top-k Only | The K neurons a layer furthest from their mean are kept at every token; nothing is trained | Shabalin and Piotrowski (2026), the sparsified MLP before training; Tigges et al. (2026), top-K masks | 42 |
+| Top-k + Correction | Top-k with the trained linear correction (re-mixing, bypass and offset), its rate tuned on validation | Shabalin and Piotrowski (2026), the form "recon+skip" | 42, 0, 1 |
+| Top-k + Rank-1 Correction | Top-k + Correction with a rank-1 term for each sign of the neuron value (our reading: the source gives no formula) | Shabalin and Piotrowski (2026), appendix A.1, the form "recon+skip+rank1" | 42, 0, 1 |
+| Percentile Band | A neuron is kept when its value lies outside a band between two of its own percentiles; nothing is trained | Tigges et al. (2026), sparsity section | 42 |
+| Percentile Band + Correction | Percentile Band with the trained correction of Top-k + Correction; the pairing is ours | Tigges et al. (2026) for the mask; Shabalin and Piotrowski (2026) for the correction | 42 |
+| Tracked Cut-off | One cut-off a layer that follows the batch, with the same trained correction; nothing about the selection is trained | ours (an ablation of Lagrangian Mask) | 42, 0, 1 |
+| Lagrangian Mask | A threshold for every neuron, trained under a budget on the count held by a Lagrange multiplier, with the same trained correction | ours | 42, 0, 1 |
 
-Every trained arm read the same 40,000 contexts once, 8 contexts an update (5,000 updates, 10.2M tokens), in the order of the reported run of the same seed. Nothing about the method, its configs or the scoring routine was changed.
+Citations: Shabalin and Piotrowski, "Comparing Sparsified MLPs and Transcoders: Many Transcoder Features Are Neurons in Disguise", arXiv:2610.24521, 2026 (`shabalin2026sparsified` in the paper's bibliography). Tigges, Kowal, McGrath, Lewis and Cammarata, "Neurons as an Interpretable Basis", Goodfire technical report, 10 November 2026, https://www.goodfire.com/research/neurons-as-an-interpretable-basis (`goodfire2026neurons`). The run records (digests, postmortems, the task file) use the earlier labels: Top-k + Rank-1 Correction for Top-k + Rank-1 Correction, Percentile Band for Percentile Band, Percentile Band + Correction for Percentile Band + Correction, "Lagrangian Mask" for Lagrangian Mask.
+
+Every trained arm read the same 40,000 contexts once, 8 contexts an update (5,000 updates, 10.2M tokens), in the order of the reported run of the same seed. Nothing about Lagrangian Mask, its configs or the scoring routine was changed.
 
 <!-- generated by scripts/published_tables.py main: start -->
 ### Test KL and benchmark scores, by budget
@@ -98,118 +104,122 @@ Mean over the seeds run; a bracket names the seeds when they are not all three (
 
 | Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Top-k alone | nothing trained | 0 | 3.8514 [42] | 3.4911 [42] | 0.179 [42] | 0.315 [42] | 0.270 [42] | 0.219 [42] | -0.013 [42] | 0.407 [42] |
-| Top-k + trained correction | re-mixing + bypass; tuned | 58,748,928 | 0.5455 | 0.3438 | 0.630 | 0.482 [0, 1] | 0.338 [0, 1] | 0.267 [0, 1] | 0.920 [0, 1] | 0.093 [0, 1] |
-| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 58,978,304 | 0.5437 | 0.3411 | 0.631 | 0.480 | 0.337 | 0.282 | 0.894 | 0.620 |
-| M3 (P): percentile-band mask | as published | 0 | 5.4296 [42] | 5.0124 [42] | 0.087 [42] | 0.306 [42] | 0.272 [42] | 0.227 [42] | -0.041 [42] | 0.160 [42] |
-| M3 (C): percentile-band mask | + trained correction (our pairing) | 58,748,928 | 0.6121 [42] | 0.4167 [42] | 0.610 [42] | 0.479 [42] | 0.345 [42] | 0.235 [42] | 0.798 [42] | 0.824 [42] |
-| The method |  | 58,834,944 | 0.4557 | 0.2536 | 0.657 | 0.495 [0, 1] | 0.360 [0, 1] | 0.286 [0, 1] | 0.897 [0, 1] | 0.181 [0, 1] |
+| Top-k Only | nothing trained | 0 | 3.8514 [42] | 3.4911 [42] | 0.179 [42] | 0.315 [42] | 0.270 [42] | 0.219 [42] | -0.013 [42] | 0.407 [42] |
+| Top-k + Correction | re-mixing + bypass; tuned | 58,748,928 | 0.5455 | 0.3438 | 0.630 | 0.482 [0, 1] | 0.338 [0, 1] | 0.267 [0, 1] | 0.920 [0, 1] | 0.093 [0, 1] |
+| Top-k + Rank-1 Correction | our reading of the rank-1 form | 58,978,304 | 0.5437 | 0.3411 | 0.631 | 0.480 | 0.337 | 0.282 | 0.894 | 0.620 |
+| Percentile Band | as published; nothing trained | 0 | 5.4296 [42] | 5.0124 [42] | 0.087 [42] | 0.306 [42] | 0.272 [42] | 0.227 [42] | -0.041 [42] | 0.160 [42] |
+| Percentile Band + Correction | + trained correction (our pairing) | 58,748,928 | 0.6121 [42] | 0.4167 [42] | 0.610 [42] | 0.479 [42] | 0.345 [42] | 0.235 [42] | 0.798 [42] | 0.824 [42] |
+| Percentile Band + Correction, tracked | our pairing; the bands follow the batch (our addition) | - | not run | | | | | | | |
+| Lagrangian Mask | ours | 58,834,944 | 0.4557 | 0.2536 | 0.657 | 0.495 [0, 1] | 0.360 [0, 1] | 0.286 [0, 1] | 0.897 [0, 1] | 0.181 [0, 1] |
 | Unmodified model |  | 0 | 0 | 0 | 1 | 0.609 | 0.478 | 0.400 | 1 | 1 |
 
 **64 neurons a layer**
 
 | Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Top-k alone | nothing trained | 0 | 2.6327 [42] | 2.3455 [42] | 0.284 [42] | 0.341 [42] | 0.268 [42] | 0.223 [42] | 0.011 [42] | 0.459 [42] |
-| Top-k + trained correction | re-mixing + bypass; tuned | 58,748,928 | 0.4310 | 0.2371 | 0.667 | 0.509 | 0.371 | 0.301 | 0.896 | 0.759 |
-| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 58,978,304 | 0.4333 | 0.2377 | 0.666 | 0.501 | 0.363 | 0.303 | 0.945 | 0.441 |
-| M3 (P): percentile-band mask | as published | 0 | 4.7456 [42] | 4.3590 [42] | 0.123 [42] | 0.330 [42] | 0.294 [42] | 0.222 [42] | -0.003 [42] | -0.198 [42] |
-| M3 (C): percentile-band mask | + trained correction (our pairing) | 58,748,928 | 0.4779 [42] | 0.2857 [42] | 0.651 [42] | 0.523 [42] | 0.364 [42] | 0.268 [42] | 0.807 [42] | 1.078 [42] |
-| The method |  | 58,834,944 | 0.3632 | 0.1684 | 0.689 | 0.528 | 0.379 | 0.303 | 0.888 | 0.335 |
+| Top-k Only | nothing trained | 0 | 2.6327 [42] | 2.3455 [42] | 0.284 [42] | 0.341 [42] | 0.268 [42] | 0.223 [42] | 0.011 [42] | 0.459 [42] |
+| Top-k + Correction | re-mixing + bypass; tuned | 58,748,928 | 0.4310 | 0.2371 | 0.667 | 0.509 | 0.371 | 0.301 | 0.896 | 0.759 |
+| Top-k + Rank-1 Correction | our reading of the rank-1 form | 58,978,304 | 0.4333 | 0.2377 | 0.666 | 0.501 | 0.363 | 0.303 | 0.945 | 0.441 |
+| Percentile Band | as published; nothing trained | 0 | 4.7456 [42] | 4.3590 [42] | 0.123 [42] | 0.330 [42] | 0.294 [42] | 0.222 [42] | -0.003 [42] | -0.198 [42] |
+| Percentile Band + Correction | + trained correction (our pairing) | 58,748,928 | 0.4779 [42] | 0.2857 [42] | 0.651 [42] | 0.523 [42] | 0.364 [42] | 0.268 [42] | 0.807 [42] | 1.078 [42] |
+| Percentile Band + Correction, tracked | our pairing; the bands follow the batch (our addition) | - | not run | | | | | | | |
+| Lagrangian Mask | ours | 58,834,944 | 0.3632 | 0.1684 | 0.689 | 0.528 | 0.379 | 0.303 | 0.888 | 0.335 |
 | Unmodified model |  | 0 | 0 | 0 | 1 | 0.609 | 0.478 | 0.400 | 1 | 1 |
 
 **128 neurons a layer**
 
 | Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Top-k alone | nothing trained | 0 | 1.4917 [42] | 1.2607 [42] | 0.420 [42] | 0.408 [42] | 0.317 [42] | 0.226 [42] | 0.147 [42] | -0.166 [42] |
-| Top-k + trained correction | re-mixing + bypass; tuned | 58,748,928 | 0.3317 | 0.1446 | 0.704 | 0.537 | 0.400 | 0.295 | 0.951 | 0.600 |
-| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 58,978,304 | 0.3306 | 0.1439 | 0.704 | 0.537 | 0.395 | 0.304 | 0.927 | 0.891 |
-| M3 (P): percentile-band mask | as published | 0 | 3.4381 [42] | 3.1235 [42] | 0.218 [42] | 0.376 [42] | 0.305 [42] | 0.220 [42] | 0.042 [42] | -0.336 [42] |
-| M3 (C): percentile-band mask | + trained correction (our pairing) | 58,748,928 | 0.3859 [42] | 0.2008 [42] | 0.682 [42] | 0.529 [42] | 0.391 [42] | 0.284 [42] | 0.857 [42] | 0.191 [42] |
-| The method |  | 58,834,944 | 0.2856 | 0.1000 | 0.720 | 0.564 | 0.409 | 0.341 | 0.952 | 0.619 |
+| Top-k Only | nothing trained | 0 | 1.4917 [42] | 1.2607 [42] | 0.420 [42] | 0.408 [42] | 0.317 [42] | 0.226 [42] | 0.147 [42] | -0.166 [42] |
+| Top-k + Correction | re-mixing + bypass; tuned | 58,748,928 | 0.3317 | 0.1446 | 0.704 | 0.537 | 0.400 | 0.295 | 0.951 | 0.600 |
+| Top-k + Rank-1 Correction | our reading of the rank-1 form | 58,978,304 | 0.3306 | 0.1439 | 0.704 | 0.537 | 0.395 | 0.304 | 0.927 | 0.891 |
+| Percentile Band | as published; nothing trained | 0 | 3.4381 [42] | 3.1235 [42] | 0.218 [42] | 0.376 [42] | 0.305 [42] | 0.220 [42] | 0.042 [42] | -0.336 [42] |
+| Percentile Band + Correction | + trained correction (our pairing) | 58,748,928 | 0.3859 [42] | 0.2008 [42] | 0.682 [42] | 0.529 [42] | 0.391 [42] | 0.284 [42] | 0.857 [42] | 0.191 [42] |
+| Percentile Band + Correction, tracked | our pairing; the bands follow the batch (our addition) | - | not run | | | | | | | |
+| Lagrangian Mask | ours | 58,834,944 | 0.2856 | 0.1000 | 0.720 | 0.564 | 0.409 | 0.341 | 0.952 | 0.619 |
 | Unmodified model |  | 0 | 0 | 0 | 1 | 0.609 | 0.478 | 0.400 | 1 | 1 |
 
 **256 neurons a layer**
 
 | Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Top-k alone | nothing trained | 0 | 0.7997 [42] | 0.6074 [42] | 0.552 [42] | 0.487 [42] | 0.372 [42] | 0.243 [42] | 0.378 [42] | -0.520 [42] |
-| Top-k + trained correction | re-mixing + bypass; tuned | 58,748,928 | 0.2539 | 0.0779 | 0.737 | 0.577 [0, 1] | 0.424 [0, 1] | 0.344 [0, 1] | 0.962 [0, 1] | 0.902 [0, 1] |
-| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 58,978,304 | 0.2544 | 0.0772 | 0.737 | 0.571 | 0.410 | 0.355 | 0.954 | 0.725 |
-| M3 (P): percentile-band mask | as published | 0 | 1.7312 [42] | 1.5132 [42] | 0.406 [42] | 0.462 [42] | 0.348 [42] | 0.223 [42] | 0.111 [42] | 0.161 [42] |
-| M3 (C): percentile-band mask | + trained correction (our pairing) | 58,748,928 | 0.2927 [42] | 0.1194 [42] | 0.719 [42] | 0.566 [42] | 0.415 [42] | 0.341 [42] | 0.995 [42] | 0.290 [42] |
-| The method |  | 58,834,944 | 0.2252 | 0.0523 | 0.750 | 0.564 [0, 1] | 0.425 [0, 1] | 0.341 [0, 1] | 0.962 [0, 1] | 0.916 [0, 1] |
+| Top-k Only | nothing trained | 0 | 0.7997 [42] | 0.6074 [42] | 0.552 [42] | 0.487 [42] | 0.372 [42] | 0.243 [42] | 0.378 [42] | -0.520 [42] |
+| Top-k + Correction | re-mixing + bypass; tuned | 58,748,928 | 0.2539 | 0.0779 | 0.737 | 0.577 [0, 1] | 0.424 [0, 1] | 0.344 [0, 1] | 0.962 [0, 1] | 0.902 [0, 1] |
+| Top-k + Rank-1 Correction | our reading of the rank-1 form | 58,978,304 | 0.2544 | 0.0772 | 0.737 | 0.571 | 0.410 | 0.355 | 0.954 | 0.725 |
+| Percentile Band | as published; nothing trained | 0 | 1.7312 [42] | 1.5132 [42] | 0.406 [42] | 0.462 [42] | 0.348 [42] | 0.223 [42] | 0.111 [42] | 0.161 [42] |
+| Percentile Band + Correction | + trained correction (our pairing) | 58,748,928 | 0.2927 [42] | 0.1194 [42] | 0.719 [42] | 0.566 [42] | 0.415 [42] | 0.341 [42] | 0.995 [42] | 0.290 [42] |
+| Percentile Band + Correction, tracked | our pairing; the bands follow the batch (our addition) | - | not run | | | | | | | |
+| Lagrangian Mask | ours | 58,834,944 | 0.2252 | 0.0523 | 0.750 | 0.564 [0, 1] | 0.425 [0, 1] | 0.341 [0, 1] | 0.962 [0, 1] | 0.916 [0, 1] |
 | Unmodified model |  | 0 | 0 | 0 | 1 | 0.609 | 0.478 | 0.400 | 1 | 1 |
 <!-- generated by scripts/published_tables.py main: end -->
 
 <!-- generated by scripts/published_tables.py against: start -->
-### The method against each baseline
+### Lagrangian Mask against each baseline
 
-For an arm with three seeds: the method's difference in each seed (method less arm, over the arm), their mean, and the reading by the existing rule (lower in every seed and at least 15% lower on the mean = "beats"; otherwise the signed difference and no claim). For an arm with one seed: seed 42 against seed 42, no reading. Noise: 1.4% for one run, 2.9% for a three-seed mean.
+For an arm with three seeds: Lagrangian Mask's difference in each seed (Lagrangian Mask less arm, over the arm), their mean, and the reading by the existing rule (lower in every seed and at least 15% lower on the mean = "beats"; otherwise the signed difference and no claim). For an arm with one seed: seed 42 against seed 42, no reading. Noise: 1.4% for one run, 2.9% for a three-seed mean.
 
-| Neurons a layer | Arm | Seeds | Arm, test KL | The method | Difference by seed | Mean of the differences | Reading |
+| Neurons a layer | Arm | Seeds | Arm, test KL | Lagrangian Mask | Difference by seed | Mean of the differences | Reading |
 |---|---|---|---|---|---|---|---|
-| 32 | Top-k alone | 42 | 3.8514 | 0.4544 | -88.2% | -88.2% | one seed |
-| 32 | Top-k + trained correction | 42, 0, 1 | 0.5455 | 0.4557 | -16.0%, -15.8%, -17.5% | -16.5% | beats |
-| 32 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.5437 | 0.4557 | -16.3%, -15.6%, -16.7% | -16.2% | beats |
-| 32 | M3 (P): percentile-band mask | 42 | 5.4296 | 0.4544 | -91.6% | -91.6% | one seed |
-| 32 | M3 (C): percentile-band mask | 42 | 0.6121 | 0.4544 | -25.8% | -25.8% | one seed |
-| 64 | Top-k alone | 42 | 2.6327 | 0.3573 | -86.4% | -86.4% | one seed |
-| 64 | Top-k + trained correction | 42, 0, 1 | 0.4310 | 0.3632 | -16.6%, -13.6%, -17.0% | -15.7% | beats |
-| 64 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.4333 | 0.3632 | -18.7%, -13.3%, -16.5% | -16.2% | beats |
-| 64 | M3 (P): percentile-band mask | 42 | 4.7456 | 0.3573 | -92.5% | -92.5% | one seed |
-| 64 | M3 (C): percentile-band mask | 42 | 0.4779 | 0.3573 | -25.2% | -25.2% | one seed |
-| 128 | Top-k alone | 42 | 1.4917 | 0.2823 | -81.1% | -81.1% | one seed |
-| 128 | Top-k + trained correction | 42, 0, 1 | 0.3317 | 0.2856 | -14.6%, -13.7%, -13.4% | -13.9% | no claim |
-| 128 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.3306 | 0.2856 | -13.5%, -13.8%, -13.6% | -13.6% | no claim |
-| 128 | M3 (P): percentile-band mask | 42 | 3.4381 | 0.2823 | -91.8% | -91.8% | one seed |
-| 128 | M3 (C): percentile-band mask | 42 | 0.3859 | 0.2823 | -26.8% | -26.8% | one seed |
-| 256 | Top-k alone | 42 | 0.7997 | 0.2236 | -72.0% | -72.0% | one seed |
-| 256 | Top-k + trained correction | 42, 0, 1 | 0.2539 | 0.2252 | -12.8%, -9.6%, -11.5% | -11.3% | no claim |
-| 256 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.2544 | 0.2252 | -11.1%, -13.2%, -10.2% | -11.5% | no claim |
-| 256 | M3 (P): percentile-band mask | 42 | 1.7312 | 0.2236 | -87.1% | -87.1% | one seed |
-| 256 | M3 (C): percentile-band mask | 42 | 0.2927 | 0.2236 | -23.6% | -23.6% | one seed |
+| 32 | Top-k Only | 42 | 3.8514 | 0.4544 | -88.2% | -88.2% | one seed |
+| 32 | Top-k + Correction | 42, 0, 1 | 0.5455 | 0.4557 | -16.0%, -15.8%, -17.5% | -16.5% | beats |
+| 32 | Top-k + Rank-1 Correction | 42, 0, 1 | 0.5437 | 0.4557 | -16.3%, -15.6%, -16.7% | -16.2% | beats |
+| 32 | Percentile Band | 42 | 5.4296 | 0.4544 | -91.6% | -91.6% | one seed |
+| 32 | Percentile Band + Correction | 42 | 0.6121 | 0.4544 | -25.8% | -25.8% | one seed |
+| 64 | Top-k Only | 42 | 2.6327 | 0.3573 | -86.4% | -86.4% | one seed |
+| 64 | Top-k + Correction | 42, 0, 1 | 0.4310 | 0.3632 | -16.6%, -13.6%, -17.0% | -15.7% | beats |
+| 64 | Top-k + Rank-1 Correction | 42, 0, 1 | 0.4333 | 0.3632 | -18.7%, -13.3%, -16.5% | -16.2% | beats |
+| 64 | Percentile Band | 42 | 4.7456 | 0.3573 | -92.5% | -92.5% | one seed |
+| 64 | Percentile Band + Correction | 42 | 0.4779 | 0.3573 | -25.2% | -25.2% | one seed |
+| 128 | Top-k Only | 42 | 1.4917 | 0.2823 | -81.1% | -81.1% | one seed |
+| 128 | Top-k + Correction | 42, 0, 1 | 0.3317 | 0.2856 | -14.6%, -13.7%, -13.4% | -13.9% | no claim |
+| 128 | Top-k + Rank-1 Correction | 42, 0, 1 | 0.3306 | 0.2856 | -13.5%, -13.8%, -13.6% | -13.6% | no claim |
+| 128 | Percentile Band | 42 | 3.4381 | 0.2823 | -91.8% | -91.8% | one seed |
+| 128 | Percentile Band + Correction | 42 | 0.3859 | 0.2823 | -26.8% | -26.8% | one seed |
+| 256 | Top-k Only | 42 | 0.7997 | 0.2236 | -72.0% | -72.0% | one seed |
+| 256 | Top-k + Correction | 42, 0, 1 | 0.2539 | 0.2252 | -12.8%, -9.6%, -11.5% | -11.3% | no claim |
+| 256 | Top-k + Rank-1 Correction | 42, 0, 1 | 0.2544 | 0.2252 | -11.1%, -13.2%, -10.2% | -11.5% | no claim |
+| 256 | Percentile Band | 42 | 1.7312 | 0.2236 | -87.1% | -87.1% | one seed |
+| 256 | Percentile Band + Correction | 42 | 0.2927 | 0.2236 | -23.6% | -23.6% | one seed |
 <!-- generated by scripts/published_tables.py against: end -->
 
 <!-- generated by scripts/published_tables.py benchmarks: start -->
-### Benchmarks, the method against each baseline on the seeds both were scored on
+### Benchmarks, Lagrangian Mask against each baseline on the seeds both were scored on
 
-The method's accuracy less the arm's, in points, mean over the seeds in common (a bracket: the seeds). "Every seed": the method is ahead on that benchmark in each of them. The reported runs of the method and of top-k + trained correction kept no checkpoint at some settings, so the seeds in common are fewer than three there.
+Lagrangian Mask's accuracy less the arm's, in points, mean over the seeds in common (a bracket: the seeds). "Every seed": the Lagrangian Mask is ahead on that benchmark in each of them. The reported runs of Lagrangian Mask and of Top-k + Correction kept no checkpoint at some settings, so the seeds in common are fewer than three there.
 
 | Neurons a layer | Arm | Seeds in common | ARC-Easy, points | HellaSwag, points | MMLU, points | Ahead in every seed on |
 |---|---|---|---|---|---|---|
-| 32 | Top-k + trained correction | 0, 1 | +1.3 | +2.3 | +1.9 | ARC-Easy, HellaSwag |
-| 32 | M2: top-k + trained correction with the rank-1 term | 0, 1 | +1.2 | +1.7 | +0.6 | ARC-Easy, HellaSwag |
-| 64 | Top-k alone | 42 | +18.6 | +10.8 | +10.5 | ARC-Easy, HellaSwag, MMLU |
-| 64 | Top-k + trained correction | 42, 0, 1 | +1.9 | +0.8 | +0.2 | ARC-Easy |
-| 64 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | +2.8 | +1.6 | +0.0 | ARC-Easy, HellaSwag |
-| 64 | M3 (P): percentile-band mask | 42 | +19.7 | +8.2 | +10.6 | ARC-Easy, HellaSwag, MMLU |
-| 64 | M3 (C): percentile-band mask | 42 | +0.5 | +1.2 | +6.0 | ARC-Easy, HellaSwag, MMLU |
-| 128 | Top-k alone | 42 | +15.8 | +8.8 | +10.0 | ARC-Easy, HellaSwag, MMLU |
-| 128 | Top-k + trained correction | 42, 0, 1 | +2.7 | +0.9 | +4.6 | ARC-Easy, HellaSwag |
-| 128 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | +2.7 | +1.5 | +3.7 | ARC-Easy, HellaSwag, MMLU |
-| 128 | M3 (P): percentile-band mask | 42 | +19.0 | +10.0 | +10.6 | ARC-Easy, HellaSwag, MMLU |
-| 128 | M3 (C): percentile-band mask | 42 | +3.7 | +1.4 | +4.2 | ARC-Easy, HellaSwag, MMLU |
-| 256 | Top-k + trained correction | 0, 1 | -1.4 | +0.2 | -0.3 | none |
-| 256 | M2: top-k + trained correction with the rank-1 term | 0, 1 | -0.1 | +1.3 | -0.1 | HellaSwag |
+| 32 | Top-k + Correction | 0, 1 | +1.3 | +2.3 | +1.9 | ARC-Easy, HellaSwag |
+| 32 | Top-k + Rank-1 Correction | 0, 1 | +1.2 | +1.7 | +0.6 | ARC-Easy, HellaSwag |
+| 64 | Top-k Only | 42 | +18.6 | +10.8 | +10.5 | ARC-Easy, HellaSwag, MMLU |
+| 64 | Top-k + Correction | 42, 0, 1 | +1.9 | +0.8 | +0.2 | ARC-Easy |
+| 64 | Top-k + Rank-1 Correction | 42, 0, 1 | +2.8 | +1.6 | +0.0 | ARC-Easy, HellaSwag |
+| 64 | Percentile Band | 42 | +19.7 | +8.2 | +10.6 | ARC-Easy, HellaSwag, MMLU |
+| 64 | Percentile Band + Correction | 42 | +0.5 | +1.2 | +6.0 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Top-k Only | 42 | +15.8 | +8.8 | +10.0 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Top-k + Correction | 42, 0, 1 | +2.7 | +0.9 | +4.6 | ARC-Easy, HellaSwag |
+| 128 | Top-k + Rank-1 Correction | 42, 0, 1 | +2.7 | +1.5 | +3.7 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Percentile Band | 42 | +19.0 | +10.0 | +10.6 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Percentile Band + Correction | 42 | +3.7 | +1.4 | +4.2 | ARC-Easy, HellaSwag, MMLU |
+| 256 | Top-k + Correction | 0, 1 | -1.4 | +0.2 | -0.3 | none |
+| 256 | Top-k + Rank-1 Correction | 0, 1 | -0.1 | +1.3 | -0.1 | HellaSwag |
 <!-- generated by scripts/published_tables.py benchmarks: end -->
 
 <!-- generated by scripts/published_tables.py bands: start -->
-### M3: the count before any rescaling, and the two ways of scoring at exactly K
+### Percentile Band: the count before any rescaling, and the two ways of scoring at exactly K
 
 "As fitted": the bands as calibrated on the unmodified model, every layer masked at once (and, for (C), as the correction was trained). "Each layer at K": one factor a layer on the band widths (the brief's rule for this arm; the benchmarks are scored there). "Total at K": one common factor, the routine every other threshold arm is scored by.
 
 | Neurons a layer | Arm | Seed | Count as fitted, a layer (smallest to largest layer) | KL as fitted | KL, each layer at K | KL, total at K | Common factor |
 |---|---|---|---|---|---|---|---|
-| 32 | M3 (P) | 42 | 27.8 (2.0 to 58.3) | 5.6940 | 5.4296 | 5.5981 | 0.958 |
-| 32 | M3 (C) | 42 | 38.4 (15.0 to 61.0) | 0.6045 | 0.6121 | 0.6276 | 1.064 |
-| 64 | M3 (P) | 42 | 52.3 (3.1 to 102.9) | 5.1729 | 4.7456 | 4.9675 | 0.937 |
-| 64 | M3 (C) | 42 | 78.3 (48.4 to 109.3) | 0.4638 | 0.4779 | 0.4891 | 1.079 |
-| 128 | M3 (P) | 42 | 104.0 (9.9 to 182.6) | 4.0169 | 3.4381 | 3.5655 | 0.932 |
-| 128 | M3 (C) | 42 | 167.1 (127.8 to 205.3) | 0.3579 | 0.3859 | 0.3909 | 1.121 |
-| 256 | M3 (P) | 42 | 217.2 (62.8 to 316.1) | 2.0439 | 1.7312 | 1.6642 | 0.938 |
-| 256 | M3 (C) | 42 | 327.6 (255.6 to 375.8) | 0.2648 | 0.2927 | 0.2953 | 1.133 |
+| 32 | Percentile Band | 42 | 27.8 (2.0 to 58.3) | 5.6940 | 5.4296 | 5.5981 | 0.958 |
+| 32 | Percentile Band + Correction | 42 | 38.4 (15.0 to 61.0) | 0.6045 | 0.6121 | 0.6276 | 1.064 |
+| 64 | Percentile Band | 42 | 52.3 (3.1 to 102.9) | 5.1729 | 4.7456 | 4.9675 | 0.937 |
+| 64 | Percentile Band + Correction | 42 | 78.3 (48.4 to 109.3) | 0.4638 | 0.4779 | 0.4891 | 1.079 |
+| 128 | Percentile Band | 42 | 104.0 (9.9 to 182.6) | 4.0169 | 3.4381 | 3.5655 | 0.932 |
+| 128 | Percentile Band + Correction | 42 | 167.1 (127.8 to 205.3) | 0.3579 | 0.3859 | 0.3909 | 1.121 |
+| 256 | Percentile Band | 42 | 217.2 (62.8 to 316.1) | 2.0439 | 1.7312 | 1.6642 | 0.938 |
+| 256 | Percentile Band + Correction | 42 | 327.6 (255.6 to 375.8) | 0.2648 | 0.2927 | 0.2953 | 1.133 |
 
 On the unmodified model's calibration tokens (the check of the fit):
 
@@ -224,7 +234,7 @@ On the unmodified model's calibration tokens (the check of the fit):
 <!-- generated by scripts/published_tables.py home: start -->
 ### A check of the band mask where its source reports it
 
-M3 (P) at the Goodfire report's own three bands, nothing trained, as fitted (no rescaling). The report's numbers are for a 35B mixture-of-experts model on its own text and are set beside ours only to show the regime.
+Percentile Band at the Goodfire report's own three bands, nothing trained, as fitted (no rescaling). The report's numbers are for a 35B mixture-of-experts model on its own text and are set beside ours only to show the regime.
 
 | Band | Share of activations ablated | Count as fitted, a layer | Test KL as fitted | Loss increase | Top-1 agreement | The report: share ablated, KL, loss increase |
 |---|---|---|---|---|---|---|
@@ -245,7 +255,7 @@ How evenly the fitted bands keep their neurons, on the unmodified model's calibr
 <!-- generated by scripts/published_tables.py references: start -->
 ### Reference row: released per-layer transcoders, every MLP replaced, no error term
 
-Not matched to K: no difference to the method is computed.
+Not matched to K: no difference to Lagrangian Mask is computed.
 
 | Reference | Checkpoint | Leading BOS | Features a layer | Active a layer | Active in total | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -254,31 +264,31 @@ Not matched to K: no difference to the method is computed.
 <!-- generated by scripts/published_tables.py references: end -->
 
 <!-- generated by scripts/published_tables.py close: start -->
-### Close or not (seed 42, within 25% of the method at 64 or at 128 a layer)
+### Close or not (seed 42, within 25% of Lagrangian Mask at 64 or at 128 a layer)
 
 | Arm | 64 a layer | 128 a layer | Close |
 |---|---|---|---|
-| M2 | 0.4396 against 0.3573 (+23.0%) | 0.3262 against 0.2823 (+15.5%) | yes |
-| M3 (C) | 0.4779 / 0.4891 against 0.3573 (+33.7%) | 0.3859 / 0.3909 against 0.2823 (+36.7%) | no |
+| Top-k + Rank-1 Correction | 0.4396 against 0.3573 (+23.0%) | 0.3262 against 0.2823 (+15.5%) | yes |
+| Percentile Band + Correction | 0.4779 / 0.4891 against 0.3573 (+33.7%) | 0.3859 / 0.3909 against 0.2823 (+36.7%) | no |
 <!-- generated by scripts/published_tables.py close: end -->
 
 ### Is each one worth carrying to Qwen3-1.7B and the larger models
 
-| Baseline | How close it came to the method | Cost on Qwen3-0.6B | Trouble | Worth carrying |
+| Baseline | How close it came to Lagrangian Mask | Cost on Qwen3-0.6B | Trouble | Worth carrying |
 |---|---|---|---|---|
-| M2 | 13% to 19% above; within 0.6% of top-k + trained correction | 12 runs of 35 minutes on a 24 GB card: about $4 | None. The source gives no formula, so the row has to stay labelled as our reading | Little to gain: it would repeat the top-k + trained correction row on every model. One sentence and this table may be enough |
-| M3 (P) | 8 to 13 times the method's KL | 4 scorings, no training: under $1 | None. One neuron in 86,016 falls short of its share because of tied values | As a no-training row it is cheap on any model, but it says only that the rule was not built for 1% to 8% of a layer |
-| M3 (C) | 31% to 37% above (seed 42) | 4 runs: about $1.70 | Its count drifts 20% to 30% over K while the correction trains, so it is scored away from where it trained | Not needed: it is behind top-k + trained correction at every budget, and the pairing is ours, not the source's |
+| Top-k + Rank-1 Correction | 13% to 19% above; within 0.6% of Top-k + Correction | 12 runs of 35 minutes on a 24 GB card: about $4 | None. The source gives no formula, so the row has to stay labelled as our reading | Little to gain: it would repeat the Top-k + Correction row on every model. One sentence and this table may be enough |
+| Percentile Band | 8 to 13 times Lagrangian Mask's KL | 4 scorings, no training: under $1 | None. One neuron in 86,016 falls short of its share because of tied values | As a no-training row it is cheap on any model, but it says only that the rule was not built for 1% to 8% of a layer |
+| Percentile Band + Correction | 31% to 37% above (seed 42) | 4 runs: about $1.70 | Its count drifts 20% to 30% over K while the correction trains, so it is scored away from where it trained | Not needed: it is behind Top-k + Correction at every budget, and the pairing is ours, not the source's |
 
 ### Settings as used, and why each can be defended
 
 | Arm | Setting | Value used | Why |
 |---|---|---|---|
-| M2 | Everything but the term | the tuned top-k + trained correction arm: Adam, 1e-4 after 100 warm-up updates, cosine decay to a tenth, no clipping; dropped neurons at their mean over the first 128 contexts | The arm it extends; its rate was chosen on validation for that arm |
-| M2 | Rank-1 parameters | 229,376 numbers (per layer and sign, 3,072 + 1,024); the same group and rate (1e-4); q from zero, p uniform within 1/sqrt(3072) | The same rate as the rest of the correction; the arm starts exactly as the arm it extends |
-| M3 | Calibration | the first 500 contexts of the run's training order (127,500 scored tokens) on the unmodified model: 664, 1,328, 2,656 and 5,312 values beyond each edge of a neuron's band at 32, 64, 128 and 256 a layer | The narrowest tail rests on several hundred values a neuron |
-| M3 | Value inside the band | the neuron's mean over the same 500 contexts | The source says "mean-ablating" and names no constant |
-| M3 (C) | Trained correction | exactly the tuned arm's settings (1e-4) | The same component at the same settings in every arm |
+| Top-k + Rank-1 Correction | Everything but the term | the tuned Top-k + Correction arm: Adam, 1e-4 after 100 warm-up updates, cosine decay to a tenth, no clipping; dropped neurons at their mean over the first 128 contexts | The arm it extends; its rate was chosen on validation for that arm |
+| Top-k + Rank-1 Correction | Rank-1 parameters | 229,376 numbers (per layer and sign, 3,072 + 1,024); the same group and rate (1e-4); q from zero, p uniform within 1/sqrt(3072) | The same rate as the rest of the correction; the arm starts exactly as the arm it extends |
+| Percentile Band | Calibration | the first 500 contexts of the run's training order (127,500 scored tokens) on the unmodified model: 664, 1,328, 2,656 and 5,312 values beyond each edge of a neuron's band at 32, 64, 128 and 256 a layer | The narrowest tail rests on several hundred values a neuron |
+| Percentile Band | Value inside the band | the neuron's mean over the same 500 contexts | The source says "mean-ablating" and names no constant |
+| Percentile Band + Correction | Trained correction | exactly the tuned arm's settings (1e-4) | The same component at the same settings in every arm |
 
 No rate was searched and no run was repeated to improve a baseline.
 
@@ -289,103 +299,103 @@ Probe KL: the 8 held-out contexts every run measures before its first update and
 
 | Neurons a layer | Arm | Seed | Probe KL at the start | at the end | Validation KL at the end (400 contexts) | Training KL, change over the last tenth | Failed |
 |---|---|---|---|---|---|---|---|
-| 32 | Top-k + trained correction | 42 | 3.9536 | 0.5293 | 0.5477 | -0.9% | no |
-| 32 | Top-k + trained correction | 0 | 3.9464 | 0.5394 | 0.5464 | -2.7% | no |
-| 32 | Top-k + trained correction | 1 | 3.9863 | 0.5495 | 0.5489 | -2.6% | no |
-| 32 | M2: top-k + trained correction with the rank-1 term | 42 | 3.9536 | 0.5232 | 0.5445 | -0.7% | no |
-| 32 | M2: top-k + trained correction with the rank-1 term | 0 | 3.9464 | 0.5401 | 0.5460 | -2.8% | no |
-| 32 | M2: top-k + trained correction with the rank-1 term | 1 | 3.9863 | 0.5422 | 0.5433 | -2.4% | no |
-| 32 | M3 (C): percentile-band mask | 42 | 6.3865 | 0.6102 | 0.6067 | -0.2% | no |
-| 32 | The method | 42 | 4.4158 | 0.4466 | 0.4559 | -1.0% | no |
-| 32 | The method | 0 | 4.4521 | 0.4446 | 0.4612 | -2.4% | no |
-| 32 | The method | 1 | 4.4489 | 0.4353 | 0.4529 | -2.4% | no |
-| 64 | Top-k + trained correction | 42 | 2.9132 | 0.4225 | 0.4292 | -0.9% | no |
-| 64 | Top-k + trained correction | 0 | 2.9360 | 0.4236 | 0.4320 | -3.0% | no |
-| 64 | Top-k + trained correction | 1 | 2.8786 | 0.4284 | 0.4359 | -2.5% | no |
-| 64 | M2: top-k + trained correction with the rank-1 term | 42 | 2.9132 | 0.4324 | 0.4415 | -1.2% | no |
-| 64 | M2: top-k + trained correction with the rank-1 term | 0 | 2.9360 | 0.4293 | 0.4292 | -3.0% | no |
-| 64 | M2: top-k + trained correction with the rank-1 term | 1 | 2.8786 | 0.4323 | 0.4312 | -2.7% | no |
-| 64 | M3 (C): percentile-band mask | 42 | 5.6642 | 0.4600 | 0.4646 | -0.7% | no |
-| 64 | The method | 42 | 3.0808 | 0.3517 | 0.3576 | -1.7% | no |
-| 64 | The method | 0 | 3.0823 | 0.3706 | 0.3745 | -3.6% | no |
-| 64 | The method | 1 | 3.1104 | 0.3596 | 0.3593 | -2.0% | no |
-| 128 | Top-k + trained correction | 42 | 1.8276 | 0.3183 | 0.3319 | -1.4% | no |
-| 128 | Top-k + trained correction | 0 | 1.7957 | 0.3263 | 0.3340 | -2.6% | no |
-| 128 | Top-k + trained correction | 1 | 1.7039 | 0.3204 | 0.3287 | -3.0% | no |
-| 128 | M2: top-k + trained correction with the rank-1 term | 42 | 1.8276 | 0.3169 | 0.3283 | -1.2% | no |
-| 128 | M2: top-k + trained correction with the rank-1 term | 0 | 1.7957 | 0.3232 | 0.3354 | -3.6% | no |
-| 128 | M2: top-k + trained correction with the rank-1 term | 1 | 1.7039 | 0.3228 | 0.3303 | -2.4% | no |
-| 128 | M3 (C): percentile-band mask | 42 | 4.6471 | 0.3635 | 0.3611 | -0.8% | no |
-| 128 | The method | 42 | 1.9032 | 0.2727 | 0.2827 | -1.3% | no |
-| 128 | The method | 0 | 1.9390 | 0.2773 | 0.2881 | -3.9% | no |
-| 128 | The method | 1 | 1.9315 | 0.2756 | 0.2860 | -2.6% | no |
-| 256 | Top-k + trained correction | 42 | 0.7567 | 0.2466 | 0.2574 | -1.7% | no |
-| 256 | Top-k + trained correction | 0 | 0.8029 | 0.2456 | 0.2512 | -4.2% | no |
-| 256 | Top-k + trained correction | 1 | 0.7692 | 0.2440 | 0.2545 | -3.0% | no |
-| 256 | M2: top-k + trained correction with the rank-1 term | 42 | 0.7567 | 0.2383 | 0.2518 | -1.6% | no |
-| 256 | M2: top-k + trained correction with the rank-1 term | 0 | 0.8029 | 0.2552 | 0.2607 | -4.1% | no |
-| 256 | M2: top-k + trained correction with the rank-1 term | 1 | 0.7692 | 0.2456 | 0.2505 | -2.8% | no |
-| 256 | M3 (C): percentile-band mask | 42 | 2.0966 | 0.2559 | 0.2632 | -0.9% | no |
-| 256 | The method | 42 | 0.7490 | 0.2147 | 0.2246 | -2.0% | no |
-| 256 | The method | 0 | 0.7552 | 0.2223 | 0.2290 | -3.6% | no |
-| 256 | The method | 1 | 0.7362 | 0.2176 | 0.2249 | -2.6% | no |
+| 32 | Top-k + Correction | 42 | 3.9536 | 0.5293 | 0.5477 | -0.9% | no |
+| 32 | Top-k + Correction | 0 | 3.9464 | 0.5394 | 0.5464 | -2.7% | no |
+| 32 | Top-k + Correction | 1 | 3.9863 | 0.5495 | 0.5489 | -2.6% | no |
+| 32 | Top-k + Rank-1 Correction | 42 | 3.9536 | 0.5232 | 0.5445 | -0.7% | no |
+| 32 | Top-k + Rank-1 Correction | 0 | 3.9464 | 0.5401 | 0.5460 | -2.8% | no |
+| 32 | Top-k + Rank-1 Correction | 1 | 3.9863 | 0.5422 | 0.5433 | -2.4% | no |
+| 32 | Percentile Band + Correction | 42 | 6.3865 | 0.6102 | 0.6067 | -0.2% | no |
+| 32 | Lagrangian Mask | 42 | 4.4158 | 0.4466 | 0.4559 | -1.0% | no |
+| 32 | Lagrangian Mask | 0 | 4.4521 | 0.4446 | 0.4612 | -2.4% | no |
+| 32 | Lagrangian Mask | 1 | 4.4489 | 0.4353 | 0.4529 | -2.4% | no |
+| 64 | Top-k + Correction | 42 | 2.9132 | 0.4225 | 0.4292 | -0.9% | no |
+| 64 | Top-k + Correction | 0 | 2.9360 | 0.4236 | 0.4320 | -3.0% | no |
+| 64 | Top-k + Correction | 1 | 2.8786 | 0.4284 | 0.4359 | -2.5% | no |
+| 64 | Top-k + Rank-1 Correction | 42 | 2.9132 | 0.4324 | 0.4415 | -1.2% | no |
+| 64 | Top-k + Rank-1 Correction | 0 | 2.9360 | 0.4293 | 0.4292 | -3.0% | no |
+| 64 | Top-k + Rank-1 Correction | 1 | 2.8786 | 0.4323 | 0.4312 | -2.7% | no |
+| 64 | Percentile Band + Correction | 42 | 5.6642 | 0.4600 | 0.4646 | -0.7% | no |
+| 64 | Lagrangian Mask | 42 | 3.0808 | 0.3517 | 0.3576 | -1.7% | no |
+| 64 | Lagrangian Mask | 0 | 3.0823 | 0.3706 | 0.3745 | -3.6% | no |
+| 64 | Lagrangian Mask | 1 | 3.1104 | 0.3596 | 0.3593 | -2.0% | no |
+| 128 | Top-k + Correction | 42 | 1.8276 | 0.3183 | 0.3319 | -1.4% | no |
+| 128 | Top-k + Correction | 0 | 1.7957 | 0.3263 | 0.3340 | -2.6% | no |
+| 128 | Top-k + Correction | 1 | 1.7039 | 0.3204 | 0.3287 | -3.0% | no |
+| 128 | Top-k + Rank-1 Correction | 42 | 1.8276 | 0.3169 | 0.3283 | -1.2% | no |
+| 128 | Top-k + Rank-1 Correction | 0 | 1.7957 | 0.3232 | 0.3354 | -3.6% | no |
+| 128 | Top-k + Rank-1 Correction | 1 | 1.7039 | 0.3228 | 0.3303 | -2.4% | no |
+| 128 | Percentile Band + Correction | 42 | 4.6471 | 0.3635 | 0.3611 | -0.8% | no |
+| 128 | Lagrangian Mask | 42 | 1.9032 | 0.2727 | 0.2827 | -1.3% | no |
+| 128 | Lagrangian Mask | 0 | 1.9390 | 0.2773 | 0.2881 | -3.9% | no |
+| 128 | Lagrangian Mask | 1 | 1.9315 | 0.2756 | 0.2860 | -2.6% | no |
+| 256 | Top-k + Correction | 42 | 0.7567 | 0.2466 | 0.2574 | -1.7% | no |
+| 256 | Top-k + Correction | 0 | 0.8029 | 0.2456 | 0.2512 | -4.2% | no |
+| 256 | Top-k + Correction | 1 | 0.7692 | 0.2440 | 0.2545 | -3.0% | no |
+| 256 | Top-k + Rank-1 Correction | 42 | 0.7567 | 0.2383 | 0.2518 | -1.6% | no |
+| 256 | Top-k + Rank-1 Correction | 0 | 0.8029 | 0.2552 | 0.2607 | -4.1% | no |
+| 256 | Top-k + Rank-1 Correction | 1 | 0.7692 | 0.2456 | 0.2505 | -2.8% | no |
+| 256 | Percentile Band + Correction | 42 | 2.0966 | 0.2559 | 0.2632 | -0.9% | no |
+| 256 | Lagrangian Mask | 42 | 0.7490 | 0.2147 | 0.2246 | -2.0% | no |
+| 256 | Lagrangian Mask | 0 | 0.7552 | 0.2223 | 0.2290 | -3.6% | no |
+| 256 | Lagrangian Mask | 1 | 0.7362 | 0.2176 | 0.2249 | -2.6% | no |
 <!-- generated by scripts/published_tables.py health: end -->
 
 ### Departures from each source
 
 | Baseline | Item | The source | What we ran |
 |---|---|---|---|
-| M2 | The term itself | "a per-neuron rank-1 contribution gated on the (sign-split) activation, with positive and negative-activation regimes receiving independent rank-1 vectors"; no formula | our reading: per layer and sign, a vector p over neurons and a vector q over the residual stream; the layer's output gains (sum of p over the kept neurons of that sign) times q |
-| M2 | Initialisation | not stated | q at zero, p uniform within 1/sqrt(3072) (with both at zero neither would get a gradient); the arm starts identical to top-k + trained correction |
-| M2 | Loss | per-layer reconstruction error plus a KL scaled to match it | KL only |
-| M2 | Optimiser | Muon for the matrices, Adam for the 1D parameters; 1e-4, 200 warm-up steps, no decay | Adam for everything; 1e-4, 100 warm-up updates, cosine decay to a tenth (the tuned arm's settings) |
-| M2 | Dropped neurons and ranking | zero; top-k by \|a\| | the neuron's mean; top-k by distance from the mean |
-| M2 | Text and tokens | FineWeb, 10,000 steps of 32 sequences of 128 tokens with accumulation 4 (about 164M tokens) | our OpenWebText contexts, 10.2M tokens |
-| M3 | Bands | P25–P75, P10–P90, P5–P95: 49.7%, 78.6% and 88.8% of activations ablated | bands that ablate 99.0%, 97.9%, 95.8% and 91.7% (K = 32, 64, 128, 256) |
-| M3 | Percentiles | each neuron's own, over "all its activations across a corpus"; corpus and size not stated for the bands | each neuron's own, over 127,500 tokens (500 training contexts) of the unmodified model |
-| M3 | Value inside the band | "mean-ablating"; the constant is not stated | the neuron's mean over the same 500 contexts |
-| M3 | Model | the mixture of experts above, without routing weights for these rows | Qwen3-0.6B, dense |
-| M3 | Count | whatever the fixed bands give | reported as fitted, and rescaled to exactly K two ways |
-| M3 (C) | Trained correction | none | ours, at the tuned arm's settings (our pairing) |
+| Top-k + Rank-1 Correction | The term itself | "a per-neuron rank-1 contribution gated on the (sign-split) activation, with positive and negative-activation regimes receiving independent rank-1 vectors"; no formula | our reading: per layer and sign, a vector p over neurons and a vector q over the residual stream; the layer's output gains (sum of p over the kept neurons of that sign) times q |
+| Top-k + Rank-1 Correction | Initialisation | not stated | q at zero, p uniform within 1/sqrt(3072) (with both at zero neither would get a gradient); the arm starts identical to Top-k + Correction |
+| Top-k + Rank-1 Correction | Loss | per-layer reconstruction error plus a KL scaled to match it | KL only |
+| Top-k + Rank-1 Correction | Optimiser | Muon for the matrices, Adam for the 1D parameters; 1e-4, 200 warm-up steps, no decay | Adam for everything; 1e-4, 100 warm-up updates, cosine decay to a tenth (the tuned arm's settings) |
+| Top-k + Rank-1 Correction | Dropped neurons and ranking | zero; top-k by \|a\| | the neuron's mean; top-k by distance from the mean |
+| Top-k + Rank-1 Correction | Text and tokens | FineWeb, 10,000 steps of 32 sequences of 128 tokens with accumulation 4 (about 164M tokens) | our OpenWebText contexts, 10.2M tokens |
+| Percentile Band | Bands | P25–P75, P10–P90, P5–P95: 49.7%, 78.6% and 88.8% of activations ablated | bands that ablate 99.0%, 97.9%, 95.8% and 91.7% (K = 32, 64, 128, 256) |
+| Percentile Band | Percentiles | each neuron's own, over "all its activations across a corpus"; corpus and size not stated for the bands | each neuron's own, over 127,500 tokens (500 training contexts) of the unmodified model |
+| Percentile Band | Value inside the band | "mean-ablating"; the constant is not stated | the neuron's mean over the same 500 contexts |
+| Percentile Band | Model | the mixture of experts above, without routing weights for these rows | Qwen3-0.6B, dense |
+| Percentile Band | Count | whatever the fixed bands give | reported as fitted, and rescaled to exactly K two ways |
+| Percentile Band + Correction | Trained correction | none | ours, at the tuned arm's settings (our pairing) |
 
 ### Where the work departs from the task as written
 
-- **Scoring at exactly K.** The task says the existing matched scoring brings each layer's mean count to K. It does not: it applies one common factor to every threshold of the mask, so that the total over the 28 layers is 28 K; a layer's own count is free. The method and both cut-off arms were scored that way. For M3 the task asks for one factor a layer, so both are reported: "each layer at K" (the headline, and what its benchmarks are scored at) and "total at K". The two differ by 1% to 5%, and no conclusion depends on which is read.
-- **M2's start.** The task says the rank-1 parameters start at zero. With both factors at zero neither ever receives a gradient (each one's gradient is proportional to the other), so the term would stay zero and the arm would be top-k + trained correction run twice; a unit test shows this. The output factor starts at zero and the per-neuron factor at a small random value, so the arm still starts identical to the arm it extends.
-- **M2's reading.** Appendix A.1 gives no formula. It calls the rank-1 vectors "1D parameters" trained with Adam, apart from the 2D matrices, which rules out one learned output vector per neuron (the task's reading 2) and leaves reading 1. A third reading fits the wording too (one trained gain per neuron and sign on the neuron's own output direction); it is not one of the task's two and was not run.
-- **M3's check at full size.** The task asks that every neuron be kept on a share of calibration tokens within 5% of the share asked for. At each budget one neuron of 86,016 is not: it is kept on half its share, because many of its calibration values are equal at one edge of its band and a value on an edge counts as inside. Every layer's count is within 0.03% of K.
-- **Two additions, none of them a trained run.** (1) The paper's top-k alone row at the four budgets with its checkpoint kept, so that the main table has its benchmark scores; at 64 and 128 it reproduces the reported 2.6327 and 1.4917 exactly. (2) M3 (P) at the Goodfire report's own three bands, because its numbers at our budgets were far worse than either prediction and the implementation had to be ruled out.
+- **Scoring at exactly K.** The task says the existing matched scoring brings each layer's mean count to K. It does not: it applies one common factor to every threshold of the mask, so that the total over the 28 layers is 28 K; a layer's own count is free. Lagrangian Mask and both cut-off arms were scored that way. For Percentile Band the task asks for one factor a layer, so both are reported: "each layer at K" (the headline, and what its benchmarks are scored at) and "total at K". The two differ by 1% to 5%, and no conclusion depends on which is read.
+- **Top-k + Rank-1 Correction's start.** The task says the rank-1 parameters start at zero. With both factors at zero neither ever receives a gradient (each one's gradient is proportional to the other), so the term would stay zero and the arm would be Top-k + Correction run twice; a unit test shows this. The output factor starts at zero and the per-neuron factor at a small random value, so the arm still starts identical to the arm it extends.
+- **Top-k + Rank-1 Correction's reading.** Appendix A.1 gives no formula. It calls the rank-1 vectors "1D parameters" trained with Adam, apart from the 2D matrices, which rules out one learned output vector per neuron (the task's reading 2) and leaves reading 1. A third reading fits the wording too (one trained gain per neuron and sign on the neuron's own output direction); it is not one of the task's two and was not run.
+- **Percentile Band's check at full size.** The task asks that every neuron be kept on a share of calibration tokens within 5% of the share asked for. At each budget one neuron of 86,016 is not: it is kept on half its share, because many of its calibration values are equal at one edge of its band and a value on an edge counts as inside. Every layer's count is within 0.03% of K.
+- **Two additions, none of them a trained run.** (1) The paper's Top-k Only row at the four budgets with its checkpoint kept, so that the main table has its benchmark scores; at 64 and 128 it reproduces the reported 2.6327 and 1.4917 exactly. (2) Percentile Band at the Goodfire report's own three bands, because its numbers at our budgets were far worse than either prediction and the implementation had to be ruled out.
 - **Order.** Stages B, C and D ran side by side on separate machines after stage A's checks had passed, not one after the other. The order in the task guards a stop for money, and the whole plan was far inside its cap.
-- **The noise lines.** The task quotes 1.4% for one run. That figure is the spread measured between two data orders; the improvement loop's own line for one run against one run was three times it, 4.3%. A rerun of the tuned arm with the same seed and order reproduces its test KL to four decimals, so M2's run-by-run differences from it (-2.0% to +4.1%) come from the term and its random start, and they average out over three seeds.
+- **The noise lines.** The task quotes 1.4% for one run. That figure is the spread measured between two data orders; the improvement loop's own line for one run against one run was three times it, 4.3%. A rerun of the tuned arm with the same seed and order reproduces its test KL to four decimals, so Top-k + Rank-1 Correction's run-by-run differences from it (-2.0% to +4.1%) come from the term and its random start, and they average out over three seeds.
 - **Differences by seed.** The task asks for the mean of the per-seed differences; the earlier tables of this report give the difference of the means. The two agree to 0.1 point here.
 
 ### Predictions, written before the runs, against what came out
 
 | | The lead author's | Mine | Outcome |
 |---|---|---|---|
-| M2 | Within 3% of top-k + trained correction at every budget | Within 2% on the three-seed mean | Both confirmed on the means (within 0.6%). Single runs differ from the same seed's tuned run by -2.0% to +4.1% |
-| M3 (P) | Near the earlier mask alone (0.99 at 64), far below top-k alone | 1.2 to 2.2 nats at 64, below top-k alone; its count above K before rescaling | Both refuted: 4.75 nats at 64, above top-k alone at every budget; the count as fitted is below K on the mean, with late layers keeping 2 to 10 at 32 a layer |
-| M3 (C) | Between 0.3776 and 0.4037 at 64; close | 0.42 to 0.47 at 64, about where top-k + trained correction is; close, more likely than not | Both refuted: 0.4779 at 64 (0.4891 with the total at K), 11.6% above top-k + trained correction of the same seed, and not close |
+| Top-k + Rank-1 Correction | Within 3% of Top-k + Correction at every budget | Within 2% on the three-seed mean | Both confirmed on the means (within 0.6%). Single runs differ from the same seed's tuned run by -2.0% to +4.1% |
+| Percentile Band | Near the earlier mask alone (0.99 at 64), far below Top-k Only | 1.2 to 2.2 nats at 64, below Top-k Only; its count above K before rescaling | Both refuted: 4.75 nats at 64, above Top-k Only at every budget; the count as fitted is below K on the mean, with late layers keeping 2 to 10 at 32 a layer |
+| Percentile Band + Correction | Between 0.3776 and 0.4037 at 64; close | 0.42 to 0.47 at 64, about where Top-k + Correction is; close, more likely than not | Both refuted: 0.4779 at 64 (0.4891 with the total at K), 11.6% above Top-k + Correction of the same seed, and not close |
 
 ### Cost
 
-The account held $199.80 before the first machine and $181.39 after the last was destroyed: **$18.41 of the $40 cap**, against the task's estimate of $21.50 to $30. Fifteen machines were rented between 01:58 and 05:05 UTC on 14 December (RTX 4090s for M2 and M3, L40S and one RTX 6000 Ada for the two arms since set aside, M1 and R1); each was destroyed only after its expected files were on the laptop from the commit it was sent, and none is listed now. One launch cost about five idle minutes on four machines (a staged file made the shipping script refuse).
+The account held $199.80 before the first machine and $181.39 after the last was destroyed: **$18.41 of the $40 cap**, against the task's estimate of $21.50 to $30. Fifteen machines were rented between 01:58 and 05:05 UTC on 14 December (RTX 4090s, L40S cards and one RTX 6000 Ada); each was destroyed only after its expected files were on the laptop from the commit it was sent, and none is listed now. One launch cost about five idle minutes on four machines (a staged file made the shipping script refuse).
 
 ## Published baselines on Qwen3-1.7B and Qwen3-8B
 
-15 December 2026. The same baselines as on Qwen3-0.6B, carried to the two larger models on the Alliance cluster Fir (H100 cards, no cost). Every arm is built from that model's own tuned top-k + trained correction run: its rate, batch, contexts and seed order. Qwen3-8B uses the stable recipe of its reference runs (frozen model in half precision, gradient norm clipped at 10, 3e-5). The tables are written by `scripts/published_tables.py --test il17` and `--test il8`.
+15 December 2026. The same baselines as on Qwen3-0.6B, carried to the two larger models on the Alliance cluster Fir (H100 cards, no cost). Every arm is built from that model's own tuned Top-k + Correction run: its rate, batch, contexts and seed order. Qwen3-8B uses the stable recipe of its reference runs (frozen model in half precision, gradient norm clipped at 10, 3e-5). The tables are written by `scripts/published_tables.py --test il17` and `--test il8`.
 
-- **No baseline is below the method on either model**, at any budget or in any seed.
-- **M2 (the rank-1 term) is top-k + trained correction again on both models**: within 1.2% of it on every three-seed mean (Qwen3-1.7B 0.7107, 0.5609, 0.4096, 0.2973; Qwen3-8B 0.8757, 0.7264, 0.5912, 0.4906). The method is 11% to 16% below it on Qwen3-1.7B and 7.5% to 11.8% on Qwen3-8B, in every seed.
-- **M3 behaves as on Qwen3-0.6B, only worse.** As published it is at 4.1 to 6.9 nats on Qwen3-1.7B and 6.1 to 6.8 on Qwen3-8B; it is worse than top-k alone everywhere except Qwen3-1.7B at 32 a layer (6.91 against 7.56). With our trained correction it is 22% to 24% above top-k + trained correction on Qwen3-1.7B and 30% to 33% on Qwen3-8B (seed 42), and its count drifts far from K on Qwen3-8B (up to 848 a layer for a budget of 256).
-- The method's three-seed means and both reference arms are the ones already reported for these models; nothing about them was rerun.
+- **No baseline is below Lagrangian Mask on either model**, at any budget or in any seed.
+- **Top-k + Rank-1 Correction is Top-k + Correction again on both models**: within 1.2% of it on every three-seed mean (Qwen3-1.7B 0.7107, 0.5609, 0.4096, 0.2973; Qwen3-8B 0.8757, 0.7264, 0.5912, 0.4906). Lagrangian Mask is 11% to 16% below it on Qwen3-1.7B and 7.5% to 11.8% on Qwen3-8B, in every seed.
+- **Percentile Band behaves as on Qwen3-0.6B, only worse.** As published it is at 4.1 to 6.9 nats on Qwen3-1.7B and 6.1 to 6.8 on Qwen3-8B; it is worse than Top-k Only everywhere except Qwen3-1.7B at 32 a layer (6.91 against 7.56). With our trained correction it is 22% to 24% above Top-k + Correction on Qwen3-1.7B and 30% to 33% on Qwen3-8B (seed 42), and its count drifts far from K on Qwen3-8B (up to 848 a layer for a budget of 256).
+- Lagrangian Mask's three-seed means and both reference arms are the ones already reported for these models; nothing about them was rerun.
 
 ### What differs from the Qwen3-0.6B runs
 
-- **Runs.** 24 a model: M2 on three seeds at the four budgets, M3 (P) and M3 (C) on seed 42, top-k alone on seed 42. All ran to their full 5,000 updates on H100 cards on Fir; a node whose GPU would not start killed nine runs in their first minute, and they were run again elsewhere.
-- **Budget.** Each model's own: 20,000 contexts, 2 contexts a batch and two batches an update, 5,000 updates (Qwen3-0.6B: 40,000 contexts, 8 an update). Top-k + trained correction's rate is the one chosen for that model (Qwen3-1.7B: 1e-4 at 32 and 64, 3e-5 at 128 and 256; Qwen3-8B: 3e-5 with the gradient norm clipped at 10).
-- **Qwen3-1.7B's seed-0 row of top-k + trained correction at 64 and 128** is the reported data-order-0 run, as in the earlier tables; nothing in that arm draws a random number.
-- **Benchmarks.** The seeds in common with the method are fewer than three where a reported run kept no checkpoint; the table says which.
+- **Runs.** 24 a model: Top-k + Rank-1 Correction on three seeds at the four budgets, Percentile Band and Percentile Band + Correction on seed 42, Top-k Only on seed 42. All ran to their full 5,000 updates on H100 cards on Fir; a node whose GPU would not start killed nine runs in their first minute, and they were run again elsewhere.
+- **Budget.** Each model's own: 20,000 contexts, 2 contexts a batch and two batches an update, 5,000 updates (Qwen3-0.6B: 40,000 contexts, 8 an update). Top-k + Correction's rate is the one chosen for that model (Qwen3-1.7B: 1e-4 at 32 and 64, 3e-5 at 128 and 256; Qwen3-8B: 3e-5 with the gradient norm clipped at 10).
+- **Qwen3-1.7B's seed-0 row of Top-k + Correction at 64 and 128** is the reported data-order-0 run, as in the earlier tables; nothing in that arm draws a random number.
+- **Benchmarks.** The seeds in common with Lagrangian Mask are fewer than three where a reported run kept no checkpoint; the table says which.
 
 ### Qwen3-1.7B
 
@@ -398,118 +408,122 @@ Mean over the seeds run; a bracket names the seeds when they are not all three (
 
 | Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Top-k alone | nothing trained | 0 | 7.5563 [42] | 7.2106 [42] | 0.107 [42] | 0.304 [42] | 0.279 [42] | 0.227 [42] | -0.036 [42] | -0.609 [42] |
-| Top-k + trained correction | re-mixing + bypass; tuned | 234,938,368 | 0.7188 | 0.4415 | 0.618 | 0.551 [0, 1] | 0.423 [0, 1] | 0.308 [0, 1] | 0.667 [0, 1] | 0.865 [0, 1] |
-| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 235,397,120 | 0.7107 | 0.4368 | 0.619 | 0.568 | 0.426 | 0.288 | 0.677 | 1.000 |
-| M3 (P): percentile-band mask | as published | 0 | 6.9102 [42] | 6.4512 [42] | 0.074 [42] | 0.299 [42] | 0.271 [42] | 0.218 [42] | -0.018 [42] | -0.912 [42] |
-| M3 (C): percentile-band mask | + trained correction (our pairing) | 234,938,368 | 0.8647 [42] | 0.6054 [42] | 0.584 [42] | 0.566 [42] | 0.424 [42] | 0.278 [42] | 0.620 [42] | 1.535 [42] |
-| The method |  | 235,110,400 | 0.6326 | 0.3652 | 0.633 | 0.593 [0, 1] | 0.446 [0, 1] | 0.318 [0, 1] | 0.689 [0, 1] | 0.702 [0, 1] |
+| Top-k Only | nothing trained | 0 | 7.5563 [42] | 7.2106 [42] | 0.107 [42] | 0.304 [42] | 0.279 [42] | 0.227 [42] | -0.036 [42] | -0.609 [42] |
+| Top-k + Correction | re-mixing + bypass; tuned | 234,938,368 | 0.7188 | 0.4415 | 0.618 | 0.551 [0, 1] | 0.423 [0, 1] | 0.308 [0, 1] | 0.667 [0, 1] | 0.865 [0, 1] |
+| Top-k + Rank-1 Correction | our reading of the rank-1 form | 235,397,120 | 0.7107 | 0.4368 | 0.619 | 0.568 | 0.426 | 0.288 | 0.677 | 1.000 |
+| Percentile Band | as published; nothing trained | 0 | 6.9102 [42] | 6.4512 [42] | 0.074 [42] | 0.299 [42] | 0.271 [42] | 0.218 [42] | -0.018 [42] | -0.912 [42] |
+| Percentile Band + Correction | + trained correction (our pairing) | 234,938,368 | 0.8647 [42] | 0.6054 [42] | 0.584 [42] | 0.566 [42] | 0.424 [42] | 0.278 [42] | 0.620 [42] | 1.535 [42] |
+| Percentile Band + Correction, tracked | our pairing; the bands follow the batch (our addition) | - | not run | | | | | | | |
+| Lagrangian Mask | ours | 235,110,400 | 0.6326 | 0.3652 | 0.633 | 0.593 [0, 1] | 0.446 [0, 1] | 0.318 [0, 1] | 0.689 [0, 1] | 0.702 [0, 1] |
 | Unmodified model |  | 0 | 0 | 0 | 1 | 0.723 | 0.613 | 0.547 | 1 | 1 |
 
 **64 neurons a layer**
 
 | Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Top-k alone | nothing trained | 0 | 5.1420 [42] | 4.7352 [42] | 0.174 [42] | 0.322 [42] | 0.285 [42] | 0.216 [42] | -0.070 [42] | -0.208 [42] |
-| Top-k + trained correction | re-mixing + bypass; tuned | 234,938,368 | 0.5632 | 0.2970 | 0.657 | 0.626 [42, 1] | 0.464 [42, 1] | 0.360 [42, 1] | 0.765 [42, 1] | 1.023 [42, 1] |
-| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 235,397,120 | 0.5609 | 0.2933 | 0.658 | 0.613 | 0.464 | 0.340 | 0.744 | 0.694 |
-| M3 (P): percentile-band mask | as published | 0 | 6.1399 [42] | 5.6327 [42] | 0.086 [42] | 0.311 [42] | 0.290 [42] | 0.217 [42] | -0.016 [42] | -0.598 [42] |
-| M3 (C): percentile-band mask | + trained correction (our pairing) | 234,938,368 | 0.6778 [42] | 0.4241 [42] | 0.628 [42] | 0.611 [42] | 0.460 [42] | 0.291 [42] | 0.654 [42] | 1.848 [42] |
-| The method |  | 235,110,400 | 0.4707 | 0.2161 | 0.679 | 0.642 | 0.488 | 0.354 | 0.748 | 0.538 |
+| Top-k Only | nothing trained | 0 | 5.1420 [42] | 4.7352 [42] | 0.174 [42] | 0.322 [42] | 0.285 [42] | 0.216 [42] | -0.070 [42] | -0.208 [42] |
+| Top-k + Correction | re-mixing + bypass; tuned | 234,938,368 | 0.5632 | 0.2970 | 0.657 | 0.620 | 0.460 | 0.352 | 0.774 | 1.066 |
+| Top-k + Rank-1 Correction | our reading of the rank-1 form | 235,397,120 | 0.5609 | 0.2933 | 0.658 | 0.613 | 0.464 | 0.340 | 0.744 | 0.694 |
+| Percentile Band | as published; nothing trained | 0 | 6.1399 [42] | 5.6327 [42] | 0.086 [42] | 0.311 [42] | 0.290 [42] | 0.217 [42] | -0.016 [42] | -0.598 [42] |
+| Percentile Band + Correction | + trained correction (our pairing) | 234,938,368 | 0.6778 [42] | 0.4241 [42] | 0.628 [42] | 0.611 [42] | 0.460 [42] | 0.291 [42] | 0.654 [42] | 1.848 [42] |
+| Percentile Band + Correction, tracked | our pairing; the bands follow the batch (our addition) | - | not run | | | | | | | |
+| Lagrangian Mask | ours | 235,110,400 | 0.4707 | 0.2161 | 0.679 | 0.642 | 0.488 | 0.354 | 0.748 | 0.538 |
 | Unmodified model |  | 0 | 0 | 0 | 1 | 0.723 | 0.613 | 0.547 | 1 | 1 |
 
 **128 neurons a layer**
 
 | Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Top-k alone | nothing trained | 0 | 2.8206 [42] | 2.4733 [42] | 0.327 [42] | 0.391 [42] | 0.355 [42] | 0.235 [42] | -0.090 [42] | 0.003 [42] |
-| Top-k + trained correction | re-mixing + bypass; tuned | 234,938,368 | 0.4093 | 0.1691 | 0.702 | 0.672 [42, 1] | 0.510 [42, 1] | 0.412 [42, 1] | 0.828 [42, 1] | 1.141 [42, 1] |
-| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 235,397,120 | 0.4096 | 0.1683 | 0.701 | 0.670 | 0.511 | 0.398 | 0.808 | 0.972 |
-| M3 (P): percentile-band mask | as published | 0 | 5.3837 [42] | 4.8751 [42] | 0.122 [42] | 0.343 [42] | 0.304 [42] | 0.221 [42] | -0.015 [42] | -0.728 [42] |
-| M3 (C): percentile-band mask | + trained correction (our pairing) | 234,938,368 | 0.5049 [42] | 0.2770 [42] | 0.669 [42] | 0.636 [42] | 0.518 [42] | 0.392 [42] | 0.783 [42] | 1.494 [42] |
-| The method |  | 235,110,400 | 0.3537 | 0.1158 | 0.718 | 0.682 | 0.524 | 0.400 | 0.813 | 0.510 |
+| Top-k Only | nothing trained | 0 | 2.8206 [42] | 2.4733 [42] | 0.327 [42] | 0.391 [42] | 0.355 [42] | 0.235 [42] | -0.090 [42] | 0.003 [42] |
+| Top-k + Correction | re-mixing + bypass; tuned | 234,938,368 | 0.4093 | 0.1691 | 0.702 | 0.673 | 0.511 | 0.405 | 0.832 | 1.086 |
+| Top-k + Rank-1 Correction | our reading of the rank-1 form | 235,397,120 | 0.4096 | 0.1683 | 0.701 | 0.670 | 0.511 | 0.398 | 0.808 | 0.972 |
+| Percentile Band | as published; nothing trained | 0 | 5.3837 [42] | 4.8751 [42] | 0.122 [42] | 0.343 [42] | 0.304 [42] | 0.221 [42] | -0.015 [42] | -0.728 [42] |
+| Percentile Band + Correction | + trained correction (our pairing) | 234,938,368 | 0.5049 [42] | 0.2770 [42] | 0.669 [42] | 0.636 [42] | 0.518 [42] | 0.392 [42] | 0.783 [42] | 1.494 [42] |
+| Percentile Band + Correction, tracked | our pairing; the bands follow the batch (our addition) | - | not run | | | | | | | |
+| Lagrangian Mask | ours | 235,110,400 | 0.3537 | 0.1158 | 0.718 | 0.682 | 0.524 | 0.400 | 0.813 | 0.510 |
 | Unmodified model |  | 0 | 0 | 0 | 1 | 0.723 | 0.613 | 0.547 | 1 | 1 |
 
 **256 neurons a layer**
 
 | Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Top-k alone | nothing trained | 0 | 1.2883 [42] | 1.0193 [42] | 0.510 [42] | 0.513 [42] | 0.432 [42] | 0.327 [42] | 0.038 [42] | 0.264 [42] |
-| Top-k + trained correction | re-mixing + bypass; tuned | 234,938,368 | 0.2956 | 0.0731 | 0.744 | 0.701 [0, 1] | 0.558 [0, 1] | 0.441 [0, 1] | 0.885 [0, 1] | 0.492 [0, 1] |
-| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 235,397,120 | 0.2973 | 0.0739 | 0.744 | 0.694 | 0.548 | 0.452 | 0.868 | 0.564 |
-| M3 (P): percentile-band mask | as published | 0 | 4.0576 [42] | 3.6142 [42] | 0.221 [42] | 0.408 [42] | 0.378 [42] | 0.226 [42] | -0.028 [42] | -0.866 [42] |
-| M3 (C): percentile-band mask | + trained correction (our pairing) | 234,938,368 | 0.3645 [42] | 0.1439 [42] | 0.715 [42] | 0.681 [42] | 0.548 [42] | 0.447 [42] | 0.840 [42] | 1.089 [42] |
-| The method |  | 235,110,400 | 0.2600 | 0.0437 | 0.756 | 0.709 [0, 1] | 0.561 [0, 1] | 0.454 [0, 1] | 0.899 [0, 1] | 0.311 [0, 1] |
+| Top-k Only | nothing trained | 0 | 1.2883 [42] | 1.0193 [42] | 0.510 [42] | 0.513 [42] | 0.432 [42] | 0.327 [42] | 0.038 [42] | 0.264 [42] |
+| Top-k + Correction | re-mixing + bypass; tuned | 234,938,368 | 0.2956 | 0.0731 | 0.744 | 0.701 [0, 1] | 0.558 [0, 1] | 0.441 [0, 1] | 0.885 [0, 1] | 0.492 [0, 1] |
+| Top-k + Rank-1 Correction | our reading of the rank-1 form | 235,397,120 | 0.2973 | 0.0739 | 0.744 | 0.694 | 0.548 | 0.452 | 0.868 | 0.564 |
+| Percentile Band | as published; nothing trained | 0 | 4.0576 [42] | 3.6142 [42] | 0.221 [42] | 0.408 [42] | 0.378 [42] | 0.226 [42] | -0.028 [42] | -0.866 [42] |
+| Percentile Band + Correction | + trained correction (our pairing) | 234,938,368 | 0.3645 [42] | 0.1439 [42] | 0.715 [42] | 0.681 [42] | 0.548 [42] | 0.447 [42] | 0.840 [42] | 1.089 [42] |
+| Percentile Band + Correction, tracked | our pairing; the bands follow the batch (our addition) | - | not run | | | | | | | |
+| Lagrangian Mask | ours | 235,110,400 | 0.2600 | 0.0437 | 0.756 | 0.709 [0, 1] | 0.561 [0, 1] | 0.454 [0, 1] | 0.899 [0, 1] | 0.311 [0, 1] |
 | Unmodified model |  | 0 | 0 | 0 | 1 | 0.723 | 0.613 | 0.547 | 1 | 1 |
 <!-- generated by scripts/published_tables.py main il17: end -->
 
 <!-- generated by scripts/published_tables.py against il17: start -->
-### The method against each baseline
+### Lagrangian Mask against each baseline
 
-For an arm with three seeds: the method's difference in each seed (method less arm, over the arm), their mean, and the reading by the existing rule (lower in every seed and at least 15% lower on the mean = "beats"; otherwise the signed difference and no claim). For an arm with one seed: seed 42 against seed 42, no reading. Noise: 1.4% for one run, 2.9% for a three-seed mean.
+For an arm with three seeds: Lagrangian Mask's difference in each seed (Lagrangian Mask less arm, over the arm), their mean, and the reading by the existing rule (lower in every seed and at least 15% lower on the mean = "beats"; otherwise the signed difference and no claim). For an arm with one seed: seed 42 against seed 42, no reading. Noise: 1.4% for one run, 2.9% for a three-seed mean.
 
-| Neurons a layer | Arm | Seeds | Arm, test KL | The method | Difference by seed | Mean of the differences | Reading |
+| Neurons a layer | Arm | Seeds | Arm, test KL | Lagrangian Mask | Difference by seed | Mean of the differences | Reading |
 |---|---|---|---|---|---|---|---|
-| 32 | Top-k alone | 42 | 7.5563 | 0.6288 | -91.7% | -91.7% | one seed |
-| 32 | Top-k + trained correction | 42, 0, 1 | 0.7188 | 0.6326 | -11.2%, -11.7%, -13.0% | -12.0% | no claim |
-| 32 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.7107 | 0.6326 | -10.2%, -11.2%, -11.6% | -11.0% | no claim |
-| 32 | M3 (P): percentile-band mask | 42 | 6.9102 | 0.6288 | -90.9% | -90.9% | one seed |
-| 32 | M3 (C): percentile-band mask | 42 | 0.8647 | 0.6288 | -27.3% | -27.3% | one seed |
-| 64 | Top-k alone | 42 | 5.1420 | 0.4726 | -90.8% | -90.8% | one seed |
-| 64 | Top-k + trained correction | 42, 0, 1 | 0.5632 | 0.4707 | -13.7%, -17.2%, -18.3% | -16.4% | beats |
-| 64 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.5609 | 0.4707 | -13.7%, -16.5%, -18.0% | -16.0% | beats |
-| 64 | M3 (P): percentile-band mask | 42 | 6.1399 | 0.4726 | -92.3% | -92.3% | one seed |
-| 64 | M3 (C): percentile-band mask | 42 | 0.6778 | 0.4726 | -30.3% | -30.3% | one seed |
-| 128 | Top-k alone | 42 | 2.8206 | 0.3498 | -87.6% | -87.6% | one seed |
-| 128 | Top-k + trained correction | 42, 0, 1 | 0.4093 | 0.3537 | -13.9%, -14.0%, -12.9% | -13.6% | no claim |
-| 128 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.4096 | 0.3537 | -14.4%, -13.8%, -12.8% | -13.7% | no claim |
-| 128 | M3 (P): percentile-band mask | 42 | 5.3837 | 0.3498 | -93.5% | -93.5% | one seed |
-| 128 | M3 (C): percentile-band mask | 42 | 0.5049 | 0.3498 | -30.7% | -30.7% | one seed |
-| 256 | Top-k alone | 42 | 1.2883 | 0.2593 | -79.9% | -79.9% | one seed |
-| 256 | Top-k + trained correction | 42, 0, 1 | 0.2956 | 0.2600 | -12.3%, -10.9%, -12.9% | -12.0% | no claim |
-| 256 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.2973 | 0.2600 | -14.3%, -10.9%, -12.4% | -12.5% | no claim |
-| 256 | M3 (P): percentile-band mask | 42 | 4.0576 | 0.2593 | -93.6% | -93.6% | one seed |
-| 256 | M3 (C): percentile-band mask | 42 | 0.3645 | 0.2593 | -28.9% | -28.9% | one seed |
+| 32 | Top-k Only | 42 | 7.5563 | 0.6288 | -91.7% | -91.7% | one seed |
+| 32 | Top-k + Correction | 42, 0, 1 | 0.7188 | 0.6326 | -11.2%, -11.7%, -13.0% | -12.0% | no claim |
+| 32 | Top-k + Rank-1 Correction | 42, 0, 1 | 0.7107 | 0.6326 | -10.2%, -11.2%, -11.6% | -11.0% | no claim |
+| 32 | Percentile Band | 42 | 6.9102 | 0.6288 | -90.9% | -90.9% | one seed |
+| 32 | Percentile Band + Correction | 42 | 0.8647 | 0.6288 | -27.3% | -27.3% | one seed |
+| 64 | Top-k Only | 42 | 5.1420 | 0.4726 | -90.8% | -90.8% | one seed |
+| 64 | Top-k + Correction | 42, 0, 1 | 0.5632 | 0.4707 | -13.7%, -17.2%, -18.3% | -16.4% | beats |
+| 64 | Top-k + Rank-1 Correction | 42, 0, 1 | 0.5609 | 0.4707 | -13.7%, -16.5%, -18.0% | -16.0% | beats |
+| 64 | Percentile Band | 42 | 6.1399 | 0.4726 | -92.3% | -92.3% | one seed |
+| 64 | Percentile Band + Correction | 42 | 0.6778 | 0.4726 | -30.3% | -30.3% | one seed |
+| 128 | Top-k Only | 42 | 2.8206 | 0.3498 | -87.6% | -87.6% | one seed |
+| 128 | Top-k + Correction | 42, 0, 1 | 0.4093 | 0.3537 | -13.9%, -14.0%, -12.9% | -13.6% | no claim |
+| 128 | Top-k + Rank-1 Correction | 42, 0, 1 | 0.4096 | 0.3537 | -14.4%, -13.8%, -12.8% | -13.7% | no claim |
+| 128 | Percentile Band | 42 | 5.3837 | 0.3498 | -93.5% | -93.5% | one seed |
+| 128 | Percentile Band + Correction | 42 | 0.5049 | 0.3498 | -30.7% | -30.7% | one seed |
+| 256 | Top-k Only | 42 | 1.2883 | 0.2593 | -79.9% | -79.9% | one seed |
+| 256 | Top-k + Correction | 42, 0, 1 | 0.2956 | 0.2600 | -12.3%, -10.9%, -12.9% | -12.0% | no claim |
+| 256 | Top-k + Rank-1 Correction | 42, 0, 1 | 0.2973 | 0.2600 | -14.3%, -10.9%, -12.4% | -12.5% | no claim |
+| 256 | Percentile Band | 42 | 4.0576 | 0.2593 | -93.6% | -93.6% | one seed |
+| 256 | Percentile Band + Correction | 42 | 0.3645 | 0.2593 | -28.9% | -28.9% | one seed |
 <!-- generated by scripts/published_tables.py against il17: end -->
 
 <!-- generated by scripts/published_tables.py benchmarks il17: start -->
-### Benchmarks, the method against each baseline on the seeds both were scored on
+### Benchmarks, Lagrangian Mask against each baseline on the seeds both were scored on
 
-The method's accuracy less the arm's, in points, mean over the seeds in common (a bracket: the seeds). "Every seed": the method is ahead on that benchmark in each of them. The reported runs of the method and of top-k + trained correction kept no checkpoint at some settings, so the seeds in common are fewer than three there.
+Lagrangian Mask's accuracy less the arm's, in points, mean over the seeds in common (a bracket: the seeds). "Every seed": the Lagrangian Mask is ahead on that benchmark in each of them. The reported runs of Lagrangian Mask and of Top-k + Correction kept no checkpoint at some settings, so the seeds in common are fewer than three there.
 
 | Neurons a layer | Arm | Seeds in common | ARC-Easy, points | HellaSwag, points | MMLU, points | Ahead in every seed on |
 |---|---|---|---|---|---|---|
-| 32 | Top-k + trained correction | 0, 1 | +4.2 | +2.3 | +1.0 | ARC-Easy, HellaSwag, MMLU |
-| 32 | M2: top-k + trained correction with the rank-1 term | 0, 1 | +2.8 | +1.7 | +3.2 | ARC-Easy, HellaSwag, MMLU |
-| 64 | Top-k alone | 42 | +32.0 | +20.6 | +13.3 | ARC-Easy, HellaSwag, MMLU |
-| 64 | Top-k + trained correction | 42, 1 | +2.0 | +2.4 | -0.5 | ARC-Easy, HellaSwag |
-| 64 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | +2.9 | +2.4 | +1.4 | ARC-Easy, HellaSwag |
-| 64 | M3 (P): percentile-band mask | 42 | +33.2 | +20.1 | +13.2 | ARC-Easy, HellaSwag, MMLU |
-| 64 | M3 (C): percentile-band mask | 42 | +3.1 | +3.1 | +5.8 | ARC-Easy, HellaSwag, MMLU |
-| 128 | Top-k alone | 42 | +29.5 | +17.1 | +17.6 | ARC-Easy, HellaSwag, MMLU |
-| 128 | Top-k + trained correction | 42, 1 | +0.9 | +1.8 | -0.3 | HellaSwag |
-| 128 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | +1.2 | +1.4 | +0.2 | ARC-Easy, HellaSwag |
-| 128 | M3 (P): percentile-band mask | 42 | +34.3 | +22.2 | +19.0 | ARC-Easy, HellaSwag, MMLU |
-| 128 | M3 (C): percentile-band mask | 42 | +4.9 | +0.8 | +1.9 | ARC-Easy, HellaSwag, MMLU |
-| 256 | Top-k + trained correction | 0, 1 | +0.8 | +0.4 | +1.4 | ARC-Easy, HellaSwag, MMLU |
-| 256 | M2: top-k + trained correction with the rank-1 term | 0, 1 | +1.5 | +0.9 | -0.1 | ARC-Easy, HellaSwag |
+| 32 | Top-k + Correction | 0, 1 | +4.2 | +2.3 | +1.0 | ARC-Easy, HellaSwag, MMLU |
+| 32 | Top-k + Rank-1 Correction | 0, 1 | +2.8 | +1.7 | +3.2 | ARC-Easy, HellaSwag, MMLU |
+| 64 | Top-k Only | 42 | +32.0 | +20.6 | +13.3 | ARC-Easy, HellaSwag, MMLU |
+| 64 | Top-k + Correction | 42, 0, 1 | +2.3 | +2.8 | +0.2 | ARC-Easy, HellaSwag |
+| 64 | Top-k + Rank-1 Correction | 42, 0, 1 | +2.9 | +2.4 | +1.4 | ARC-Easy, HellaSwag |
+| 64 | Percentile Band | 42 | +33.2 | +20.1 | +13.2 | ARC-Easy, HellaSwag, MMLU |
+| 64 | Percentile Band + Correction | 42 | +3.1 | +3.1 | +5.8 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Top-k Only | 42 | +29.5 | +17.1 | +17.6 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Top-k + Correction | 42, 0, 1 | +0.9 | +1.4 | -0.5 | HellaSwag |
+| 128 | Top-k + Rank-1 Correction | 42, 0, 1 | +1.2 | +1.4 | +0.2 | ARC-Easy, HellaSwag |
+| 128 | Percentile Band | 42 | +34.3 | +22.2 | +19.0 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Percentile Band + Correction | 42 | +4.9 | +0.8 | +1.9 | ARC-Easy, HellaSwag, MMLU |
+| 256 | Top-k + Correction | 0, 1 | +0.8 | +0.4 | +1.4 | ARC-Easy, HellaSwag, MMLU |
+| 256 | Top-k + Rank-1 Correction | 0, 1 | +1.5 | +0.9 | -0.1 | ARC-Easy, HellaSwag |
 <!-- generated by scripts/published_tables.py benchmarks il17: end -->
 
 <!-- generated by scripts/published_tables.py bands il17: start -->
-### M3: the count before any rescaling, and the two ways of scoring at exactly K
+### Percentile Band: the count before any rescaling, and the two ways of scoring at exactly K
 
 "As fitted": the bands as calibrated on the unmodified model, every layer masked at once (and, for (C), as the correction was trained). "Each layer at K": one factor a layer on the band widths (the brief's rule for this arm; the benchmarks are scored there). "Total at K": one common factor, the routine every other threshold arm is scored by.
 
 | Neurons a layer | Arm | Seed | Count as fitted, a layer (smallest to largest layer) | KL as fitted | KL, each layer at K | KL, total at K | Common factor |
 |---|---|---|---|---|---|---|---|
-| 32 | M3 (P) | 42 | 34.2 (1.3 to 265.4) | 7.1967 | 6.9102 | 7.2317 | 1.026 |
-| 32 | M3 (C) | 42 | 64.4 (17.3 to 113.6) | 0.6940 | 0.8647 | 0.9076 | 1.295 |
-| 64 | M3 (P) | 42 | 54.3 (1.2 to 257.1) | 6.6402 | 6.1399 | 6.5411 | 0.946 |
-| 64 | M3 (C) | 42 | 119.7 (51.0 to 198.2) | 0.5403 | 0.6778 | 0.7021 | 1.281 |
-| 128 | M3 (P) | 42 | 93.9 (2.2 to 276.0) | 6.1932 | 5.3837 | 5.7945 | 0.897 |
-| 128 | M3 (C) | 42 | 155.3 (87.4 to 234.5) | 0.4789 | 0.5049 | 0.5222 | 1.076 |
-| 256 | M3 (P) | 42 | 175.6 (8.6 to 346.0) | 5.1190 | 4.0576 | 4.2235 | 0.872 |
-| 256 | M3 (C) | 42 | 304.5 (221.3 to 399.2) | 0.3392 | 0.3645 | 0.3697 | 1.077 |
+| 32 | Percentile Band | 42 | 34.2 (1.3 to 265.4) | 7.1967 | 6.9102 | 7.2317 | 1.026 |
+| 32 | Percentile Band + Correction | 42 | 64.4 (17.3 to 113.6) | 0.6940 | 0.8647 | 0.9076 | 1.295 |
+| 64 | Percentile Band | 42 | 54.3 (1.2 to 257.1) | 6.6402 | 6.1399 | 6.5411 | 0.946 |
+| 64 | Percentile Band + Correction | 42 | 119.7 (51.0 to 198.2) | 0.5403 | 0.6778 | 0.7021 | 1.281 |
+| 128 | Percentile Band | 42 | 93.9 (2.2 to 276.0) | 6.1932 | 5.3837 | 5.7945 | 0.897 |
+| 128 | Percentile Band + Correction | 42 | 155.3 (87.4 to 234.5) | 0.4789 | 0.5049 | 0.5222 | 1.076 |
+| 256 | Percentile Band | 42 | 175.6 (8.6 to 346.0) | 5.1190 | 4.0576 | 4.2235 | 0.872 |
+| 256 | Percentile Band + Correction | 42 | 304.5 (221.3 to 399.2) | 0.3392 | 0.3645 | 0.3697 | 1.077 |
 
 On the unmodified model's calibration tokens (the check of the fit):
 
@@ -524,7 +538,7 @@ On the unmodified model's calibration tokens (the check of the fit):
 <!-- generated by scripts/published_tables.py references il17: start -->
 ### Reference row: released per-layer transcoders, every MLP replaced, no error term
 
-Not matched to K: no difference to the method is computed.
+Not matched to K: no difference to Lagrangian Mask is computed.
 
 | Reference | Checkpoint | Leading BOS | Features a layer | Active a layer | Active in total | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -543,124 +557,128 @@ Mean over the seeds run; a bracket names the seeds when they are not all three (
 
 | Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Top-k alone | nothing trained | 0 | 6.1872 [42] | 5.6577 [42] | 0.064 [42] | 0.298 [42] | 0.259 [42] | 0.219 [42] | -0.007 [42] | -0.441 [42] |
-| Top-k + trained correction | re-mixing + bypass; tuned | 1,208,107,008 | 0.8803 | 0.6114 | 0.594 | 0.644 | 0.478 | 0.303 | 0.640 | -0.008 |
-| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 1,209,286,656 | 0.8757 | 0.6066 | 0.595 | 0.632 | 0.475 | 0.309 | 0.686 | -0.000 |
-| M3 (P): percentile-band mask | as published | 0 | 6.7826 [42] | 6.2851 [42] | 0.059 [42] | 0.263 [42] | 0.262 [42] | 0.219 [42] | -0.004 [42] | -0.560 [42] |
-| M3 (C): percentile-band mask | + trained correction (our pairing) | 1,208,107,008 | 1.1561 [42] | 0.8770 [42] | 0.540 [42] | 0.622 [42] | 0.476 [42] | 0.274 [42] | 0.513 [42] | 0.086 [42] |
-| The method |  | 1,208,549,376 | 0.7725 | 0.5146 | 0.616 | 0.669 | 0.518 | 0.343 | 0.681 | 0.034 |
+| Top-k Only | nothing trained | 0 | 6.1872 [42] | 5.6577 [42] | 0.064 [42] | 0.298 [42] | 0.259 [42] | 0.219 [42] | -0.007 [42] | -0.441 [42] |
+| Top-k + Correction | re-mixing + bypass; tuned | 1,208,107,008 | 0.8803 | 0.6114 | 0.594 | 0.644 | 0.478 | 0.303 | 0.640 | -0.008 |
+| Top-k + Rank-1 Correction | our reading of the rank-1 form | 1,209,286,656 | 0.8757 | 0.6066 | 0.595 | 0.632 | 0.475 | 0.309 | 0.686 | -0.000 |
+| Percentile Band | as published; nothing trained | 0 | 6.7826 [42] | 6.2851 [42] | 0.059 [42] | 0.263 [42] | 0.262 [42] | 0.219 [42] | -0.004 [42] | -0.560 [42] |
+| Percentile Band + Correction | + trained correction (our pairing) | 1,208,107,008 | 1.1561 [42] | 0.8770 [42] | 0.540 [42] | 0.622 [42] | 0.476 [42] | 0.274 [42] | 0.513 [42] | 0.086 [42] |
+| Percentile Band + Correction, tracked | our pairing; the bands follow the batch (our addition) | - | not run | | | | | | | |
+| Lagrangian Mask | ours | 1,208,549,376 | 0.7725 | 0.5146 | 0.616 | 0.669 | 0.518 | 0.343 | 0.681 | 0.034 |
 | Unmodified model |  | 0 | 0 | 0 | 1 | 0.833 | 0.761 | 0.706 | 1 | 1 |
 
 **64 neurons a layer**
 
 | Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Top-k alone | nothing trained | 0 | 5.7645 [42] | 5.1976 [42] | 0.084 [42] | 0.327 [42] | 0.276 [42] | 0.220 [42] | -0.024 [42] | -0.412 [42] |
-| Top-k + trained correction | re-mixing + bypass; tuned | 1,208,107,008 | 0.7228 | 0.4699 | 0.628 | 0.682 | 0.535 | 0.376 | 0.717 | -0.056 |
-| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 1,209,286,656 | 0.7264 | 0.4720 | 0.627 | 0.680 | 0.541 | 0.382 | 0.674 | -0.075 |
-| M3 (P): percentile-band mask | as published | 0 | 6.5625 [42] | 6.0503 [42] | 0.062 [42] | 0.291 [42] | 0.262 [42] | 0.219 [42] | -0.006 [42] | -0.465 [42] |
-| M3 (C): percentile-band mask | + trained correction (our pairing) | 1,208,107,008 | 0.9573 [42] | 0.7019 [42] | 0.578 [42] | 0.676 [42] | 0.524 [42] | 0.348 [42] | 0.632 [42] | 0.262 [42] |
-| The method |  | 1,208,549,376 | 0.6440 | 0.3982 | 0.647 | 0.706 | 0.563 | 0.388 | 0.680 | 0.003 |
+| Top-k Only | nothing trained | 0 | 5.7645 [42] | 5.1976 [42] | 0.084 [42] | 0.327 [42] | 0.276 [42] | 0.220 [42] | -0.024 [42] | -0.412 [42] |
+| Top-k + Correction | re-mixing + bypass; tuned | 1,208,107,008 | 0.7228 | 0.4699 | 0.628 | 0.682 | 0.535 | 0.376 | 0.717 | -0.056 |
+| Top-k + Rank-1 Correction | our reading of the rank-1 form | 1,209,286,656 | 0.7264 | 0.4720 | 0.627 | 0.680 | 0.541 | 0.382 | 0.674 | -0.075 |
+| Percentile Band | as published; nothing trained | 0 | 6.5625 [42] | 6.0503 [42] | 0.062 [42] | 0.291 [42] | 0.262 [42] | 0.219 [42] | -0.006 [42] | -0.465 [42] |
+| Percentile Band + Correction | + trained correction (our pairing) | 1,208,107,008 | 0.9573 [42] | 0.7019 [42] | 0.578 [42] | 0.676 [42] | 0.524 [42] | 0.348 [42] | 0.632 [42] | 0.262 [42] |
+| Percentile Band + Correction, tracked | our pairing; the bands follow the batch (our addition) | - | not run | | | | | | | |
+| Lagrangian Mask | ours | 1,208,549,376 | 0.6440 | 0.3982 | 0.647 | 0.706 | 0.563 | 0.388 | 0.680 | 0.003 |
 | Unmodified model |  | 0 | 0 | 0 | 1 | 0.833 | 0.761 | 0.706 | 1 | 1 |
 
 **128 neurons a layer**
 
 | Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Top-k alone | nothing trained | 0 | 5.2410 [42] | 4.6830 [42] | 0.127 [42] | 0.351 [42] | 0.310 [42] | 0.223 [42] | -0.038 [42] | -0.429 [42] |
-| Top-k + trained correction | re-mixing + bypass; tuned | 1,208,107,008 | 0.5939 | 0.3546 | 0.661 | 0.720 | 0.584 | 0.421 | 0.718 | -0.180 |
-| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 1,209,286,656 | 0.5912 | 0.3527 | 0.661 | 0.720 | 0.586 | 0.427 | 0.668 | -0.038 |
-| M3 (P): percentile-band mask | as published | 0 | 6.4001 [42] | 5.8895 [42] | 0.075 [42] | 0.301 [42] | 0.273 [42] | 0.219 [42] | -0.009 [42] | -0.371 [42] |
-| M3 (C): percentile-band mask | + trained correction (our pairing) | 1,208,107,008 | 0.7761 [42] | 0.5491 [42] | 0.616 [42] | 0.722 [42] | 0.561 [42] | 0.419 [42] | 0.630 [42] | 0.093 [42] |
-| The method |  | 1,208,549,376 | 0.5416 | 0.3087 | 0.674 | 0.736 | 0.598 | 0.463 | 0.693 | 0.040 |
+| Top-k Only | nothing trained | 0 | 5.2410 [42] | 4.6830 [42] | 0.127 [42] | 0.351 [42] | 0.310 [42] | 0.223 [42] | -0.038 [42] | -0.429 [42] |
+| Top-k + Correction | re-mixing + bypass; tuned | 1,208,107,008 | 0.5939 | 0.3546 | 0.661 | 0.720 | 0.584 | 0.421 | 0.718 | -0.180 |
+| Top-k + Rank-1 Correction | our reading of the rank-1 form | 1,209,286,656 | 0.5912 | 0.3527 | 0.661 | 0.720 | 0.586 | 0.427 | 0.668 | -0.038 |
+| Percentile Band | as published; nothing trained | 0 | 6.4001 [42] | 5.8895 [42] | 0.075 [42] | 0.301 [42] | 0.273 [42] | 0.219 [42] | -0.009 [42] | -0.371 [42] |
+| Percentile Band + Correction | + trained correction (our pairing) | 1,208,107,008 | 0.7761 [42] | 0.5491 [42] | 0.616 [42] | 0.722 [42] | 0.561 [42] | 0.419 [42] | 0.630 [42] | 0.093 [42] |
+| Percentile Band + Correction, tracked | our pairing; the bands follow the batch (our addition) | - | not run | | | | | | | |
+| Lagrangian Mask | ours | 1,208,549,376 | 0.5416 | 0.3087 | 0.674 | 0.736 | 0.598 | 0.463 | 0.693 | 0.040 |
 | Unmodified model |  | 0 | 0 | 0 | 1 | 0.833 | 0.761 | 0.706 | 1 | 1 |
 
 **256 neurons a layer**
 
 | Arm | What it is | Trained numbers | Test KL | Loss increase | Top-1 agreement | ARC-Easy | HellaSwag | MMLU | IOI | MCQA |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Top-k alone | nothing trained | 0 | 3.9455 [42] | 3.4605 [42] | 0.224 [42] | 0.396 [42] | 0.364 [42] | 0.231 [42] | -0.040 [42] | -0.402 [42] |
-| Top-k + trained correction | re-mixing + bypass; tuned | 1,208,107,008 | 0.4911 | 0.2675 | 0.689 | 0.752 | 0.631 | 0.477 | 0.765 | -0.037 |
-| M2: top-k + trained correction with the rank-1 term | our reading of the rank-1 form | 1,209,286,656 | 0.4906 | 0.2665 | 0.690 | 0.750 | 0.626 | 0.465 | 0.733 | -0.065 |
-| M3 (P): percentile-band mask | as published | 0 | 6.0611 [42] | 5.5392 [42] | 0.084 [42] | 0.346 [42] | 0.266 [42] | 0.219 [42] | -0.024 [42] | -0.345 [42] |
-| M3 (C): percentile-band mask | + trained correction (our pairing) | 1,208,107,008 | 0.6566 [42] | 0.4494 [42] | 0.642 [42] | 0.744 [42] | 0.605 [42] | 0.459 [42] | 0.535 [42] | 0.242 [42] |
-| The method |  | 1,208,549,376 | 0.4539 | 0.2332 | 0.699 | 0.761 | 0.641 | 0.500 | 0.731 | 0.072 |
+| Top-k Only | nothing trained | 0 | 3.9455 [42] | 3.4605 [42] | 0.224 [42] | 0.396 [42] | 0.364 [42] | 0.231 [42] | -0.040 [42] | -0.402 [42] |
+| Top-k + Correction | re-mixing + bypass; tuned | 1,208,107,008 | 0.4911 | 0.2675 | 0.689 | 0.752 | 0.631 | 0.477 | 0.765 | -0.037 |
+| Top-k + Rank-1 Correction | our reading of the rank-1 form | 1,209,286,656 | 0.4906 | 0.2665 | 0.690 | 0.750 | 0.626 | 0.465 | 0.733 | -0.065 |
+| Percentile Band | as published; nothing trained | 0 | 6.0611 [42] | 5.5392 [42] | 0.084 [42] | 0.346 [42] | 0.266 [42] | 0.219 [42] | -0.024 [42] | -0.345 [42] |
+| Percentile Band + Correction | + trained correction (our pairing) | 1,208,107,008 | 0.6566 [42] | 0.4494 [42] | 0.642 [42] | 0.744 [42] | 0.605 [42] | 0.459 [42] | 0.535 [42] | 0.242 [42] |
+| Percentile Band + Correction, tracked | our pairing; the bands follow the batch (our addition) | - | not run | | | | | | | |
+| Lagrangian Mask | ours | 1,208,549,376 | 0.4539 | 0.2332 | 0.699 | 0.761 | 0.641 | 0.500 | 0.731 | 0.072 |
 | Unmodified model |  | 0 | 0 | 0 | 1 | 0.833 | 0.761 | 0.706 | 1 | 1 |
 <!-- generated by scripts/published_tables.py main il8: end -->
 
 <!-- generated by scripts/published_tables.py against il8: start -->
-### The method against each baseline
+### Lagrangian Mask against each baseline
 
-For an arm with three seeds: the method's difference in each seed (method less arm, over the arm), their mean, and the reading by the existing rule (lower in every seed and at least 15% lower on the mean = "beats"; otherwise the signed difference and no claim). For an arm with one seed: seed 42 against seed 42, no reading. Noise: 1.4% for one run, 2.9% for a three-seed mean.
+For an arm with three seeds: Lagrangian Mask's difference in each seed (Lagrangian Mask less arm, over the arm), their mean, and the reading by the existing rule (lower in every seed and at least 15% lower on the mean = "beats"; otherwise the signed difference and no claim). For an arm with one seed: seed 42 against seed 42, no reading. Noise: 1.4% for one run, 2.9% for a three-seed mean.
 
-| Neurons a layer | Arm | Seeds | Arm, test KL | The method | Difference by seed | Mean of the differences | Reading |
+| Neurons a layer | Arm | Seeds | Arm, test KL | Lagrangian Mask | Difference by seed | Mean of the differences | Reading |
 |---|---|---|---|---|---|---|---|
-| 32 | Top-k alone | 42 | 6.1872 | 0.7698 | -87.6% | -87.6% | one seed |
-| 32 | Top-k + trained correction | 42, 0, 1 | 0.8803 | 0.7725 | -12.4%, -11.6%, -12.8% | -12.2% | no claim |
-| 32 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.8757 | 0.7725 | -11.7%, -11.7%, -11.9% | -11.8% | no claim |
-| 32 | M3 (P): percentile-band mask | 42 | 6.7826 | 0.7698 | -88.7% | -88.7% | one seed |
-| 32 | M3 (C): percentile-band mask | 42 | 1.1561 | 0.7698 | -33.4% | -33.4% | one seed |
-| 64 | Top-k alone | 42 | 5.7645 | 0.6456 | -88.8% | -88.8% | one seed |
-| 64 | Top-k + trained correction | 42, 0, 1 | 0.7228 | 0.6440 | -10.9%, -10.6%, -11.2% | -10.9% | no claim |
-| 64 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.7264 | 0.6440 | -11.5%, -11.9%, -10.6% | -11.3% | no claim |
-| 64 | M3 (P): percentile-band mask | 42 | 6.5625 | 0.6456 | -90.2% | -90.2% | one seed |
-| 64 | M3 (C): percentile-band mask | 42 | 0.9573 | 0.6456 | -32.6% | -32.6% | one seed |
-| 128 | Top-k alone | 42 | 5.2410 | 0.5426 | -89.6% | -89.6% | one seed |
-| 128 | Top-k + trained correction | 42, 0, 1 | 0.5939 | 0.5416 | -8.9%, -8.3%, -9.2% | -8.8% | no claim |
-| 128 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.5912 | 0.5416 | -8.2%, -8.6%, -8.4% | -8.4% | no claim |
-| 128 | M3 (P): percentile-band mask | 42 | 6.4001 | 0.5426 | -91.5% | -91.5% | one seed |
-| 128 | M3 (C): percentile-band mask | 42 | 0.7761 | 0.5426 | -30.1% | -30.1% | one seed |
-| 256 | Top-k alone | 42 | 3.9455 | 0.4552 | -88.5% | -88.5% | one seed |
-| 256 | Top-k + trained correction | 42, 0, 1 | 0.4911 | 0.4539 | -7.7%, -7.0%, -8.0% | -7.6% | no claim |
-| 256 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | 0.4906 | 0.4539 | -7.3%, -7.7%, -7.5% | -7.5% | no claim |
-| 256 | M3 (P): percentile-band mask | 42 | 6.0611 | 0.4552 | -92.5% | -92.5% | one seed |
-| 256 | M3 (C): percentile-band mask | 42 | 0.6566 | 0.4552 | -30.7% | -30.7% | one seed |
+| 32 | Top-k Only | 42 | 6.1872 | 0.7698 | -87.6% | -87.6% | one seed |
+| 32 | Top-k + Correction | 42, 0, 1 | 0.8803 | 0.7725 | -12.4%, -11.6%, -12.8% | -12.2% | no claim |
+| 32 | Top-k + Rank-1 Correction | 42, 0, 1 | 0.8757 | 0.7725 | -11.7%, -11.7%, -11.9% | -11.8% | no claim |
+| 32 | Percentile Band | 42 | 6.7826 | 0.7698 | -88.7% | -88.7% | one seed |
+| 32 | Percentile Band + Correction | 42 | 1.1561 | 0.7698 | -33.4% | -33.4% | one seed |
+| 64 | Top-k Only | 42 | 5.7645 | 0.6456 | -88.8% | -88.8% | one seed |
+| 64 | Top-k + Correction | 42, 0, 1 | 0.7228 | 0.6440 | -10.9%, -10.6%, -11.2% | -10.9% | no claim |
+| 64 | Top-k + Rank-1 Correction | 42, 0, 1 | 0.7264 | 0.6440 | -11.5%, -11.9%, -10.6% | -11.3% | no claim |
+| 64 | Percentile Band | 42 | 6.5625 | 0.6456 | -90.2% | -90.2% | one seed |
+| 64 | Percentile Band + Correction | 42 | 0.9573 | 0.6456 | -32.6% | -32.6% | one seed |
+| 128 | Top-k Only | 42 | 5.2410 | 0.5426 | -89.6% | -89.6% | one seed |
+| 128 | Top-k + Correction | 42, 0, 1 | 0.5939 | 0.5416 | -8.9%, -8.3%, -9.2% | -8.8% | no claim |
+| 128 | Top-k + Rank-1 Correction | 42, 0, 1 | 0.5912 | 0.5416 | -8.2%, -8.6%, -8.4% | -8.4% | no claim |
+| 128 | Percentile Band | 42 | 6.4001 | 0.5426 | -91.5% | -91.5% | one seed |
+| 128 | Percentile Band + Correction | 42 | 0.7761 | 0.5426 | -30.1% | -30.1% | one seed |
+| 256 | Top-k Only | 42 | 3.9455 | 0.4552 | -88.5% | -88.5% | one seed |
+| 256 | Top-k + Correction | 42, 0, 1 | 0.4911 | 0.4539 | -7.7%, -7.0%, -8.0% | -7.6% | no claim |
+| 256 | Top-k + Rank-1 Correction | 42, 0, 1 | 0.4906 | 0.4539 | -7.3%, -7.7%, -7.5% | -7.5% | no claim |
+| 256 | Percentile Band | 42 | 6.0611 | 0.4552 | -92.5% | -92.5% | one seed |
+| 256 | Percentile Band + Correction | 42 | 0.6566 | 0.4552 | -30.7% | -30.7% | one seed |
 <!-- generated by scripts/published_tables.py against il8: end -->
 
 <!-- generated by scripts/published_tables.py benchmarks il8: start -->
-### Benchmarks, the method against each baseline on the seeds both were scored on
+### Benchmarks, Lagrangian Mask against each baseline on the seeds both were scored on
 
-The method's accuracy less the arm's, in points, mean over the seeds in common (a bracket: the seeds). "Every seed": the method is ahead on that benchmark in each of them. The reported runs of the method and of top-k + trained correction kept no checkpoint at some settings, so the seeds in common are fewer than three there.
+Lagrangian Mask's accuracy less the arm's, in points, mean over the seeds in common (a bracket: the seeds). "Every seed": the Lagrangian Mask is ahead on that benchmark in each of them. The reported runs of Lagrangian Mask and of Top-k + Correction kept no checkpoint at some settings, so the seeds in common are fewer than three there.
 
 | Neurons a layer | Arm | Seeds in common | ARC-Easy, points | HellaSwag, points | MMLU, points | Ahead in every seed on |
 |---|---|---|---|---|---|---|
-| 32 | Top-k alone | 42 | +37.2 | +27.1 | +11.3 | ARC-Easy, HellaSwag, MMLU |
-| 32 | Top-k + trained correction | 42, 0, 1 | +2.5 | +4.0 | +4.0 | ARC-Easy, HellaSwag, MMLU |
-| 32 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | +3.6 | +4.3 | +3.4 | ARC-Easy, HellaSwag, MMLU |
-| 32 | M3 (P): percentile-band mask | 42 | +40.7 | +26.8 | +11.3 | ARC-Easy, HellaSwag, MMLU |
-| 32 | M3 (C): percentile-band mask | 42 | +4.8 | +5.4 | +5.8 | ARC-Easy, HellaSwag, MMLU |
-| 64 | Top-k alone | 42 | +39.1 | +29.0 | +15.6 | ARC-Easy, HellaSwag, MMLU |
-| 64 | Top-k + trained correction | 42, 0, 1 | +2.4 | +2.9 | +1.2 | ARC-Easy, HellaSwag, MMLU |
-| 64 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | +2.6 | +2.3 | +0.7 | ARC-Easy, HellaSwag, MMLU |
-| 64 | M3 (P): percentile-band mask | 42 | +42.7 | +30.4 | +15.7 | ARC-Easy, HellaSwag, MMLU |
-| 64 | M3 (C): percentile-band mask | 42 | +4.2 | +4.2 | +2.8 | ARC-Easy, HellaSwag, MMLU |
-| 128 | Top-k alone | 42 | +38.5 | +28.9 | +24.5 | ARC-Easy, HellaSwag, MMLU |
-| 128 | Top-k + trained correction | 42, 0, 1 | +1.6 | +1.4 | +4.2 | ARC-Easy, HellaSwag, MMLU |
-| 128 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | +1.6 | +1.2 | +3.7 | ARC-Easy, HellaSwag, MMLU |
-| 128 | M3 (P): percentile-band mask | 42 | +43.4 | +32.6 | +24.9 | ARC-Easy, HellaSwag, MMLU |
-| 128 | M3 (C): percentile-band mask | 42 | +1.4 | +3.8 | +4.9 | ARC-Easy, HellaSwag, MMLU |
-| 256 | Top-k alone | 42 | +36.2 | +27.1 | +29.1 | ARC-Easy, HellaSwag, MMLU |
-| 256 | Top-k + trained correction | 42, 0, 1 | +0.9 | +1.0 | +2.3 | HellaSwag, MMLU |
-| 256 | M2: top-k + trained correction with the rank-1 term | 42, 0, 1 | +1.1 | +1.5 | +3.5 | ARC-Easy, HellaSwag, MMLU |
-| 256 | M3 (P): percentile-band mask | 42 | +41.3 | +36.9 | +30.3 | ARC-Easy, HellaSwag, MMLU |
-| 256 | M3 (C): percentile-band mask | 42 | +1.5 | +3.0 | +6.3 | ARC-Easy, HellaSwag, MMLU |
+| 32 | Top-k Only | 42 | +37.2 | +27.1 | +11.3 | ARC-Easy, HellaSwag, MMLU |
+| 32 | Top-k + Correction | 42, 0, 1 | +2.5 | +4.0 | +4.0 | ARC-Easy, HellaSwag, MMLU |
+| 32 | Top-k + Rank-1 Correction | 42, 0, 1 | +3.6 | +4.3 | +3.4 | ARC-Easy, HellaSwag, MMLU |
+| 32 | Percentile Band | 42 | +40.7 | +26.8 | +11.3 | ARC-Easy, HellaSwag, MMLU |
+| 32 | Percentile Band + Correction | 42 | +4.8 | +5.4 | +5.8 | ARC-Easy, HellaSwag, MMLU |
+| 64 | Top-k Only | 42 | +39.1 | +29.0 | +15.6 | ARC-Easy, HellaSwag, MMLU |
+| 64 | Top-k + Correction | 42, 0, 1 | +2.4 | +2.9 | +1.2 | ARC-Easy, HellaSwag, MMLU |
+| 64 | Top-k + Rank-1 Correction | 42, 0, 1 | +2.6 | +2.3 | +0.7 | ARC-Easy, HellaSwag, MMLU |
+| 64 | Percentile Band | 42 | +42.7 | +30.4 | +15.7 | ARC-Easy, HellaSwag, MMLU |
+| 64 | Percentile Band + Correction | 42 | +4.2 | +4.2 | +2.8 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Top-k Only | 42 | +38.5 | +28.9 | +24.5 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Top-k + Correction | 42, 0, 1 | +1.6 | +1.4 | +4.2 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Top-k + Rank-1 Correction | 42, 0, 1 | +1.6 | +1.2 | +3.7 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Percentile Band | 42 | +43.4 | +32.6 | +24.9 | ARC-Easy, HellaSwag, MMLU |
+| 128 | Percentile Band + Correction | 42 | +1.4 | +3.8 | +4.9 | ARC-Easy, HellaSwag, MMLU |
+| 256 | Top-k Only | 42 | +36.2 | +27.1 | +29.1 | ARC-Easy, HellaSwag, MMLU |
+| 256 | Top-k + Correction | 42, 0, 1 | +0.9 | +1.0 | +2.3 | HellaSwag, MMLU |
+| 256 | Top-k + Rank-1 Correction | 42, 0, 1 | +1.1 | +1.5 | +3.5 | ARC-Easy, HellaSwag, MMLU |
+| 256 | Percentile Band | 42 | +41.3 | +36.9 | +30.3 | ARC-Easy, HellaSwag, MMLU |
+| 256 | Percentile Band + Correction | 42 | +1.5 | +3.0 | +6.3 | ARC-Easy, HellaSwag, MMLU |
 <!-- generated by scripts/published_tables.py benchmarks il8: end -->
 
 <!-- generated by scripts/published_tables.py bands il8: start -->
-### M3: the count before any rescaling, and the two ways of scoring at exactly K
+### Percentile Band: the count before any rescaling, and the two ways of scoring at exactly K
 
 "As fitted": the bands as calibrated on the unmodified model, every layer masked at once (and, for (C), as the correction was trained). "Each layer at K": one factor a layer on the band widths (the brief's rule for this arm; the benchmarks are scored there). "Total at K": one common factor, the routine every other threshold arm is scored by.
 
 | Neurons a layer | Arm | Seed | Count as fitted, a layer (smallest to largest layer) | KL as fitted | KL, each layer at K | KL, total at K | Common factor |
 |---|---|---|---|---|---|---|---|
-| 32 | M3 (P) | 42 | 217.9 (1.1 to 2274.4) | 7.0001 | 6.7826 | 7.6187 | 1.395 |
-| 32 | M3 (C) | 42 | 198.2 (32.1 to 1335.2) | 0.7589 | 1.1561 | 1.7888 | 2.076 |
-| 64 | M3 (P) | 42 | 240.0 (1.5 to 2263.3) | 6.8654 | 6.5625 | 7.0693 | 1.320 |
-| 64 | M3 (C) | 42 | 324.7 (63.7 to 2463.9) | 0.6365 | 0.9573 | 1.4665 | 2.038 |
-| 128 | M3 (P) | 42 | 274.4 (3.0 to 2281.8) | 6.7182 | 6.4001 | 6.8386 | 1.197 |
-| 128 | M3 (C) | 42 | 502.4 (127.0 to 2946.8) | 0.5120 | 0.7761 | 1.0250 | 1.879 |
-| 256 | M3 (P) | 42 | 334.3 (7.0 to 2324.8) | 6.4124 | 6.0611 | 6.5435 | 1.112 |
-| 256 | M3 (C) | 42 | 848.1 (253.6 to 4360.4) | 0.4316 | 0.6566 | 0.8335 | 1.800 |
+| 32 | Percentile Band | 42 | 217.9 (1.1 to 2274.4) | 7.0001 | 6.7826 | 7.6187 | 1.395 |
+| 32 | Percentile Band + Correction | 42 | 198.2 (32.1 to 1335.2) | 0.7589 | 1.1561 | 1.7888 | 2.076 |
+| 64 | Percentile Band | 42 | 240.0 (1.5 to 2263.3) | 6.8654 | 6.5625 | 7.0693 | 1.320 |
+| 64 | Percentile Band + Correction | 42 | 324.7 (63.7 to 2463.9) | 0.6365 | 0.9573 | 1.4665 | 2.038 |
+| 128 | Percentile Band | 42 | 274.4 (3.0 to 2281.8) | 6.7182 | 6.4001 | 6.8386 | 1.197 |
+| 128 | Percentile Band + Correction | 42 | 502.4 (127.0 to 2946.8) | 0.5120 | 0.7761 | 1.0250 | 1.879 |
+| 256 | Percentile Band | 42 | 334.3 (7.0 to 2324.8) | 6.4124 | 6.0611 | 6.5435 | 1.112 |
+| 256 | Percentile Band + Correction | 42 | 848.1 (253.6 to 4360.4) | 0.4316 | 0.6566 | 0.8335 | 1.800 |
 
 On the unmodified model's calibration tokens (the check of the fit):
 
@@ -671,14 +689,6 @@ On the unmodified model's calibration tokens (the check of the fit):
 | 128 | 127,500 | 664 | 0.4834, 0.9999 | 126.41, 127.29 |
 | 256 | 127,500 | 1,328 | 0.4751, 0.9999 | 253.41, 254.65 |
 <!-- generated by scripts/published_tables.py bands il8: end -->
-
-### Set aside: top-k with every weight of the model trained (M1)
-
-The task's fourth baseline, the distillation stage of the Goodfire report's fine-tuning, was run on all three models and is left out of every table here by the lead author's decision of 15 December: it retrains the model's own weights (0.75 to 8.2 billion numbers), so what it sparsifies is no longer the frozen model's neurons, and it is not comparable with arms that leave the model as it is. Its runs, digests and postmortems are in `runs/` (`*-topk-distil-*`), and `python scripts/published_tables.py --test <model> --with-m1` prints the tables with its rows. For the record, since a reader of those tables would see it: on Qwen3-8B its KL is below the method's at 128 and 256 neurons a layer, and on Qwen3-1.7B four of its twelve runs collapsed at the task's rate.
-
-### Set aside: released cross-layer transcoders (R1)
-
-The cross-layer transcoders released by BluelightAI for Qwen3-0.6B-Base and Qwen3-1.7B-Base were scored as a reference row (every MLP replaced, no error term) and are left out of the results by the lead author's decision of 15 December: they are on another checkpoint, their count is not matched to K, and none is released for Qwen3-8B or Qwen3-14B. The scorings stay in `runs/published-clt-*`; `scripts/published_tables.py --with-r1` shows their rows.
 
 ## Other reconstruction-based references
 
@@ -738,8 +748,8 @@ We would like your view on which of these, or which other task, is the most conv
 |---|---|
 | Qwen3-0.6B and Qwen3-1.7B, the reconstruction references, small-model downstream tasks, probing, circuits | `plans/archive/2026-11-27-improvement-loop-report.md` and the reports in `reports/archive/` |
 | Qwen3-8B and Qwen3-14B KL and downstream tasks | `final.json` and `behaviour.json` of the 72 runs in the private dataset `lsae-cluster` (commit `b92ec75`, uploaded 11 December) |
-| Published baselines on Qwen3-0.6B (14 December) | `final.json` and `behaviour.json` of the `il06-topk-distil-*`, `il06-topk-rcorr-rank1-*`, `il06-band-*` and `il06-topk-alone-ck-*` runs; tables by `scripts/published_tables.py`; task and state in `plans/2026-12-13-published-baselines*.md` |
-| Published baselines on Qwen3-1.7B and Qwen3-8B (15 December) | `final.json` and `behaviour.json` of the `il17-` and `il8-` runs named `topk-distil`, `topk-rcorr-rank1`, `band-*` and `topk-alone-ck`; run on the Alliance cluster Fir; tables by `scripts/published_tables.py --test il17` and `--test il8` |
+| Published baselines on Qwen3-0.6B (14 December) | `final.json` and `behaviour.json` of the `il06-topk-rcorr-rank1-*`, `il06-band-*` and `il06-topk-alone-ck-*` runs; tables by `scripts/published_tables.py`; task and state in `plans/2026-12-13-published-baselines*.md` |
+| Published baselines on Qwen3-1.7B and Qwen3-8B (15 December) | `final.json` and `behaviour.json` of the `il17-` and `il8-` runs named `topk-rcorr-rank1`, `band-*` and `topk-alone-ck`; run on the Alliance cluster Fir; tables by `scripts/published_tables.py --test il17` and `--test il8` |
 
 ## Appendix A: the full improvement-loop report (27 November to 9 December)
 

@@ -276,7 +276,8 @@ def test_c1_runs_of_one_mask_agree_fully_and_of_different_thresholds_less(make):
     assert same["kept_overlap"] == pytest.approx(1.0) and same["usage_correlation"] == pytest.approx(1.0)
     other = copy.deepcopy(m)
     with torch.no_grad():
-        other.threshold.copy_(m.threshold.flip(-1))
+        top, bottom = m.threshold.max(-1, keepdim=True).values, m.threshold.min(-1, keepdim=True).values
+        other.threshold.copy_(top + bottom - m.threshold)        # each layer's order turned round
     differ = c1.agreement([arm_of(m), arm_of(other), arm_of(copy.deepcopy(m))], ROWS, 8)
     assert differ["kept_overlap"] < 1.0 and len(differ["kept_overlap_by_pair"]) == 3 and len(differ["kept_overlap_by_layer"]) == m.n_layers
     assert differ["kept_overlap_by_pair"][1] == pytest.approx(1.0)      # the first and third are the same mask

@@ -5,7 +5,6 @@ run:
   seed: 0
   out_dir: runs
   device: cuda
-  init_from: null
 model:
   name: Qwen/Qwen3-8B
   dtype: bfloat16
@@ -28,9 +27,10 @@ data:
   train_more:
   - 43000
   - 300000
-  activation_cache: null
 trainable:
   kind: neuron_mask
+  calibration_batches: 64
+  off_value: mean
   mask:
     kind: topk_layer
     k:
@@ -70,21 +70,9 @@ trainable:
     - 256
     - 256
     - 256
-    score: magnitude
-    seed: 0
-  calibration_batches: 64
-  calibration_contexts: null
-  off_value: mean
   correction: recon_skip
-  init_correction: false
   train: correction
-  student_devices: 1
-  instrument: false
-  kl_clip_quantile: null
-  correction_lr: null
   slice_gradients: true
-  loss: kl
-  layers: null
 objective:
   terms: []
 optim:
@@ -94,33 +82,29 @@ optim:
   - 0.999
   eps: 1.0e-08
   schedule: cosine
-  lr_after: null
   warmup_steps: 100
   min_lr_factor: 0.1
   max_grad_norm: 10.0
   train_contexts: 20000
-  repeat: false
   accumulate: 2
-  consistency_scaled: false
-  matrix_optimizer: adam
+  repeat: false
   fused: true
-  clip: torch
 log:
-  probe:
-    rows:
-    - 40996
-    - 41000
-    deep_points: 14
-    reference: null
-    final_rows:
-    - 40400
-    - 40992
-    lean: true
   every_steps: 1
   checkpoint_every_steps: null
   validate_at:
   - 0.9
   - 1.0
+  probe:
+    rows:
+    - 40996
+    - 41000
+    deep_points: 14
+    final_rows:
+    - 40400
+    - 40992
+    reference: null
+    lean: true
   snapshot_at: []
 eval:
   split: test

@@ -43,6 +43,10 @@ case "$mode" in
 esac
 export HF_HOME="${HF_HOME:-$PWD/.cache/huggingface}"
 export LSAE_MIN_MBPS=0 PATH="$HOME/.local/bin:$PATH"
+# LSAE_PLAN=final (15 Dec): the last list (plan.py --final), on all four models. Every run's trained weights are
+# wanted, so each run's checkpoint is uploaded as soon as its downstream tasks are scored and is deleted here only
+# after the repository holds it at its full size.
+if [ "${LSAE_PLAN:-}" = final ]; then export LSAE_SAVE_CHECKPOINTS="${LSAE_SAVE_CHECKPOINTS:-1}"; fi
 export LSAE_SAVE_CHECKPOINTS="${LSAE_SAVE_CHECKPOINTS:-0}"
 CONTEXTS="${CONTEXTS:-20000}"
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -136,7 +140,11 @@ if [ "$mode" = check ]; then
   .venv/bin/python scripts/cluster/plan.py --check ${LSAE_FIRST8:+--first8} > logs/configs-check.txt || exit 1
   list=logs/configs-check.txt
 else
-  .venv/bin/python scripts/cluster/plan.py --contexts "$CONTEXTS" ${LSAE_FIRST8:+--first8} > logs/configs.txt || exit 1
+  if [ "${LSAE_PLAN:-}" = final ]; then
+    .venv/bin/python scripts/cluster/plan.py --final > logs/configs.txt || exit 1
+  else
+    .venv/bin/python scripts/cluster/plan.py --contexts "$CONTEXTS" ${LSAE_FIRST8:+--first8} > logs/configs.txt || exit 1
+  fi
   list=logs/configs.txt
 fi
 echo "$(stamp) $(wc -l < "$list") runs listed"
@@ -144,10 +152,11 @@ echo "$(stamp) $(wc -l < "$list") runs listed"
 echo "$(stamp) token file (about 10 minutes the first time)"
 # shellcheck disable=SC2046
 bash scripts/remote/tokens_for.sh $(cat "$list") || { echo "token file failed: logs/tokens*.log"; exit 1; }
-echo "$(stamp) models (16 GB and 30 GB)"
+echo "$(stamp) models (16 GB and 30 GB; with the last list also the two small ones, 1.5 and 4 GB)"
 .venv/bin/python - <<'PY' || { echo "model download failed"; exit 1; }
+import os
 from huggingface_hub import snapshot_download
-for name in ("Qwen/Qwen3-8B", "Qwen/Qwen3-14B"):
+for name in ("Qwen/Qwen3-8B", "Qwen/Qwen3-14B") + (("Qwen/Qwen3-0.6B", "Qwen/Qwen3-1.7B") if os.environ.get("LSAE_PLAN") == "final" else ()):
     snapshot_download(name, allow_patterns=["*.json", "*.safetensors", "*.txt"])
     print("here:", name)
 PY
@@ -178,7 +187,8 @@ downstream() {   # downstream <gpu> <run name> [--quick]: the downstream tasks o
   # The benchmark passes are batched by padded tokens. At 8192 a batch the masked Qwen3-14B ran out of memory on an
   # 80 GB card (9 Dec, 77.7 GiB allocated), so the large models take smaller batches from the start; the scores do
   # not depend on the batch.
-  case "$n" in il8-*) model=Qwen/Qwen3-8B; tokens=4096 ;; il14-*) model=Qwen/Qwen3-14B; tokens=2048 ;; *) return 0 ;; esac
+  case "$n" in il8-*) model=Qwen/Qwen3-8B; tokens=4096 ;; il14-*) model=Qwen/Qwen3-14B; tokens=2048 ;;
+    il06-*) model=Qwen/Qwen3-0.6B; tokens=8192 ;; il17-*) model=Qwen/Qwen3-1.7B; tokens=8192 ;; *) return 0 ;; esac
   if [ -f "logs/downstream-$n.log" ]; then mv "logs/downstream-$n.log" "logs/history/downstream-$n.$(date -u +%Y%m%dT%H%M%SZ).log"; fi
   echo "$(stamp) start downstream $n"
   score() {   # score [more arguments]: one pass over the downstream tasks
@@ -215,8 +225,20 @@ one() {   # one <gpu> <config>: a run (the frozen model's precision is in the co
   downstream "$1" "$n" ${3:-}
   # a checkpoint is 5 to 8.4 GB and nothing reads it after the downstream tasks: unless LSAE_KEEP_CHECKPOINTS=1 it is
   # deleted once the run has both its final.json and its downstream scores
-  if [ "${LSAE_KEEP_CHECKPOINTS:-0}" = 0 ] && [ -f "runs/$n/final.json" ] && { [ -f "runs/$n/behaviour.json" ] || [ "${LSAE_DOWNSTREAM:-1}" = 0 ]; }; then
-    rm -f "runs/$n/checkpoint.pt"
+  if [ -f "runs/$n/final.json" ] && { [ -f "runs/$n/behaviour.json" ] || [ "${LSAE_DOWNSTREAM:-1}" = 0 ]; }; then
+    if [ "${LSAE_PLAN:-}" = final ] && [ "$LSAE_SAVE_CHECKPOINTS" != 0 ] && [ -z "${3:-}" ]; then
+      # the last list: the checkpoint goes to the repository first, and stays here if that did not succeed
+      if [ -f "runs/$n/checkpoint.pt" ]; then
+        if .venv/bin/python scripts/cluster/save.py --run "$n" >> logs/save.log 2>&1; then
+          echo "$(stamp) checkpoint saved $n"
+          [ "${LSAE_KEEP_CHECKPOINTS:-0}" = 0 ] && rm -f "runs/$n/checkpoint.pt"
+        else
+          echo "$(stamp) CHECKPOINT NOT SAVED $n (kept in runs/$n; see logs/save.log; 'start_here.sh save' sends it)"
+        fi
+      fi
+    elif [ "${LSAE_KEEP_CHECKPOINTS:-0}" = 0 ]; then
+      rm -f "runs/$n/checkpoint.pt"
+    fi
   fi
 }
 

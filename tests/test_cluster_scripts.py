@@ -449,3 +449,40 @@ def test_the_instruction_names_only_commands_and_files_that_exist():
     rows = [int(a) + int(b or 0) for a, b in re.findall(r"^\| \d \| (\d+)(?: \+ (\d+))? \|", text, flags=re.M)]
     assert sum(rows) == len(left) and sum(rows[-2:]) == len(sweep)
     assert (ROOT / "scripts" / "cluster" / "CLAUDE.md").read_text().count("scripts/cluster/README.md") >= 1
+
+
+def test_the_last_list_is_every_missing_model_of_the_paper_once_and_the_instruction_says_how_many():
+    """plan.py --final: the published baselines on Qwen3-14B, Qwen3-8B's rate check, and one repeat of every reported
+    run whose trained weights were not kept; each config is valid, no name is used twice, none is a run that has
+    already been removed from the paper, and the README promises the number the plan lists."""
+    import importlib.util
+    import json
+    import re
+    from lsae.config import RunConfig
+    spec = importlib.util.spec_from_file_location("cluster_plan", ROOT / "scripts" / "cluster" / "plan.py")
+    plan = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plan)
+    runs = plan.final()
+    names = [c["run"]["name"] for c in runs]
+    assert len(set(names)) == len(names)
+    for c in runs:
+        RunConfig.model_validate(c)
+        assert c["run"].get("init_from") is None
+    assert not [n for n in names if "distil" in n or "band-rcorr" in n or "band-track" in n]
+    sources = json.loads((ROOT / "configs" / "saved-models" / "SOURCES.json").read_text())
+    repeats = [n for n in names if n in sources]
+    assert len(repeats) == len(sources) and all("-ck-" in n or "-ck2-" in n for n in repeats)
+    new14 = [n for n in names if n.startswith("il14-") and n not in sources]
+    assert len(new14) == 20 and names[:20] == new14                                  # the new results first
+    assert sum(n.startswith("il14-") for n in repeats) == 36 and sum(n.startswith("il8-") for n in repeats) == 36
+    text = (ROOT / "scripts" / "cluster" / "README.md").read_text()
+    assert f"**the last list: {len(names)} runs on four\nmodels**" in text and f"SUMMARY {len(names)} runs: all done" in text
+    small = sum(n.startswith(("il06-", "il17-")) for n in names)
+    assert f"| 2 | {sum(n.startswith('il06-') for n in names)} + {sum(n.startswith('il17-') for n in names)} |" in text and small == 36
+    assert f"{len(names)} runs" in (ROOT / "scripts" / "cluster" / "CLAUDE.md").read_text()
+    script = (ROOT / "scripts" / "cluster" / "run_day.sh").read_text()
+    assert "plan.py --final" in script and "save.py --run" in script
+    assert script.index("save.py --run") < script.index('rm -f "runs/$n/checkpoint.pt"')      # sent before it is deleted
+    for n in names:                                                                  # every model's runs are scored and sent
+        assert n.split("-")[0] in ("il06", "il17", "il8", "il14")
+    assert re.search(r"il06-\*\) model=Qwen/Qwen3-0\.6B", script) and re.search(r"il17-\*\) model=Qwen/Qwen3-1\.7B", script)

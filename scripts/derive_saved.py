@@ -3,9 +3,9 @@
     python scripts/derive_saved.py [--fetched LIST.json]
 
 Many reported runs were collected without their checkpoints (rented machines, since destroyed; the cluster job of
-the large models). For every run the tables read on Qwen3-0.6B, Qwen3-1.7B and Qwen3-8B that has no checkpoint on
+the large models). For every run the tables read on the four models that has no checkpoint on
 this machine (and is not in LIST.json, the runs whose checkpoint is being copied from the cluster), this writes the
-run's own ``config.yaml`` again under a new name: ``-ck`` before the count (``-ck2`` when the name has one). Nothing
+run's own ``config.yaml`` again under a new name: ``-ck`` before the count (``-ck2`` in place of a ``-ck`` it has). Nothing
 else is changed, so the repeat differs from the first run only in the card it ran on. -> configs/saved-models/
 and its list with each repeat's first run, configs/saved-models/SOURCES.json.
 """
@@ -23,7 +23,7 @@ from lsae.config import RunConfig  # noqa: E402
 from lsae.experiments import improve, published as P  # noqa: E402
 
 OUT = Path("configs/saved-models")
-TESTS = ("il06", "il17", "il8")
+TESTS = ("il06", "il17", "il8", "il14")
 
 
 def main() -> None:
@@ -35,7 +35,7 @@ def main() -> None:
     sources, missing = {}, []
     for test in TESTS:
         T.use(test)
-        arms = ("tuned", "cutoff", "method") if test == "il8" else ("tuned", "cutoff", "method", "rank1", "band", "alone")
+        arms = ("tuned", "cutoff", "method") if test in P.LARGE else ("tuned", "cutoff", "method", "rank1", "band", "alone")
         for arm in arms:
             for count in P.COUNTS:
                 for seed in ((P.SEED,) if arm in ("band", "alone") else P.SEEDS):
@@ -46,12 +46,16 @@ def main() -> None:
                     if any((T.RUNS / r / "checkpoint.pt").exists() or r in fetched for r in runs):
                         continue
                     first = runs[0]
-                    config = yaml.safe_load((T.RUNS / first / "config.yaml").read_text())
+                    if test in P.LARGE:    # the cluster job's runs: their configs are the builder's (four folders hold an
+                        # earlier rented run of the same name, whose config.yaml is not the cluster run's)
+                        built = improve.large_configs(test, P.LARGE_CONTEXTS, (seed,), (count,), recipe="stable")
+                        config = next(c for c in built if c["run"]["name"] == first)
+                    else:
+                        config = yaml.safe_load((T.RUNS / first / "config.yaml").read_text())
                     k = improve.k_for(test, count)
-                    tag = "-ck2" if "-ck-" in first else "-ck"
                     assert first.count(f"-K{k}-") == 1 and config["run"]["name"] == first, first
-                    config["run"]["name"] = first.replace(f"-K{k}-", f"{tag}-K{k}-")
-                    config["run"]["arm"] = config["run"]["arm"] + tag
+                    config["run"]["name"] = T.repeat_of(first, k)
+                    config["run"]["arm"] = config["run"]["name"][len(test) + 1:].rsplit(f"-K{k}-", 1)[0]
                     assert config["run"].get("init_from") is None, first
                     RunConfig.model_validate(config)
                     (OUT / f"{config['run']['name']}.yaml").write_text(yaml.safe_dump(config, sort_keys=False))

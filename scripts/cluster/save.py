@@ -2,6 +2,7 @@
 
     python scripts/cluster/save.py            # once
     python scripts/cluster/save.py --every 20 # again every 20 minutes, until stopped
+    python scripts/cluster/save.py --run NAME # one finished run with its checkpoint; exit 0 only if the checkpoint is there
 
 Needs HF_TOKEN (with write permission) in .env, or failing that in the environment. The repository is ``<the token's account>/lsae-cluster``
 (private; created if missing) unless LSAE_SAVE_REPO names another. Sent: every run folder of the two models (config,
@@ -30,8 +31,8 @@ def token() -> str:
     return value
 
 
-PATTERNS = ["runs/il8-*/**", "runs/il14-*/**", "logs/**", "configs/cluster/**", "configs/cluster-check/**",
-            "configs/cluster2/**", "configs/cluster2-check/**"]
+PATTERNS = ["runs/il8-*/**", "runs/il14-*/**", "runs/il06-*/**", "runs/il17-*/**", "logs/**", "configs/cluster/**", "configs/cluster-check/**",
+            "configs/cluster2/**", "configs/cluster2-check/**", "configs/cluster2-final/**", "configs/saved-models/**"]
 IGNORED = ["**/snapshots/**", "**/checkpoint.pt", "logs/day.alive"]
 
 
@@ -67,17 +68,41 @@ def save() -> str:
     api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=".", allow_patterns=patterns,
                       ignore_patterns=IGNORED, commit_message=f"results at {stamp}")
     if os.environ.get("LSAE_SAVE_CHECKPOINTS", "1") != "0":
-        finished = [str(f.parent) for f in Path("runs").glob("il*/final.json") if f.parent.name.startswith(("il8-", "il14-"))]
+        finished = [str(f.parent) for f in Path("runs").glob("il*/final.json") if f.parent.name.startswith(("il8-", "il14-", "il06-", "il17-"))]
         for run in sorted(finished):       # only finished runs: a checkpoint is 5 GB and is written once
             api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=run, path_in_repo=run,
                               allow_patterns=["checkpoint.pt"], commit_message=f"checkpoint of {Path(run).name}")
     return repo
 
 
+def save_run(name: str) -> str:
+    """One finished run, its checkpoint included, and a check that the repository now holds that checkpoint at its
+    full size: only then may the local copy be deleted (the last list keeps every run's trained weights)."""
+    from huggingface_hub import HfApi
+
+    api = HfApi(token=token())
+    repo = os.environ.get("LSAE_SAVE_REPO") or f"{api.whoami()['name']}/lsae-cluster"
+    api.create_repo(repo, repo_type="dataset", private=True, exist_ok=True)
+    folder = Path("runs") / name
+    local = folder / "checkpoint.pt"
+    if not (folder / "final.json").exists() or not local.exists():
+        raise SystemExit(f"runs/{name} has no final.json or no checkpoint.pt: nothing sent")
+    api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=str(folder), path_in_repo=f"runs/{name}",
+                      ignore_patterns=["snapshots/**", ".lock"], commit_message=f"{name} with its checkpoint")
+    there = {f.path: f.size for f in api.list_repo_tree(repo, path_in_repo=f"runs/{name}", repo_type="dataset") if hasattr(f, "size")}
+    if there.get(f"runs/{name}/checkpoint.pt") != local.stat().st_size:
+        raise SystemExit(f"the checkpoint of {name} is not in {repo} at its full size: the local copy is kept")
+    return repo
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--every", type=float, default=None, help="minutes between saves; without it, save once")
+    parser.add_argument("--run", default=None, help="send this one finished run with its checkpoint, and verify it")
     args = parser.parse_args()
+    if args.run:
+        print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "checkpoint saved:", args.run, "in", save_run(args.run), flush=True)
+        raise SystemExit(0)
     while True:
         try:
             print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "saved to the private dataset repository", save(), flush=True)

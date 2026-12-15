@@ -65,7 +65,7 @@ case "${LSAE_ENGINE:-}" in
   *) echo "LSAE_ENGINE is '$LSAE_ENGINE': use docker, apptainer, singularity or host"; exit 1 ;;
 esac
 # what a container is given of this shell's settings
-envs=(-e CONTEXTS -e LSAE_FIRST8 -e LSAE_SAVE_CHECKPOINTS -e LSAE_KEEP_CHECKPOINTS -e LSAE_SAVE_REPO -e LSAE_DOWNSTREAM -e LSAE_GPUS -e LSAE_STAGGER_SECONDS -e LSAE_MIN_FREE_GB)
+envs=(-e CONTEXTS -e LSAE_PLAN -e LSAE_FIRST8 -e LSAE_SAVE_CHECKPOINTS -e LSAE_KEEP_CHECKPOINTS -e LSAE_SAVE_REPO -e LSAE_DOWNSTREAM -e LSAE_GPUS -e LSAE_STAGGER_SECONDS -e LSAE_MIN_FREE_GB)
 
 inside() {   # inside <label> <command>...: in the foreground; the label names the container, so that stop finds it
   local label="$1"

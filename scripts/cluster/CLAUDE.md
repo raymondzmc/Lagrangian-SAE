@@ -5,6 +5,10 @@ If you were asked to run the Qwen3-8B and Qwen3-14B experiments, or anything in 
 machine needs, the one command, what a healthy run looks like, what to do for each failure, and how to tell that it
 has finished. Its section "The procedure, start to finish" is your order of work.
 
+**Since 15 December the job is the last list**: 134 runs on four models, started with `LSAE_PLAN=final` in front
+of the same start command, every run's checkpoint uploaded before it is deleted. The README's first section, "15
+December: the last list", says what differs; where the text below says 72 runs, read 134 and that section.
+
 The short of it, for orientation only:
 
 1. The person puts the Hugging Face token the lead author sent in `.env` at the repository root, as one line

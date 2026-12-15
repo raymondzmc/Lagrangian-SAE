@@ -3,6 +3,56 @@
 This is the instruction for whoever runs these experiments: a person, or Claude Code working for them. It assumes
 you have not seen this project before. Read all of it before starting anything.
 
+## 15 December: the last list (read this first)
+
+The 72 runs described below finished on 11 December. What is asked for now is **the last list: 134 runs on four
+models**, started with one more word on the same command:
+
+```bash
+git pull                                   # in the checkout, while nothing is running
+mkdir -p logs
+LSAE_PLAN=final nohup bash scripts/cluster/start_here.sh > logs/start.log 2>&1 &
+```
+
+Under a scheduler put `LSAE_PLAN=final` before `LSAE_ENGINE=host` in the job script. Give `LSAE_PLAN=final` every
+time the start command is given again, or the old list (already finished) is what it looks at. Everything else in
+this file holds as written, with these differences:
+
+- **What it runs** (`python scripts/cluster/plan.py --final` prints the list; it is in `logs/configs.txt` once started):
+
+  | Order | Runs | What | About, each, on a card that runs Qwen3-8B in an hour |
+  |---|---|---|---|
+  | 1 | 20 | Qwen3-14B, new results: Top-k + Rank-1 Correction (`topk-rcorr-rank1`, three seeds, four budgets), Percentile Band (`band-alone`) and Top-k Only (`topk-alone-ck`), seed 42 | 2.6 hours trained; 35 minutes for the eight that train nothing |
+  | 2 | 30 + 6 | Qwen3-0.6B and Qwen3-1.7B, repeats of reported runs (names with `-ck` or `-ck2`) | 30 to 60 minutes |
+  | 3 | 6 | Qwen3-8B, the three main arms at rates 1e-5 and 1e-4 (a check of the rate) | 1.4 hours |
+  | 4 | 36 | Qwen3-8B, repeats of the 11 December runs (`-ck`) | 1.4 hours |
+  | 5 | 36 | Qwen3-14B, repeats of the 11 December runs (`-ck`) | 2.6 hours |
+
+  About 205 GPU-hours on such cards: a little over a day on 8 of them.
+- **A repeat is not a mistake.** The reported runs were collected without their trained weights. Each repeat is the
+  same config under a new name, run so that its checkpoint can be kept; `configs/saved-models/SOURCES.json` names
+  the run each one repeats. Do not skip one because a run with a similar name has finished.
+- **Every run's checkpoint is uploaded, and that is the point of the list.** After a run's downstream tasks are
+  scored, its folder goes to the dataset repository with its `checkpoint.pt`, the upload is checked (the file is
+  there at its full size), and only then is the local checkpoint deleted. The queue's log says
+  `checkpoint saved <run>`. If it says `CHECKPOINT NOT SAVED <run>`, the checkpoint is still in `runs/<run>/`:
+  read the end of `logs/save.log`, do **not** delete it, and give `bash scripts/cluster/start_here.sh save` once
+  the cause is gone (that sends every checkpoint still on the disk). Tell the person at the first such line: the
+  usual causes are the token's permission and the account's storage limit. All checkpoints together are about
+  620 GB (8.4 GB for a Qwen3-14B run, 4.8 for Qwen3-8B, 1 or less for the small models).
+- **Disk.** With uploads working the checkout needs about 150 GB. If uploads fail, checkpoints stay and it grows to
+  about 650 GB; a run is still not started with under 20 GB free.
+- **Memory on the GPU.** Qwen3-14B's rank-1 runs peak at 68 GiB (measured on an 80 GB H100 on 15 December).
+- **The machine check** is not repeated if it passed before on this checkout. The two small models (1.5 and 4 GB)
+  are downloaded with the others.
+- **Finished** when `status` shows `SUMMARY 134 runs: all done` and no `CHECKPOINT NOT SAVED` line is left
+  unresolved in `logs/queue-gpu*.log`. Then `bash scripts/cluster/start_here.sh save`.
+- **To load a saved model later**, on any machine with the repository:
+  `hf download <account>/lsae-cluster --repo-type dataset --include "runs/<run>/*" --local-dir .` and then, in
+  Python, `from lsae.run import load_run; cfg, store, model, trainable = load_run("runs/<run>")`.
+
+In the rest of this file, "72 runs" and the table under "What runs" describe the first list.
+
 ## The job in one paragraph
 
 The paper compares three ways of keeping only a few MLP neurons per layer of a language model: top-k, a tracked

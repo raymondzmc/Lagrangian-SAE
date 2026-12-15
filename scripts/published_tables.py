@@ -399,6 +399,11 @@ def home() -> None:
         print()
 
 
+def repeat_of(run: str, k: int) -> str:
+    """The name under which a reported run is run again to keep its trained weights."""
+    return run.replace(f"-ck-K{k}-", f"-ck2-K{k}-") if f"-ck-K{k}-" in run else run.replace(f"-K{k}-", f"-ck-K{k}-")
+
+
 SAVED = (("alone", "Top-k Only"), ("tuned", "Top-k + Correction"), ("rank1", "Top-k + Rank-1 Correction"), ("band", "Percentile Band"),
          ("cutoff", "Tracked Cut-off"), ("method", "Lagrangian Mask"))
 
@@ -424,7 +429,7 @@ def saved() -> None:
                 total += 1
                 first = runs[0]
                 k = COUNTS[count]
-                repeats = [r for r in ([first.replace(f"-K{k}-", f"-ck-K{k}-"), first.replace(f"-K{k}-", f"-ck2-K{k}-")] + runs[1:])
+                repeats = [r for r in ([repeat_of(first, k)] + runs[1:])
                            if r != first and (RUNS / r / "checkpoint.pt").exists() and load(r, "final.json") is not None]
                 if (RUNS / first / "checkpoint.pt").exists():
                     direct += 1

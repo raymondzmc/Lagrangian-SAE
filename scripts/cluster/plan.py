@@ -1,6 +1,6 @@
 """The cluster's run list for Qwen3-8B and Qwen3-14B (9 Dec), in order of priority: one config path a line.
 
-    python scripts/cluster/plan.py [--contexts 20000] [--out configs/cluster2] [--check] [--first8]
+    python scripts/cluster/plan.py [--contexts 20000] [--out configs/cluster2] [--check] [--first8] [--final]
 
 Writes each config and prints its path. Both models run in the stable recipe of ``improve.large_configs``: the
 method with its cut-off following the batch, every arm with its update's gradient norm clipped at 10, the frozen
@@ -23,6 +23,9 @@ model in single precision), on the seeds and counts its baselines of 5 to 7 Dec 
 excursions above.
 
 ``--check``: two short runs, one a model, for the check before the queues.
+
+``--final`` (15 Dec): the last list, on all four models, every run with its trained weights kept and uploaded
+(``final`` below). It is what is run when the driver is started with ``LSAE_PLAN=final``.
 """
 
 import argparse
@@ -66,6 +69,34 @@ def ordered(contexts: int, first8: bool = False) -> list[dict]:
     return out
 
 
+SAVED = Path(__file__).resolve().parents[2] / "configs" / "saved-models"
+
+
+def final() -> list[dict]:
+    """The last list (15 Dec), in order of priority. Its runs are of two kinds. New results: the published baselines
+    on Qwen3-14B (Top-k + Rank-1 Correction on three seeds, Percentile Band and Top-k Only on seed 42, at the four
+    budgets) and a check of Qwen3-8B's rate (the three main arms at a third and three times it). Repeats: every
+    reported run whose trained weights were not kept, again from its own config under a ``-ck`` name
+    (``configs/saved-models``, written by ``scripts/derive_saved.py``; ``SOURCES.json`` there names each one's first
+    run), so that every model of the paper can be loaded again. Order: the new results on Qwen3-14B, the two small
+    models' repeats (half an hour to an hour each), the rate check, then the repeats on Qwen3-8B and on Qwen3-14B,
+    64 and 128 a layer first."""
+    import json
+
+    from lsae.experiments import published
+
+    baselines = published.model_configs("il14")
+    new = baselines["rank1"] + baselines["band"] + baselines["alone"]
+    sources = json.loads((SAVED / "SOURCES.json").read_text())
+
+    def repeats(test: str) -> list[dict]:
+        names = [n for n, s in sources.items() if s["test"] == test]
+        names.sort(key=lambda n: (sources[n]["count"] not in (64, 128), sources[n]["seed"] != 42))     # stable: the main budgets, seed 42 first
+        return [yaml.safe_load((SAVED / f"{n}.yaml").read_text()) for n in names]
+
+    return new + repeats("il06") + repeats("il17") + published.rate_check() + repeats("il8") + repeats("il14")
+
+
 def check(first8: bool = False) -> list[dict]:
     """Two short runs, one a model. Their names end the arm with ``-check``, so that a check can never be taken for,
     skip, or move aside the run of the list it is a short form of."""
@@ -80,11 +111,12 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--first8", action="store_true", help="Qwen3-8B as first planned: the method only, not clipped")
+    parser.add_argument("--final", action="store_true", help="the last list (15 Dec): all four models, every run's weights kept")
     args = parser.parse_args()
-    out = args.out or Path("configs/cluster2-check" if args.check else "configs/cluster2")
+    out = args.out or Path("configs/cluster2-check" if args.check else "configs/cluster2-final" if args.final else "configs/cluster2")
     out.mkdir(parents=True, exist_ok=True)
     finished = done()
-    for c in check(args.first8) if args.check else ordered(args.contexts, args.first8):
+    for c in check(args.first8) if args.check else final() if args.final else ordered(args.contexts, args.first8):
         if not args.check and c["run"]["name"] in finished:
             continue
         path = out / f"{c['run']['name']}.yaml"

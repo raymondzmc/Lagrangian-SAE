@@ -1,3 +1,18 @@
+# Decisions of 15 Dec 2026 (lead author), evening
+
+- **M1, R1 and the percentile-band mask with our trained correction (M3 (C)) are removed from the results
+  completely**: no row, note or sentence in the report. Their runs' records stay in `runs/`.
+- **Names for the paper**: Lagrangian Mask (the method), Tracked Cut-off, Top-k Only, Top-k + Correction, Top-k +
+  Rank-1 Correction (M2), Percentile Band (M3 (P)); each with its citation in the report's names table.
+- **Qwen3-14B's baselines are not run here**: the queued jobs were cancelled; the co-authors run what remains.
+  The code, the 24 configs (`configs/published-baselines-il14`) and the passed full-size check are in the repository.
+- **Saved models**: every reported run whose checkpoint was not collected is run again on Fir under a `-ck` name
+  (`scripts/derive_saved.py`, `configs/saved-models/`, each with its first run in `SOURCES.json`), and the
+  checkpoints that existed only on Fir are copied to the laptop. Qwen3-14B's 36 reported runs are not covered.
+- **A settings audit** led to one added check: Qwen3-8B's three main arms at 1e-5 and 1e-4 (`configs/last-chance`).
+
+---
+
 # Decisions of 15 Dec 2026 (lead author), later the same day
 
 - **R1 is set aside** (released cross-layer transcoders): out of the results. No table or summary of the report has

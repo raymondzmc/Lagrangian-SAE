@@ -505,6 +505,12 @@ class BandMask(Strict):
 
     kind: Literal["band"]
     initial_active: float  # kept neurons per token over all layers, on the unmodified model's calibration tokens
+    # Not in the source (15 Dec). The bands are fitted on the unmodified model; with every layer masked and a
+    # correction training, a layer keeps up to six times its budget (Qwen3-8B), so the correction trains at a count
+    # it is not scored at. With ``track`` every layer's bands are widened or narrowed around their medians by one
+    # factor a layer that follows the batch: at each step it moves this share of the way to the factor at which the
+    # layer keeps its budget on the batch. The same follow-the-batch rule as ``track_cut`` on the cut-off baseline.
+    track: float | None = Field(None, gt=0, le=1)
 
 
 class NeuronMaskSection(Strict):

@@ -486,3 +486,48 @@ def test_the_last_list_is_every_missing_model_of_the_paper_once_and_the_instruct
     for n in names:                                                                  # every model's runs are scored and sent
         assert n.split("-")[0] in ("il06", "il17", "il8", "il14")
     assert re.search(r"il06-\*\) model=Qwen/Qwen3-0\.6B", script) and re.search(r"il17-\*\) model=Qwen/Qwen3-1\.7B", script)
+
+
+def test_a_checkpoint_goes_public_only_when_the_private_repository_is_full(tmp_path, monkeypatch):
+    """save.py --run: the private repository first; the public one only for a storage-limit refusal, and then only
+    the checkpoint with its config and results; any other failure keeps the checkpoint on the machine."""
+    import importlib.util
+    import sys
+    import types
+    spec = importlib.util.spec_from_file_location("cluster_save2", ROOT / "scripts" / "cluster" / "save.py")
+    save = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(save)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("HF_TOKEN=x\n")
+    run = tmp_path / "runs" / "il8-a-ck-K1-s0"
+    run.mkdir(parents=True)
+    (run / "final.json").write_text("{}")
+    (run / "checkpoint.pt").write_bytes(b"12345")
+    calls = []
+
+    def fake_api(refuse: str | None):
+        class Api:
+            def __init__(self, token=None): pass
+            def whoami(self): return {"name": "someone"}
+            def create_repo(self, repo, repo_type, private, exist_ok): calls.append(("create", repo, private))
+            def upload_folder(self, repo_id, repo_type, folder_path, path_in_repo, allow_patterns, ignore_patterns, commit_message):
+                calls.append(("upload", repo_id, allow_patterns))
+                if refuse and repo_id.endswith("lsae-cluster"):
+                    raise RuntimeError(refuse)
+            def list_repo_tree(self, repo, path_in_repo, repo_type):
+                return [types.SimpleNamespace(path=f"{path_in_repo}/checkpoint.pt", size=5)]
+        return Api
+
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(HfApi=fake_api(None)))
+    assert save.save_run("il8-a-ck-K1-s0") == "someone/lsae-cluster" and ("create", "someone/lsae-cluster", True) in calls
+    assert not [c for c in calls if "lsae-checkpoints" in c[1]]
+    calls.clear()
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(HfApi=fake_api("403 Forbidden: you have exceeded your private storage limit")))
+    assert save.save_run("il8-a-ck-K1-s0") == "someone/lsae-checkpoints"
+    assert ("create", "someone/lsae-checkpoints", False) in calls and ("upload", "someone/lsae-checkpoints", save.WEIGHTS_ONLY) in calls
+    assert not any("log" in pattern for pattern in save.WEIGHTS_ONLY)
+    calls.clear()
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(HfApi=fake_api("ConnectionError: timed out")))
+    with pytest.raises(RuntimeError):
+        save.save_run("il8-a-ck-K1-s0")
+    assert not [c for c in calls if "lsae-checkpoints" in c[1]]                       # the network failing publishes nothing

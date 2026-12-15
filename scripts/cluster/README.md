@@ -38,8 +38,11 @@ this file holds as written, with these differences:
   `checkpoint saved <run>`. If it says `CHECKPOINT NOT SAVED <run>`, the checkpoint is still in `runs/<run>/`:
   read the end of `logs/save.log`, do **not** delete it, and give `bash scripts/cluster/start_here.sh save` once
   the cause is gone (that sends every checkpoint still on the disk). Tell the person at the first such line: the
-  usual causes are the token's permission and the account's storage limit. All checkpoints together are about
-  620 GB (8.4 GB for a Qwen3-14B run, 4.8 for Qwen3-8B, 1 or less for the small models).
+  usual cause is the token's permission. All checkpoints together are about 620 GB (8.4 GB for a Qwen3-14B run,
+  4.8 for Qwen3-8B, 1 or less for the small models); the account's private storage had 880 GB free on 15 December.
+  If the private repository refuses a checkpoint for the storage limit, that checkpoint goes instead, with the
+  run's config and results only, to the public repository `<account>/lsae-checkpoints` (the lead author's decision;
+  `logs/save.log` then says `the private repository is full`). Tell the person if that line appears.
 - **Disk.** With uploads working the checkout needs about 150 GB. If uploads fail, checkpoints stay and it grows to
   about 650 GB; a run is still not started with under 20 GB free.
 - **Memory on the GPU.** Qwen3-14B's rank-1 runs peak at 68 GiB (measured on an 80 GB H100 on 15 December).

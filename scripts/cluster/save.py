@@ -75,20 +75,45 @@ def save() -> str:
     return repo
 
 
+def out_of_room(error: Exception) -> bool:
+    """Whether an upload was refused for the account's private storage limit (and not for the network or the token)."""
+    text = f"{type(error).__name__} {error}".lower()
+    return any(word in text for word in ("storage limit", "storage quota", "quota", "exceeded your", "payment required", "402"))
+
+
+WEIGHTS_ONLY = ["checkpoint.pt", "config.yaml", "final.json", "behaviour.json"]      # what the public repository gets: no logs
+
+
 def save_run(name: str) -> str:
     """One finished run, its checkpoint included, and a check that the repository now holds that checkpoint at its
-    full size: only then may the local copy be deleted (the last list keeps every run's trained weights)."""
+    full size: only then may the local copy be deleted (the last list keeps every run's trained weights). If the
+    private repository refuses it for the account's private storage limit, the checkpoint goes instead, with the
+    run's config and results and nothing else, to the public repository ``<account>/lsae-checkpoints`` (or
+    LSAE_PUBLIC_REPO): the lead author's decision of 15 Dec, since public storage has room and the weights are to
+    be released with the paper. Nothing else of the checkout is ever made public."""
     from huggingface_hub import HfApi
 
     api = HfApi(token=token())
-    repo = os.environ.get("LSAE_SAVE_REPO") or f"{api.whoami()['name']}/lsae-cluster"
-    api.create_repo(repo, repo_type="dataset", private=True, exist_ok=True)
+    account = api.whoami()["name"]
+    repo = os.environ.get("LSAE_SAVE_REPO") or f"{account}/lsae-cluster"
     folder = Path("runs") / name
     local = folder / "checkpoint.pt"
     if not (folder / "final.json").exists() or not local.exists():
         raise SystemExit(f"runs/{name} has no final.json or no checkpoint.pt: nothing sent")
-    api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=str(folder), path_in_repo=f"runs/{name}",
-                      ignore_patterns=["snapshots/**", ".lock"], commit_message=f"{name} with its checkpoint")
+
+    def send(to: str, private: bool, allow) -> None:
+        api.create_repo(to, repo_type="dataset", private=private, exist_ok=True)
+        api.upload_folder(repo_id=to, repo_type="dataset", folder_path=str(folder), path_in_repo=f"runs/{name}", allow_patterns=allow,
+                          ignore_patterns=["snapshots/**", ".lock"], commit_message=f"{name} with its checkpoint")
+
+    try:
+        send(repo, True, None)
+    except Exception as error:
+        if not out_of_room(error) or os.environ.get("LSAE_PUBLIC_FALLBACK", "1") == "0":
+            raise
+        print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "the private repository is full:", str(error)[:200], flush=True)
+        repo = os.environ.get("LSAE_PUBLIC_REPO") or f"{account}/lsae-checkpoints"
+        send(repo, False, WEIGHTS_ONLY)
     there = {f.path: f.size for f in api.list_repo_tree(repo, path_in_repo=f"runs/{name}", repo_type="dataset") if hasattr(f, "size")}
     if there.get(f"runs/{name}/checkpoint.pt") != local.stat().st_size:
         raise SystemExit(f"the checkpoint of {name} is not in {repo} at its full size: the local copy is kept")

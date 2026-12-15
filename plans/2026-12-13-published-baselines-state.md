@@ -1,3 +1,18 @@
+# Decisions of 15 Dec 2026 (lead author), later the same day
+
+- **R1 is set aside** (released cross-layer transcoders): out of the results. No table or summary of the report has
+  its rows; one note says it was scored and why it is left out. Its scorings stay in `runs/published-clt-*`;
+  `scripts/published_tables.py --with-r1` shows them.
+- **Qwen3-14B is run** (asked 15 Dec): M2 on three seeds, M3 (C), M3 (P) and top-k alone on seed 42, at the four
+  budgets (24 runs, no M1, no R1). Full-size check passed on an 80 GB H100 (peak 67.9 GB); the unmodified model is
+  scored; the 24 runs were submitted on Fir at 22:07 UTC in ten one-GPU jobs. Still to do when they end: fetch,
+  digests, postmortems, index lines, tables (`--test il14`) and the report's section.
+- The tables now read the cluster's record where a run of the method was made twice under one name (two cells on
+  Qwen3-8B, two on Qwen3-14B), as the report's main table does: Qwen3-8B's method means are 0.6440 at 64 a layer
+  and 0.5416 at 128 (were 0.6435 and 0.5404).
+
+---
+
 # Decision of 15 Dec 2026 (lead author): M1 is set aside
 
 M1 (top-k with every weight of the model trained) retrains the model, so it is out of the results: no table of the

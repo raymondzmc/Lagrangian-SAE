@@ -53,6 +53,9 @@ ROWS = (("alone", "Top-k alone", "nothing trained"),
 # Set aside by the lead author on 15 Dec: M1 retrains the model's own weights, so it is not a baseline on the frozen
 # model's neurons. Its runs and their records stay in runs/; ``--with-m1`` puts its rows back in every table.
 SET_ASIDE = ("distilled", "distilled_slow")
+# Also set aside on 15 Dec: R1, the released cross-layer transcoders (another checkpoint, count not matched, 3 to 5
+# nats). Their scorings stay in runs/published-clt-*; ``--with-r1`` puts their rows back in the reference table.
+WITH_R1 = False
 ALL_ROWS = ROWS
 ROWS = tuple(row for row in ROWS if row[0] not in SET_ASIDE)
 BENCHMARKS = (("arc_easy", "ARC-Easy"), ("hellaswag", "HellaSwag"), ("mmlu", "MMLU"))
@@ -285,16 +288,24 @@ def health() -> None:
 
 
 def references() -> None:
-    print("### Reference rows: released transcoders, every MLP replaced, no error term\n")
-    print("Not matched to K and, for the cross-layer transcoders, on another checkpoint: no difference to the method is computed.\n")
+    if not WITH_R1 and TEST not in PER_LAYER:
+        return
+    if WITH_R1:
+        print("### Reference rows: released transcoders, every MLP replaced, no error term\n")
+        print("Not matched to K and, for the cross-layer transcoders, on another checkpoint: no difference to the method is computed.\n")
+    else:
+        print("### Reference row: released per-layer transcoders, every MLP replaced, no error term\n")
+        print("Not matched to K: no difference to the method is computed.\n")
     print("| Reference | Checkpoint | Leading BOS | Features a layer | Active a layer | Active in total | Test KL | Loss increase | Top-1 agreement | "
           + " | ".join(label for _, label in BENCHMARKS + TASKS) + " |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
-    if TEST not in CLT:
+    if WITH_R1 and TEST not in CLT:
         print("No cross-layer transcoders are released for this model: there is no R1 row.\n")
         return
-    for label, folder in (("Per-layer transcoders (as already reported)", PER_LAYER[TEST]),
-                          ("R1: cross-layer transcoders (reference: different checkpoint, count not matched)", CLT[TEST])):
+    shown = [("Per-layer transcoders (as already reported)", PER_LAYER[TEST])]
+    if WITH_R1:
+        shown.append(("R1: cross-layer transcoders (reference: different checkpoint, count not matched)", CLT[TEST]))
+    for label, folder in shown:
         for file, bos in (("behaviour.json", "no"), ("bos-behaviour.json", "yes")):
             b = load(folder, file)
             if b is None:
@@ -305,6 +316,8 @@ def references() -> None:
             row += [f"{b['benchmarks'][key]['accuracy']:.3f}" for key, _ in BENCHMARKS] + [f"{b['mib'][key]['share_kept']:.3f}" for key, _ in TASKS]
             print("| " + " | ".join(row) + " |")
     print()
+    if not WITH_R1:
+        return
     for file, bos in (("behaviour.json", "without a leading BOS"), ("bos-behaviour.json", "with a leading BOS")):
         b = load(CLT[TEST], file)
         if b is None:
@@ -400,7 +413,10 @@ def main() -> None:
     parser.add_argument("--write", type=Path, help="refresh the marked blocks of this report")
     parser.add_argument("--test", choices=P.TESTS, default="il06", help="the model: il06 (Qwen3-0.6B), il17, il8 or il14")
     parser.add_argument("--with-m1", action="store_true", help="include M1 (all weights trained), which the report leaves out")
+    parser.add_argument("--with-r1", action="store_true", help="include R1 (released cross-layer transcoders), which the report leaves out")
     args = parser.parse_args()
+    global WITH_R1
+    WITH_R1 = args.with_r1
     if args.with_m1:
         global ROWS
         ROWS = ALL_ROWS

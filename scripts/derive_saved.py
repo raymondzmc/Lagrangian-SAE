@@ -26,21 +26,6 @@ OUT = Path("configs/saved-models")
 TESTS = ("il06", "il17", "il8")
 
 
-def cutoff(test: str, count: int, seed: int) -> str:
-    k = improve.k_for(test, count)
-    if test in P.LARGE:
-        return f"{test}-cutoff-track-rcorr-fresh-b1-lr{improve.LARGE_RATE[test]:g}-clip10-K{k}-s{seed}"
-    rate = (3e-5 if count == 128 else 1e-4) if test == "il06" else improve.RATE17[count]
-    return f"{test}-{improve.curve_arm('cutoff-track-rcorr', 1, rate)}-K{k}-s{seed}"
-
-
-def candidates(test: str, arm: str, count: int, seed: int) -> list[str]:
-    if arm == "cutoff":
-        first = cutoff(test, count, seed)
-        return [first, first.replace(f"-K{improve.k_for(test, count)}-", f"-ck-K{improve.k_for(test, count)}-")]
-    return T.names(arm, count, seed)
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--fetched", type=Path)
@@ -54,7 +39,7 @@ def main() -> None:
         for arm in arms:
             for count in P.COUNTS:
                 for seed in ((P.SEED,) if arm in ("band", "alone") else P.SEEDS):
-                    runs = [r for r in candidates(test, arm, count, seed) if (T.RUNS / r / "final.json").exists()]
+                    runs = [r for r in T.names(arm, count, seed) if (T.RUNS / r / "final.json").exists()]
                     if not runs:
                         missing.append((test, arm, count, seed))
                         continue

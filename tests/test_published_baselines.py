@@ -643,6 +643,19 @@ def test_the_larger_models_arms_are_built_from_their_own_tuned_runs():
             assert m1["optim"]["train_contexts"] == tuned["optim"]["train_contexts"] == 20000
     assert P.tuned(64, 42, "il8")["model"]["dtype"] == "bfloat16" and P.tuned(64, 42, "il8")["optim"]["max_grad_norm"] == 10.0
     assert "clip" not in P.distilled(64, 42)["optim"]                      # Qwen3-0.6B's runs are as they ran
+    # Qwen3-14B (15 Dec, after M1 was set aside): the same arms without M1, on the stable recipe at 2e-5
+    runs = P.model_configs("il14")
+    assert {arm: len(c) for arm, c in runs.items()} == {"band": 4, "alone": 4, "band_corrected": 4, "rank1": 12}
+    for configs in runs.values():
+        for config in configs:
+            RunConfig.model_validate(config)
+            assert config["model"] == {"name": "Qwen/Qwen3-14B", "dtype": "bfloat16"}
+    for count in P.COUNTS:
+        tuned = P.tuned(count, 42, "il14")
+        assert tuned["run"]["name"] == f"il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K{40 * count}-s42" and len(tuned["trainable"]["mask"]["k"]) == 40
+        assert P.name("method", count, 42, "il14") == f"il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K{40 * count}-s42"
+        assert changed(P.rank1(count, 42, "il14"), tuned) == {"run.name", "run.arm", "trainable.correction"}
+    assert [c["run"]["arm"].split("-")[0] for c in P.model_checks("il14")] == ["topk", "band", "band"]
     one, four = P.spread_check()
     assert changed(one, four) == {"run.name", "trainable.student_devices"}
 

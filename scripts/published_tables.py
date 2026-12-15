@@ -25,7 +25,8 @@ from lsae.experiments import published as P
 RUNS = Path("runs")
 TEST = "il06"                    # set by --test: il06, il17 or il8
 COUNTS = {32: 896, 64: 1792, 128: 3584, 256: 7168}
-UNMODIFIED = {"il06": "fixedkl-unmodified-qwen3-0.6b", "il17": "fixedkl-unmodified-qwen3-1.7b", "il8": "published-unmodified-qwen3-8b"}
+UNMODIFIED = {"il06": "fixedkl-unmodified-qwen3-0.6b", "il17": "fixedkl-unmodified-qwen3-1.7b", "il8": "published-unmodified-qwen3-8b",
+              "il14": "published-unmodified-qwen3-14b"}
 PER_LAYER = {"il06": "fixedkl-transcoders-qwen3-0.6b", "il17": "fixedkl-transcoders-qwen3-1.7b"}
 CLT = {"il06": "published-clt-qwen3-0.6b-base", "il17": "published-clt-qwen3-1.7b-base"}
 
@@ -75,7 +76,12 @@ def names(arm: str, count: int, seed: int) -> list[str]:
 
 
 def load(run: str, file: str) -> dict | None:
-    path = RUNS / run / file
+    """A run's record. Six runs of the method on Qwen3-8B and Qwen3-14B were made twice under one name: first on a
+    rented card (their digests are of that run), then in the cluster job whose 72 runs the report's main table reads.
+    The cluster's record is kept beside the first as ``cluster-<file>`` and is the one read here."""
+    path = RUNS / run / f"cluster-{file}"
+    if not path.exists():
+        path = RUNS / run / file
     return json.loads(path.read_text()) if path.exists() else None
 
 
@@ -392,7 +398,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("what", nargs="?", choices=sorted(TABLES))
     parser.add_argument("--write", type=Path, help="refresh the marked blocks of this report")
-    parser.add_argument("--test", choices=P.TESTS, default="il06", help="the model: il06 (Qwen3-0.6B), il17 or il8")
+    parser.add_argument("--test", choices=P.TESTS, default="il06", help="the model: il06 (Qwen3-0.6B), il17, il8 or il14")
     parser.add_argument("--with-m1", action="store_true", help="include M1 (all weights trained), which the report leaves out")
     args = parser.parse_args()
     if args.with_m1:

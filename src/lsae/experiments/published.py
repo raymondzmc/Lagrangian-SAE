@@ -36,14 +36,18 @@ ARMS = {"rank1": "topk-rcorr-rank1-fresh-b1-lr0.0001", "distilled": "topk-distil
 # The same baselines on Qwen3-1.7B and Qwen3-8B (14 Dec): each model's own tuned top-k + trained correction run is
 # what every arm is built from. Qwen3-1.7B: top-k's rate by count, as chosen on validation there. Qwen3-8B: the
 # stable recipe of the cluster's runs (3e-5, gradient norm clipped at 10, the frozen model in half precision).
-TESTS = ("il06", "il17", "il8")
-MODEL = {"il06": "Qwen3-0.6B", "il17": "Qwen3-1.7B", "il8": "Qwen3-8B"}
+TESTS = ("il06", "il17", "il8", "il14")
+MODEL = {"il06": "Qwen3-0.6B", "il17": "Qwen3-1.7B", "il8": "Qwen3-8B", "il14": "Qwen3-14B"}
+LARGE = ("il8", "il14")              # the models of the cluster's stable recipe (Qwen3-14B: 2e-5; added 15 Dec)
+NO_WEIGHTS = ("il14",)               # M1 was set aside on 15 Dec, before Qwen3-14B: it has no M1 runs
 LARGE_CONTEXTS = 20000               # the contexts the cluster's Qwen3-8B runs read
 STUDENT_DEVICES = {"il8": 4}         # M1: the cards the trained copy of the model is spread over (160 GB for Qwen3-8B)
 
 
 def tuned_rate(test: str, count: int) -> float:
-    return {"il06": RATE, "il17": improve.RATE17[count], "il8": improve.LARGE_RATE["il8"]}[test] if test != "il17" else improve.RATE17[count]
+    if test == "il17":
+        return improve.RATE17[count]
+    return RATE if test == "il06" else improve.LARGE_RATE[test]
 
 
 def _arm(test: str, count: int, key: str) -> str:
@@ -52,11 +56,13 @@ def _arm(test: str, count: int, key: str) -> str:
     if test == "il06":
         return ARMS[key]
     rate = tuned_rate(test, count)
-    clip = "-clip10" if test == "il8" else ""
+    clip = "-clip10" if test in LARGE else ""
     if key == "tuned":
         return improve.curve_arm("topk-rcorr", 1, rate) + clip
     if key == "method":
-        return ("joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10" if test == "il8" else "joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05")
+        if test in LARGE:
+            return f"joint-cut-track-bw0.5-thr0.005-fresh-b1-corr{improve.LARGE_RATE[test]:g}-clip10"
+        return "joint-cut-bw0.5-thr0.005-fresh-b1-corr3e-05"
     if key == "rank1":
         return improve.curve_arm("topk-rcorr-rank1", 1, rate) + clip
     if key == "band_corrected":
@@ -140,11 +146,13 @@ def alone_on(count: int, test: str) -> dict:
 def model_configs(test: str) -> dict[str, list[dict]]:
     """Every run of the published baselines on a larger model, by arm: what Qwen3-0.6B ended with (three seeds of
     M1 and M2 at the four budgets, seed 42 of M3 as published and with the correction), and top-k alone."""
-    return {"band": [band(c, SEED, False, test) for c in COUNTS],
+    runs = {"band": [band(c, SEED, False, test) for c in COUNTS],
             "alone": [alone_on(c, test) for c in COUNTS],
             "band_corrected": [band(c, SEED, True, test) for c in COUNTS],
-            "rank1": [rank1(c, s, test) for s in SEEDS for c in (64, 128, 32, 256)],
-            "distilled": [distilled(c, s, test=test) for s in SEEDS for c in (64, 128, 32, 256)]}
+            "rank1": [rank1(c, s, test) for s in SEEDS for c in (64, 128, 32, 256)]}
+    if test not in NO_WEIGHTS:
+        runs["distilled"] = [distilled(c, s, test=test) for s in SEEDS for c in (64, 128, 32, 256)]
+    return runs
 
 
 def spread_check() -> list[dict]:
@@ -163,7 +171,10 @@ def model_checks(test: str) -> list[dict]:
     """The full-size check on a larger model: 60 steps of each trained arm at 128 a layer and the band mask alone,
     scored on a few contexts."""
     out = []
-    for c in (rank1(128, SEED, test), distilled(128, SEED, test=test), band(128, SEED, True, test), band(128, SEED, False, test)):
+    arms = [rank1(128, SEED, test), distilled(128, SEED, test=test), band(128, SEED, True, test), band(128, SEED, False, test)]
+    if test in NO_WEIGHTS:
+        del arms[1]
+    for c in arms:
         trained = c["optim"]["train_contexts"] > 0
         c = improve.shortened(c, 60)
         if not trained:

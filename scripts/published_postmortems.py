@@ -20,7 +20,7 @@ import pandas as pd
 from lsae.experiments import published as P
 
 RUNS = Path("runs")
-LAYERS = {"il06": 28, "il17": 28, "il8": 36}
+LAYERS = {"il06": 28, "il17": 28, "il8": 36, "il14": 40}
 
 ARM = {"rank1": "Top-k + trained correction with the rank-1 term (M2, our reading of the rank-1 form)",
        "distilled": "Top-k with every weight trained on the KL from a frozen copy (M1, weights trained)",

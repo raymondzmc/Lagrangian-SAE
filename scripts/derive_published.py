@@ -5,7 +5,7 @@
     python scripts/derive_published.py e           the extra seeds of the arms that came close (reads runs/)
     python scripts/derive_published.py alone       the paper's top-k alone row at the four budgets, checkpoint kept, for its benchmarks
     python scripts/derive_published.py home        M3 as published at the Goodfire report's own three bands: a check, no table row
-    python scripts/derive_published.py model il17|il8    every run of the baselines on Qwen3-1.7B or Qwen3-8B -> configs/published-baselines-<test>/,
+    python scripts/derive_published.py model il17|il8|il14    every run of the baselines on Qwen3-1.7B or Qwen3-8B -> configs/published-baselines-<test>/,
                                                    its full-size check, and M1 on one card against four (il17) -> configs/published-baselines-check/
     python scripts/derive_published.py fallback <run>    M1's one rerun at 3e-6, if that run diverged (reads its log)
 
@@ -106,7 +106,7 @@ def emit(configs: list[dict], out: Path, runs: Path, hypotheses: bool = True) ->
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("what", choices=["checks", "a", "b", "c", "d", "e", "alone", "home", "fallback", "model"])
-    parser.add_argument("run", nargs="?", help="with fallback: the M1 run to test; with model: il17 or il8")
+    parser.add_argument("run", nargs="?", help="with fallback: the M1 run to test; with model: il17, il8 or il14")
     parser.add_argument("--runs", type=Path, default=Path("runs"))
     args = parser.parse_args()
     if args.what == "model":

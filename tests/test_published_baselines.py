@@ -645,3 +645,17 @@ def test_the_larger_models_arms_are_built_from_their_own_tuned_runs():
     assert "clip" not in P.distilled(64, 42)["optim"]                      # Qwen3-0.6B's runs are as they ran
     one, four = P.spread_check()
     assert changed(one, four) == {"run.name", "trainable.student_devices"}
+
+
+def test_a_collapse_is_a_run_that_ends_well_above_its_own_best_stretch():
+    rows = lambda values: [{"step": i, "kl": v} for i, v in enumerate(values)]      # noqa: E731
+    fine = P.collapsed(rows([5.0] * 10 + [0.5] * 1990))
+    assert not fine["collapsed"] and fine["ratio"] == pytest.approx(1.0)
+    gone = P.collapsed(rows([5.0] * 10 + [0.5] * 1240 + [3.0] * 750))
+    assert gone["collapsed"] and gone["best"] == pytest.approx(0.5) and gone["last"] == pytest.approx(3.0)
+    assert not P.diverged(rows([5.0] * 10 + [0.5] * 1240 + [3.0] * 750))             # the brief's own test does not see it
+    assert not P.collapsed(rows([5.0] * 10 + [0.5] * 1740 + [0.59] * 250))["collapsed"]   # 18% up: under the line
+    assert not P.collapsed(rows([1.0] * 100))["collapsed"]
+    again = P.fallback(128, 42, "il17")
+    assert again["optim"]["lr"] == 3e-6 and again["run"]["name"] == "il17-topk-distil-fresh-b1-lr3e-06-K3584-s42"
+    assert changed(again, P.distilled(128, 42, test="il17")) == {"run.name", "run.arm", "optim.lr"}

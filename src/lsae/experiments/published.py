@@ -299,6 +299,31 @@ def diverged(rows: list[dict], warmup: int = WEIGHT_WARMUP, run: int = 200) -> b
     return False
 
 
+COLLAPSE = 1.2      # fixed on 14 Dec, after Qwen3-1.7B's first M1 runs and before the rest finished
+
+
+def collapsed(rows: list[dict], window: int = 250) -> dict:
+    """A run that got worse and stayed worse, which the brief's divergence test misses when the run still ends below
+    its starting KL: the training KL's mean over the last ``window`` updates is more than ``COLLAPSE`` times its
+    lowest mean over any ``window`` consecutive updates. ``rows``: the run's ``metrics.jsonl``."""
+    kl = [r["kl"] for r in sorted((r for r in rows if "kl" in r), key=lambda r: r["step"])]
+    if len(kl) < 2 * window:
+        return {"collapsed": False}
+    sums, total = [], sum(kl[:window])
+    sums.append(total)
+    for i in range(window, len(kl)):
+        total += kl[i] - kl[i - window]
+        sums.append(total)
+    best = min(range(len(sums)), key=sums.__getitem__)
+    last, low = sums[-1] / window, sums[best] / window
+    return {"collapsed": last > COLLAPSE * low, "last": last, "best": low, "best_ends_at": best + window, "ratio": last / low}
+
+
+def fallback(count: int, seed: int, test: str) -> dict:
+    """M1's one rerun at the brief's fallback rate, for a run that diverged or collapsed."""
+    return distilled(count, seed, FALLBACK_RATE, test)
+
+
 def health(runs: Path, run: str) -> dict:
     """The brief's health numbers, from a run's own logs: the probe batch's KL before training and at the last
     step (8 held-out contexts, the only validation number every run has at its start), the KL on the 400 validation

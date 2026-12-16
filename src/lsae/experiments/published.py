@@ -138,10 +138,10 @@ def rate_check(test: str = "il8", count: int = 64, rates: tuple[float, ...] = (1
     return [c for rate in rates for c in improve.large_configs(test, LARGE_CONTEXTS, (SEED,), (count,), rate=rate, recipe="stable")]
 
 
-def alone_on(count: int, test: str) -> dict:
+def alone_on(count: int, test: str, seed: int = SEED) -> dict:
     """Top-k alone on a larger model (nothing trained, dropped neurons at their mean), scored for the tables' row:
     the tuned arm of that model with its correction taken off and no steps."""
-    c = tuned(count, SEED, test)
+    c = tuned(count, seed, test)
     del c["trainable"]["correction"], c["trainable"]["train"]
     c["trainable"].pop("slice_gradients", None)
     c["optim"].update({"train_contexts": 0, "repeat": False})
@@ -159,6 +159,19 @@ def model_configs(test: str) -> dict[str, list[dict]]:
     if test not in NO_WEIGHTS:
         runs["distilled"] = [distilled(c, s, test=test) for s in SEEDS for c in (64, 128, 32, 256)]
     return runs
+
+
+def other_seeds(test: str) -> list[dict]:
+    """Seeds 0 and 1 of the two arms that train nothing, Top-k Only and Percentile Band (15 Dec): with them every
+    arm of the main table has three seeds at four budgets on every model, 72 runs a model. Nothing is trained in
+    these, so a seed changes only the 128 calibration contexts (and for Percentile Band the 500 its bands are fitted
+    on), which are the first of that seed's training order."""
+    out = []
+    for seed in SEEDS[1:]:
+        for count in COUNTS:
+            out.append(alone(count, seed=seed) if test == "il06" else alone_on(count, test, seed))
+            out.append(band(count, seed, False, test))
+    return out
 
 
 def spread_check() -> list[dict]:
@@ -195,11 +208,11 @@ def model_checks(test: str) -> list[dict]:
     return out
 
 
-def alone(count: int, arm: str = "topk-alone-ck") -> dict:
+def alone(count: int, arm: str = "topk-alone-ck", seed: int = SEED) -> dict:
     """The paper's top-k alone row (nothing trained, dropped neurons at their mean; ``improve.reference_configs_e``),
     which was run at 64 and 128 a layer without a checkpoint: here at each budget with its checkpoint kept, so that
     its benchmarks can be scored. With ``arm="topk-alone"`` this is the reported run's config exactly."""
-    c = improve.probed(neurons.config("topk-uniform", improve.SETTINGS[TEST], improve.k_for(TEST, count), SEED), TEST, arm)
+    c = improve.probed(neurons.config("topk-uniform", improve.SETTINGS[TEST], improve.k_for(TEST, count), seed), TEST, arm)
     c["data"].update({"token_file": improve.FRESH_FILE, "token_sha256": improve.FRESH_SHA256})
     return c
 

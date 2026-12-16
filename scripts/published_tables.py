@@ -117,7 +117,7 @@ def behaviour(arm: str, count: int, seed: int) -> dict | None:
 
 
 def seeds_of(arm: str) -> tuple[int, ...]:
-    return (P.SEED,) if arm in ("alone", "band") else P.SEEDS
+    return P.SEEDS      # every arm of the main table has three seeds (the two untrained ones since 15 Dec)
 
 
 def mean(values: list[float]) -> float:
@@ -422,7 +422,7 @@ def saved() -> None:
         direct = again = none = total = 0
         worst = None
         for count in COUNTS:
-            for seed in ((P.SEED,) if arm in ("alone", "band") else P.SEEDS):
+            for seed in P.SEEDS:
                 runs = [r for r in names(arm, count, seed) if load(r, "final.json") is not None]
                 if not runs:
                     continue

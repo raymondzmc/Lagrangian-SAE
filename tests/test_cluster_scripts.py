@@ -458,6 +458,7 @@ def test_the_last_list_is_every_missing_model_of_the_paper_once_and_the_instruct
     import importlib.util
     import json
     import re
+    import sys
     from lsae.config import RunConfig
     spec = importlib.util.spec_from_file_location("cluster_plan", ROOT / "scripts" / "cluster" / "plan.py")
     plan = importlib.util.module_from_spec(spec)
@@ -473,12 +474,27 @@ def test_the_last_list_is_every_missing_model_of_the_paper_once_and_the_instruct
     repeats = [n for n in names if n in sources]
     assert len(repeats) == len(sources) and all("-ck-" in n or "-ck2-" in n for n in repeats)
     new14 = [n for n in names if n.startswith("il14-") and n not in sources]
-    assert len(new14) == 20 and names[:20] == new14                                  # the new results first
+    assert len(new14) == 36 and names[:36] == new14                                  # the new results first
+    seeds = [n for n in names if not n.startswith("il14-") and n not in sources and "alone" in n]
+    assert len(seeds) == 48 and names[36:84] == seeds and all(n.endswith(("-s0", "-s1")) for n in seeds)
+    rate = [n for n in names if n.startswith("il8-") and n not in sources and "alone" not in n]
+    assert len(rate) == 6 and names[-6:] == rate                                     # the search is last, apart from the main table
+    # with the list, every arm of the main table has three seeds at four budgets on every model: 72 runs a model
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import published_tables as T
+    from lsae.experiments import published as P
+    for test in P.TESTS:
+        T.use(test)
+        cells = [(arm, count, seed) for arm, _ in T.SAVED for count in P.COUNTS for seed in P.SEEDS]
+        assert len(cells) == 72
+        for arm, count, seed in cells:      # the cells no run exists for yet are in the list under the name the tables read
+            if (arm in ("alone", "band") and (seed != 42 or test == "il14")) or (arm == "rank1" and test == "il14"):
+                assert any(n in names for n in T.names(arm, count, seed)), (test, arm, count, seed)
     assert sum(n.startswith("il14-") for n in repeats) == 36 and sum(n.startswith("il8-") for n in repeats) == 36
     text = (ROOT / "scripts" / "cluster" / "README.md").read_text()
     assert f"**the last list: {len(names)} runs on four\nmodels**" in text and f"SUMMARY {len(names)} runs: all done" in text
     small = sum(n.startswith(("il06-", "il17-")) for n in names)
-    assert f"| 2 | {sum(n.startswith('il06-') for n in names)} + {sum(n.startswith('il17-') for n in names)} |" in text and small == 36
+    assert f"| 3 | {sum(n.startswith('il06-') for n in repeats)} + {sum(n.startswith('il17-') for n in repeats)} |" in text and small == 36 + 32
     assert f"{len(names)} runs" in (ROOT / "scripts" / "cluster" / "CLAUDE.md").read_text()
     script = (ROOT / "scripts" / "cluster" / "run_day.sh").read_text()
     assert "plan.py --final" in script and "save.py --run" in script

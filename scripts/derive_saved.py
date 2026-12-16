@@ -38,7 +38,7 @@ def main() -> None:
         arms = ("tuned", "cutoff", "method") if test in P.LARGE else ("tuned", "cutoff", "method", "rank1", "band", "alone")
         for arm in arms:
             for count in P.COUNTS:
-                for seed in ((P.SEED,) if arm in ("band", "alone") else P.SEEDS):
+                for seed in P.SEEDS:
                     runs = [r for r in T.names(arm, count, seed) if (T.RUNS / r / "final.json").exists()]
                     if not runs:
                         missing.append((test, arm, count, seed))

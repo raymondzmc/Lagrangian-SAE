@@ -73,20 +73,23 @@ SAVED = Path(__file__).resolve().parents[2] / "configs" / "saved-models"
 
 
 def final() -> list[dict]:
-    """The last list (15 Dec), in order of priority. Its runs are of two kinds. New results: the published baselines
-    on Qwen3-14B (Top-k + Rank-1 Correction on three seeds, Percentile Band and Top-k Only on seed 42, at the four
-    budgets) and a check of Qwen3-8B's rate (the three main arms at a third and three times it). Repeats: every
-    reported run whose trained weights were not kept, again from its own config under a ``-ck`` name
+    """The last list (15 Dec), in order of priority: with it the main table has, on each of the four models, six arms
+    on three seeds at four budgets (72 runs a model), each with its trained weights kept. Its runs are of two kinds.
+    New results: on Qwen3-14B the three arms it lacks (Top-k + Rank-1 Correction, Percentile Band, Top-k Only; 36
+    runs), and on the other three models seeds 0 and 1 of the two arms that train nothing (16 runs a model). Repeats:
+    every reported run whose trained weights were not kept, again from its own config under a ``-ck`` name
     (``configs/saved-models``, written by ``scripts/derive_saved.py``; ``SOURCES.json`` there names each one's first
-    run), so that every model of the paper can be loaded again. Order: the new results on Qwen3-14B, the two small
-    models' repeats (half an hour to an hour each), the rate check, then the repeats on Qwen3-8B and on Qwen3-14B,
-    64 and 128 a layer first."""
+    run). Order: the new results on Qwen3-14B, the other models' new seeds, the two small models' repeats (half an
+    hour to an hour each), then the repeats on Qwen3-8B and on Qwen3-14B, 64 and 128 a layer first. Last, and not
+    part of the main table: a check of Qwen3-8B's rate (the three main arms at a third and three times it)."""
     import json
 
     from lsae.experiments import published
 
     baselines = published.model_configs("il14")
-    new = baselines["rank1"] + baselines["band"] + baselines["alone"]
+    new = baselines["rank1"] + baselines["band"] + baselines["alone"] + published.other_seeds("il14")
+    for test in ("il06", "il17", "il8"):
+        new += published.other_seeds(test)
     sources = json.loads((SAVED / "SOURCES.json").read_text())
 
     def repeats(test: str) -> list[dict]:
@@ -94,7 +97,7 @@ def final() -> list[dict]:
         names.sort(key=lambda n: (sources[n]["count"] not in (64, 128), sources[n]["seed"] != 42))     # stable: the main budgets, seed 42 first
         return [yaml.safe_load((SAVED / f"{n}.yaml").read_text()) for n in names]
 
-    return new + repeats("il06") + repeats("il17") + published.rate_check() + repeats("il8") + repeats("il14")
+    return new + repeats("il06") + repeats("il17") + repeats("il8") + repeats("il14") + published.rate_check()
 
 
 def check(first8: bool = False) -> list[dict]:

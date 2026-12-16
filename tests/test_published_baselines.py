@@ -680,3 +680,32 @@ def test_the_rate_check_is_the_three_main_arms_of_qwen3_8b_at_a_third_and_three_
     assert rates == [1e-5] * 3 + [1e-4] * 3 and len({c["run"]["name"] for c in grid}) == 6
     for c in grid:
         RunConfig.model_validate(c)
+
+
+def test_the_rate_check_keeps_a_rate_unless_another_is_lower_by_more_than_the_noise_line(tmp_path):
+    import importlib.util
+    import subprocess
+    import sys
+    spec = importlib.util.spec_from_file_location("rate_check", "scripts/rate_check.py")
+    rc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rc)
+    assert rc.decide({1e-5: 0.80, 3e-5: 0.70, 1e-4: 0.695}) == 3e-5          # 0.7% lower: inside the line
+    assert rc.decide({1e-5: 0.80, 3e-5: 0.70, 1e-4: 0.68}) == 1e-4           # 2.9% lower: the arm moves
+    assert rc.candidates("method", 3e-5)[1] == "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K2304-s42"
+    assert {n for arm in rc.KEYS for rate in (1e-5, 1e-4) for n in rc.candidates(arm, rate)} == {c["run"]["name"] for c in P.rate_check()}
+
+    def put(name, value):
+        (tmp_path / name).mkdir(parents=True, exist_ok=True)
+        (tmp_path / name / "final.json").write_text(json.dumps({"validation_at_k": {"kl": value}}))
+
+    def run(*more):
+        return subprocess.run([sys.executable, "scripts/rate_check.py", "--runs", str(tmp_path), *more], capture_output=True, text=True)
+
+    assert run().returncode == 2 and "incomplete" in run().stdout              # nothing run yet
+    for arm in rc.KEYS:
+        for rate, value in ((1e-5, 0.80), (3e-5, 0.70), (1e-4, 0.71)):
+            put(rc.candidates(arm, rate)[-1], value)
+    assert run().returncode == 0 and run().stdout.count("keeps 3e-05") == 3
+    put(rc.candidates("tuned", 1e-4)[0], 0.60)
+    out = run("--emit", str(tmp_path / "owed"))
+    assert out.returncode == 3 and "MOVES to 0.0001" in out.stdout and len(list((tmp_path / "owed").glob("il8-topk-rcorr-*.yaml"))) == 12

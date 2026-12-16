@@ -79,8 +79,11 @@ def final() -> list[dict]:
     and Qwen3-1.7B all 72 are new: the large models' recipe replaces theirs. On Qwen3-8B and Qwen3-14B a cell that
     was reported is run again under a ``-ck`` name, because its weights were not kept. Order: what has no result
     yet first (Qwen3-14B's three missing arms, the two small models, the new seeds on Qwen3-8B), then the repeats on
-    Qwen3-8B and Qwen3-14B, each group with 64 and 128 a layer and seed 42 first. Last, and not part of the main
-    table: a check of Qwen3-8B's rate (the three main arms at a third and three times it)."""
+    Qwen3-8B and Qwen3-14B, each group with 64 and 128 a layer and seed 42 first. Before the repeats, and not part
+    of the main table: the check of Qwen3-8B's rate (the three main arms at a third and three times it), which
+    ``scripts/rate_check.py`` reads by a fixed rule. If that rule moves an arm to another rate, the arm's 12
+    Qwen3-8B cells at that rate are added at the end of the list by themselves, once the check's runs are in
+    ``runs/``."""
     from lsae.experiments import published
 
     cells = published.main_table()
@@ -91,7 +94,27 @@ def final() -> list[dict]:
         return 4 if cell["test"] == "il8" else 5
 
     cells.sort(key=lambda c: (group(c), c["neurons_a_layer"] not in (64, 128), c["seed"] != 42))      # stable within a group
-    return [c["config"] for c in cells] + published.rate_check()
+    new = [c["config"] for c in cells if group(c) < 4]
+    return new + published.rate_check() + [c["config"] for c in cells if group(c) >= 4] + owed()
+
+
+def owed(runs: Path = Path("runs")) -> list[dict]:
+    """The Qwen3-8B cells the rate check asks for: none until its runs have finished, none if every arm keeps its rate."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("rate_check", Path(__file__).resolve().parents[1] / "rate_check.py")
+    rc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rc)
+    out = []
+    for arm in rc.KEYS:
+        scores = {rate: rc.score(runs, rc.candidates(arm, rate)) for rate in rc.RATES}
+        if any(v is None for v in scores.values()) or rc.decide(scores) == improve.LARGE_RATE[rc.TEST]:
+            continue
+        for seed in (42, 0, 1):
+            for count in (64, 128, 32, 256):
+                configs = improve.large_configs(rc.TEST, 20000, (seed,), (count,), rate=rc.decide(scores), recipe="stable")
+                out.append(next(c for c in configs if c["run"]["arm"].startswith(rc.KEYS[arm])))
+    return out
 
 
 def check(first8: bool = False) -> list[dict]:

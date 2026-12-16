@@ -294,6 +294,11 @@ for g in $ids; do
   i=$((i + 1))
 done
 for job in $(jobs -p); do [ "$job" = "$saver" ] || [ "$job" = "$beat" ] || wait "$job"; done
+if [ "${LSAE_PLAN:-}" = final ]; then      # the rate check is read by rule, and what it asks for joins the list by itself
+  .venv/bin/python scripts/rate_check.py > logs/rate-check.md 2>&1; verdict=$?
+  echo "$(stamp) rate check: $( [ $verdict = 0 ] && echo every arm keeps its rate || { [ $verdict = 3 ] && echo AN ARM MOVES || echo incomplete; } ) (logs/rate-check.md)"
+  .venv/bin/python scripts/cluster/plan.py --final > logs/configs.txt
+fi
 echo "$(stamp) all queues finished"
 kill "$saver" 2> /dev/null
 .venv/bin/python scripts/cluster/save.py >> logs/save.log 2>&1 && echo "$(stamp) saved" || echo "$(stamp) SAVE FAILED at the end: bash scripts/cluster/start_here.sh save"

@@ -25,14 +25,18 @@ this file holds as written, with these differences:
   | 1 | 36 | Qwen3-14B, the three arms it has no result for: Top-k + Rank-1 Correction (`topk-rcorr-rank1`), Percentile Band (`band-alone`), Top-k Only (`topk-alone`) | 2.6 hours for the 12 that train; 35 minutes for the 24 that train nothing |
   | 2 | 72 + 72 | Qwen3-0.6B and Qwen3-1.7B, all six arms in the large models' recipe (names with `-clip10`) | 15 minutes and 50 minutes for the 48 a model that train; a few minutes for the rest |
   | 3 | 16 | Qwen3-8B, seeds 0 and 1 of the two arms that train nothing | 20 minutes |
-  | 4 | 56 | Qwen3-8B, repeats of reported runs (`-ck`, `-ck2`) | 1.4 hours (36 trained in the 11 December job, 12 rank-1); 20 minutes for 8 |
-  | 5 | 36 | Qwen3-14B, repeats of the 11 December runs (`-ck`) | 2.6 hours |
-  | 6 | 6 | Not part of the main table: Qwen3-8B, the three main arms at rates 1e-5 and 1e-4 (a check of the rate) | 1.4 hours |
+  | 4 | 6 | Not part of the main table: Qwen3-8B, the three main arms at rates 1e-5 and 1e-4 (the check of its rate) | 1.4 hours |
+  | 5 | 56 | Qwen3-8B, repeats of reported runs (`-ck`, `-ck2`) | 1.4 hours (36 trained in the 11 December job, 12 rank-1); 20 minutes for 8 |
+  | 6 | 36 | Qwen3-14B, repeats of the 11 December runs (`-ck`) | 2.6 hours |
 
-  About 280 GPU-hours on such cards: a day and a half on 8 of them. Rows 1 to 5 are the paper's whole main table:
+  About 280 GPU-hours on such cards: a day and a half on 8 of them. Rows 1 to 3, 5 and 6 are the paper's whole main table:
   on each of the four models, six arms on three seeds at four budgets, 72 runs a model and 288 in all, every one in
   the same recipe and every one with its weights saved. `configs/main-table/MANIFEST.json` names the run of each
   cell.
+- **The rate check reads itself.** When the queues end, `scripts/rate_check.py` writes `logs/rate-check.md` and
+  `logs/day.log` says `every arm keeps its rate` or `AN ARM MOVES`. If an arm moves, 12 runs are added to the list
+  by themselves and `status` shows them `waiting`: give the start command again, as for any runs left. Do not
+  choose or change a rate by hand.
 - **A repeat is not a mistake.** On Qwen3-8B and Qwen3-14B the reported runs were collected without their trained
   weights. Each repeat is the same config under a new name (`-ck`), run so that its checkpoint can be kept; the
   manifest's `repeats` field names the run it repeats. Do not skip one because a run with a similar name has

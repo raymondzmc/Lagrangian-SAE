@@ -466,7 +466,11 @@ def test_the_last_list_is_the_whole_main_table_in_one_recipe_and_the_instruction
     spec.loader.exec_module(plan)
     names = [c["run"]["name"] for c in plan.final()]
     cells = P.main_table()
-    assert len(cells) == 288 and len(names) == 294 and len(set(names)) == 294 and set(names[:288]) == {c["run"] for c in cells}
+    assert len(cells) == 288 and len(names) == 294 and len(set(names)) == 294
+    rate = [c["run"]["name"] for c in P.rate_check()]
+    assert set(names) - set(rate) == {c["run"] for c in cells} and names[196:202] == rate       # the search before the repeats, apart from the table
+    assert all(c["repeats"] is None for c in cells if c["run"] in names[:196]) and all(c["repeats"] for c in cells if c["run"] in names[202:])
+    assert plan.owed(ROOT / "no-such-runs") == []                                              # nothing is owed before the check has run
     assert names[:36] == [n for n in names if n.startswith("il14-") and "-ck-" not in n.replace("alone-ck-", "alone-")][:36]
     assert not [n for n in names if "distil" in n or "band-rcorr" in n]
 

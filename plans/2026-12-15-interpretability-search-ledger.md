@@ -9,13 +9,13 @@ One entry per measure per stage, newest last. Rules are in `2026-12-15-interpret
 | C1 | the module's docstring (`measures/c1_seed_agreement.py`) | — | — | descriptive |
 | C2 | written 15 Dec | — | — | supporting |
 | C3 | written 15 Dec | — | — | — |
-| C4 | not written | — | — | — |
+| C4 | dropped 16 Dec (lead author) | not run | — | — |
 | C5 | not written | — | — | — |
 | C6 | not written | — | — | check |
 | C7 | written 15 Dec | — | — | — |
 | C8 | not written | — | — | — |
 | C9 | not written | — | — | — |
-| C10 | not written | — | — | descriptive |
+| C10 | dropped 16 Dec (lead author) | Qwen3-0.6B only: no lead | — | — |
 | C11 | not written | — | — | — |
 | C12 | not run (underpowered) | — | — | — |
 
@@ -92,3 +92,22 @@ Common to the three: Qwen3-0.6B, seed 42, the discovery split; conditions `metho
 - Predicted: method above top-k with usage weights; level once layers are fixed; level with the cut-off.
 - Gate: `shuffled@128` is not above `method@128`; a random set of units scores below the units any arm uses.
 - Would refute a win: it is the layer mix (gone with fixed layer weights), or it rests on the top 1% of units by usage.
+
+### 2026-12-16, task circuits dropped (the lead author's decision, after C10's result on Qwen3-0.6B)
+
+C10 (MIB keep-frequency ranking) was run on Qwen3-0.6B with the method, top-k and the tracked cut-off at 64 and 128 a
+layer, three seeds (`runs/circuits-qwen3-0.6b/`). CMD, lower is better, seeds 42, 0, 1:
+
+| Task | Neurons a layer | Method | Top-k | Tracked cut-off |
+|---|---|---|---|---|
+| IOI | 64 | 0.154, 0.140, 0.143 | 0.121, 0.135, 0.128 | 0.122, 0.130, 0.115 |
+| IOI | 128 | 0.147, 0.140, 0.159 | 0.142, 0.150, 0.156 | 0.144, 0.153, 0.143 |
+| MCQA | 64 | 0.596, 0.657, 0.670 | 0.619, 0.550, 0.596 | 0.571, 0.524, 0.561 |
+| MCQA | 128 | 0.466, 0.571, 0.492 | 0.529, 0.552, 0.459 | 0.489, 0.451, 0.489 |
+
+The method is behind both baselines on IOI at 64 in every seed and level at 128; the lead on IOI seen on Qwen2.5-0.5B
+does not carry over. On this result the lead author dropped the task-circuit measures: C10 is not run on Qwen3-1.7B,
+and C4 (circuit size inside the sparse model, on the same two tasks) is not run. Both stay in the final table with
+this note. The search goes on with the output-centric measures (C2, C3, C7, C8, C9, C11) and the judged input-side
+score that the fallback rests on (C5, with C6 as its check). This decision was made after C10's result and before any
+result of C4.

@@ -410,7 +410,7 @@ SAVED = (("alone", "Top-k Only"), ("tuned", "Top-k + Correction"), ("rank1", "To
 
 def saved() -> None:
     """Where each reported run's trained weights are. A run collected without them was run again from its own
-    config under a ``-ck`` name (``scripts/derive_saved.py``); the repeat differs from the first run in the card it
+    config under a ``-ck`` name (``lsae.experiments.published.main_cell``); the repeat differs from the first run in the card it
     ran on, and its test KL at exactly K is set beside the first run's."""
     print(f"### Saved weights of the reported runs, {P.MODEL[TEST]}\n")
     print("A checkpoint is `runs/<run>/checkpoint.pt` on the lead author's machine and loads with `lsae.run.load_run(\"runs/<run>\")`. "

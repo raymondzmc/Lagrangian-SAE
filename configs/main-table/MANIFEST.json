@@ -1,0 +1,2594 @@
+[
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il06-topk-alone-ck-clip10-K896-s42",
+  "repeats": null,
+  "path": "runs/il06-topk-alone-ck-clip10-K896-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il06-topk-alone-ck-clip10-K896-s0",
+  "repeats": null,
+  "path": "runs/il06-topk-alone-ck-clip10-K896-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il06-topk-alone-ck-clip10-K896-s1",
+  "repeats": null,
+  "path": "runs/il06-topk-alone-ck-clip10-K896-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il06-topk-alone-ck-clip10-K1792-s42",
+  "repeats": null,
+  "path": "runs/il06-topk-alone-ck-clip10-K1792-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il06-topk-alone-ck-clip10-K1792-s0",
+  "repeats": null,
+  "path": "runs/il06-topk-alone-ck-clip10-K1792-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il06-topk-alone-ck-clip10-K1792-s1",
+  "repeats": null,
+  "path": "runs/il06-topk-alone-ck-clip10-K1792-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il06-topk-alone-ck-clip10-K3584-s42",
+  "repeats": null,
+  "path": "runs/il06-topk-alone-ck-clip10-K3584-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il06-topk-alone-ck-clip10-K3584-s0",
+  "repeats": null,
+  "path": "runs/il06-topk-alone-ck-clip10-K3584-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il06-topk-alone-ck-clip10-K3584-s1",
+  "repeats": null,
+  "path": "runs/il06-topk-alone-ck-clip10-K3584-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il06-topk-alone-ck-clip10-K7168-s42",
+  "repeats": null,
+  "path": "runs/il06-topk-alone-ck-clip10-K7168-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il06-topk-alone-ck-clip10-K7168-s0",
+  "repeats": null,
+  "path": "runs/il06-topk-alone-ck-clip10-K7168-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il06-topk-alone-ck-clip10-K7168-s1",
+  "repeats": null,
+  "path": "runs/il06-topk-alone-ck-clip10-K7168-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K896-s42",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K896-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K896-s0",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K896-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K896-s1",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K896-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K1792-s42",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K1792-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K1792-s0",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K1792-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K1792-s1",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K1792-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K3584-s42",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K3584-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K3584-s0",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K3584-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K3584-s1",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K3584-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K7168-s42",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K7168-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K7168-s0",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K7168-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K7168-s1",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-fresh-b1-lr0.0001-clip10-K7168-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K896-s42",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K896-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K896-s0",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K896-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K896-s1",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K896-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K1792-s42",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K1792-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K1792-s0",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K1792-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K1792-s1",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K1792-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K3584-s42",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K3584-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K3584-s0",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K3584-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K3584-s1",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K3584-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K7168-s42",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K7168-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K7168-s0",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K7168-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K7168-s1",
+  "repeats": null,
+  "path": "runs/il06-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K7168-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il06-band-alone-clip10-K896-s42",
+  "repeats": null,
+  "path": "runs/il06-band-alone-clip10-K896-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il06-band-alone-clip10-K896-s0",
+  "repeats": null,
+  "path": "runs/il06-band-alone-clip10-K896-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il06-band-alone-clip10-K896-s1",
+  "repeats": null,
+  "path": "runs/il06-band-alone-clip10-K896-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il06-band-alone-clip10-K1792-s42",
+  "repeats": null,
+  "path": "runs/il06-band-alone-clip10-K1792-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il06-band-alone-clip10-K1792-s0",
+  "repeats": null,
+  "path": "runs/il06-band-alone-clip10-K1792-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il06-band-alone-clip10-K1792-s1",
+  "repeats": null,
+  "path": "runs/il06-band-alone-clip10-K1792-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il06-band-alone-clip10-K3584-s42",
+  "repeats": null,
+  "path": "runs/il06-band-alone-clip10-K3584-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il06-band-alone-clip10-K3584-s0",
+  "repeats": null,
+  "path": "runs/il06-band-alone-clip10-K3584-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il06-band-alone-clip10-K3584-s1",
+  "repeats": null,
+  "path": "runs/il06-band-alone-clip10-K3584-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il06-band-alone-clip10-K7168-s42",
+  "repeats": null,
+  "path": "runs/il06-band-alone-clip10-K7168-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il06-band-alone-clip10-K7168-s0",
+  "repeats": null,
+  "path": "runs/il06-band-alone-clip10-K7168-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il06-band-alone-clip10-K7168-s1",
+  "repeats": null,
+  "path": "runs/il06-band-alone-clip10-K7168-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K896-s42",
+  "repeats": null,
+  "path": "runs/il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K896-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K896-s0",
+  "repeats": null,
+  "path": "runs/il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K896-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K896-s1",
+  "repeats": null,
+  "path": "runs/il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K896-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K1792-s42",
+  "repeats": null,
+  "path": "runs/il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K1792-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K1792-s0",
+  "repeats": null,
+  "path": "runs/il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K1792-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K1792-s1",
+  "repeats": null,
+  "path": "runs/il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K1792-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il06-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K3584-s42",
+  "repeats": null,
+  "path": "runs/il06-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K3584-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il06-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K3584-s0",
+  "repeats": null,
+  "path": "runs/il06-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K3584-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il06-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K3584-s1",
+  "repeats": null,
+  "path": "runs/il06-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K3584-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K7168-s42",
+  "repeats": null,
+  "path": "runs/il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K7168-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K7168-s0",
+  "repeats": null,
+  "path": "runs/il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K7168-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K7168-s1",
+  "repeats": null,
+  "path": "runs/il06-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K7168-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K896-s42",
+  "repeats": null,
+  "path": "runs/il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K896-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K896-s0",
+  "repeats": null,
+  "path": "runs/il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K896-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K896-s1",
+  "repeats": null,
+  "path": "runs/il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K896-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K1792-s42",
+  "repeats": null,
+  "path": "runs/il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K1792-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K1792-s0",
+  "repeats": null,
+  "path": "runs/il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K1792-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K1792-s1",
+  "repeats": null,
+  "path": "runs/il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K1792-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K3584-s42",
+  "repeats": null,
+  "path": "runs/il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K3584-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K3584-s0",
+  "repeats": null,
+  "path": "runs/il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K3584-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K3584-s1",
+  "repeats": null,
+  "path": "runs/il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K3584-s1"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K7168-s42",
+  "repeats": null,
+  "path": "runs/il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K7168-s42"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K7168-s0",
+  "repeats": null,
+  "path": "runs/il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K7168-s0"
+ },
+ {
+  "model": "Qwen3-0.6B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K7168-s1",
+  "repeats": null,
+  "path": "runs/il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K7168-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il17-topk-alone-ck-clip10-K896-s42",
+  "repeats": null,
+  "path": "runs/il17-topk-alone-ck-clip10-K896-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il17-topk-alone-ck-clip10-K896-s0",
+  "repeats": null,
+  "path": "runs/il17-topk-alone-ck-clip10-K896-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il17-topk-alone-ck-clip10-K896-s1",
+  "repeats": null,
+  "path": "runs/il17-topk-alone-ck-clip10-K896-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il17-topk-alone-ck-clip10-K1792-s42",
+  "repeats": null,
+  "path": "runs/il17-topk-alone-ck-clip10-K1792-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il17-topk-alone-ck-clip10-K1792-s0",
+  "repeats": null,
+  "path": "runs/il17-topk-alone-ck-clip10-K1792-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il17-topk-alone-ck-clip10-K1792-s1",
+  "repeats": null,
+  "path": "runs/il17-topk-alone-ck-clip10-K1792-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il17-topk-alone-ck-clip10-K3584-s42",
+  "repeats": null,
+  "path": "runs/il17-topk-alone-ck-clip10-K3584-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il17-topk-alone-ck-clip10-K3584-s0",
+  "repeats": null,
+  "path": "runs/il17-topk-alone-ck-clip10-K3584-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il17-topk-alone-ck-clip10-K3584-s1",
+  "repeats": null,
+  "path": "runs/il17-topk-alone-ck-clip10-K3584-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il17-topk-alone-ck-clip10-K7168-s42",
+  "repeats": null,
+  "path": "runs/il17-topk-alone-ck-clip10-K7168-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il17-topk-alone-ck-clip10-K7168-s0",
+  "repeats": null,
+  "path": "runs/il17-topk-alone-ck-clip10-K7168-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il17-topk-alone-ck-clip10-K7168-s1",
+  "repeats": null,
+  "path": "runs/il17-topk-alone-ck-clip10-K7168-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il17-topk-rcorr-fresh-b1-lr0.0001-clip10-K896-s42",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-fresh-b1-lr0.0001-clip10-K896-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il17-topk-rcorr-fresh-b1-lr0.0001-clip10-K896-s0",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-fresh-b1-lr0.0001-clip10-K896-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il17-topk-rcorr-fresh-b1-lr0.0001-clip10-K896-s1",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-fresh-b1-lr0.0001-clip10-K896-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il17-topk-rcorr-fresh-b1-lr0.0001-clip10-K1792-s42",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-fresh-b1-lr0.0001-clip10-K1792-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il17-topk-rcorr-fresh-b1-lr0.0001-clip10-K1792-s0",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-fresh-b1-lr0.0001-clip10-K1792-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il17-topk-rcorr-fresh-b1-lr0.0001-clip10-K1792-s1",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-fresh-b1-lr0.0001-clip10-K1792-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il17-topk-rcorr-fresh-b1-lr3e-05-clip10-K3584-s42",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-fresh-b1-lr3e-05-clip10-K3584-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il17-topk-rcorr-fresh-b1-lr3e-05-clip10-K3584-s0",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-fresh-b1-lr3e-05-clip10-K3584-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il17-topk-rcorr-fresh-b1-lr3e-05-clip10-K3584-s1",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-fresh-b1-lr3e-05-clip10-K3584-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il17-topk-rcorr-fresh-b1-lr3e-05-clip10-K7168-s42",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-fresh-b1-lr3e-05-clip10-K7168-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il17-topk-rcorr-fresh-b1-lr3e-05-clip10-K7168-s0",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-fresh-b1-lr3e-05-clip10-K7168-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il17-topk-rcorr-fresh-b1-lr3e-05-clip10-K7168-s1",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-fresh-b1-lr3e-05-clip10-K7168-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il17-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K896-s42",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K896-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il17-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K896-s0",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K896-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il17-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K896-s1",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K896-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il17-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K1792-s42",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K1792-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il17-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K1792-s0",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K1792-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il17-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K1792-s1",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-rank1-fresh-b1-lr0.0001-clip10-K1792-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il17-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K3584-s42",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K3584-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il17-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K3584-s0",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K3584-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il17-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K3584-s1",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K3584-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il17-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K7168-s42",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K7168-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il17-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K7168-s0",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K7168-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il17-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K7168-s1",
+  "repeats": null,
+  "path": "runs/il17-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K7168-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il17-band-alone-clip10-K896-s42",
+  "repeats": null,
+  "path": "runs/il17-band-alone-clip10-K896-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il17-band-alone-clip10-K896-s0",
+  "repeats": null,
+  "path": "runs/il17-band-alone-clip10-K896-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il17-band-alone-clip10-K896-s1",
+  "repeats": null,
+  "path": "runs/il17-band-alone-clip10-K896-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il17-band-alone-clip10-K1792-s42",
+  "repeats": null,
+  "path": "runs/il17-band-alone-clip10-K1792-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il17-band-alone-clip10-K1792-s0",
+  "repeats": null,
+  "path": "runs/il17-band-alone-clip10-K1792-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il17-band-alone-clip10-K1792-s1",
+  "repeats": null,
+  "path": "runs/il17-band-alone-clip10-K1792-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il17-band-alone-clip10-K3584-s42",
+  "repeats": null,
+  "path": "runs/il17-band-alone-clip10-K3584-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il17-band-alone-clip10-K3584-s0",
+  "repeats": null,
+  "path": "runs/il17-band-alone-clip10-K3584-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il17-band-alone-clip10-K3584-s1",
+  "repeats": null,
+  "path": "runs/il17-band-alone-clip10-K3584-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il17-band-alone-clip10-K7168-s42",
+  "repeats": null,
+  "path": "runs/il17-band-alone-clip10-K7168-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il17-band-alone-clip10-K7168-s0",
+  "repeats": null,
+  "path": "runs/il17-band-alone-clip10-K7168-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il17-band-alone-clip10-K7168-s1",
+  "repeats": null,
+  "path": "runs/il17-band-alone-clip10-K7168-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il17-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K896-s42",
+  "repeats": null,
+  "path": "runs/il17-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K896-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il17-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K896-s0",
+  "repeats": null,
+  "path": "runs/il17-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K896-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il17-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K896-s1",
+  "repeats": null,
+  "path": "runs/il17-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K896-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il17-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K1792-s42",
+  "repeats": null,
+  "path": "runs/il17-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K1792-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il17-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K1792-s0",
+  "repeats": null,
+  "path": "runs/il17-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K1792-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il17-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K1792-s1",
+  "repeats": null,
+  "path": "runs/il17-cutoff-track-rcorr-fresh-b1-lr0.0001-clip10-K1792-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il17-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K3584-s42",
+  "repeats": null,
+  "path": "runs/il17-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K3584-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il17-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K3584-s0",
+  "repeats": null,
+  "path": "runs/il17-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K3584-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il17-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K3584-s1",
+  "repeats": null,
+  "path": "runs/il17-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K3584-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il17-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K7168-s42",
+  "repeats": null,
+  "path": "runs/il17-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K7168-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il17-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K7168-s0",
+  "repeats": null,
+  "path": "runs/il17-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K7168-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il17-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K7168-s1",
+  "repeats": null,
+  "path": "runs/il17-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K7168-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K896-s42",
+  "repeats": null,
+  "path": "runs/il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K896-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K896-s0",
+  "repeats": null,
+  "path": "runs/il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K896-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K896-s1",
+  "repeats": null,
+  "path": "runs/il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K896-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K1792-s42",
+  "repeats": null,
+  "path": "runs/il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K1792-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K1792-s0",
+  "repeats": null,
+  "path": "runs/il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K1792-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K1792-s1",
+  "repeats": null,
+  "path": "runs/il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K1792-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K3584-s42",
+  "repeats": null,
+  "path": "runs/il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K3584-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K3584-s0",
+  "repeats": null,
+  "path": "runs/il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K3584-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K3584-s1",
+  "repeats": null,
+  "path": "runs/il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K3584-s1"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K7168-s42",
+  "repeats": null,
+  "path": "runs/il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K7168-s42"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K7168-s0",
+  "repeats": null,
+  "path": "runs/il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K7168-s0"
+ },
+ {
+  "model": "Qwen3-1.7B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K7168-s1",
+  "repeats": null,
+  "path": "runs/il17-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K7168-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il8-topk-alone-ck2-K1152-s42",
+  "repeats": "il8-topk-alone-ck-K1152-s42",
+  "path": "runs/il8-topk-alone-ck2-K1152-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il8-topk-alone-ck-K1152-s0",
+  "repeats": null,
+  "path": "runs/il8-topk-alone-ck-K1152-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il8-topk-alone-ck-K1152-s1",
+  "repeats": null,
+  "path": "runs/il8-topk-alone-ck-K1152-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il8-topk-alone-ck2-K2304-s42",
+  "repeats": "il8-topk-alone-ck-K2304-s42",
+  "path": "runs/il8-topk-alone-ck2-K2304-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il8-topk-alone-ck-K2304-s0",
+  "repeats": null,
+  "path": "runs/il8-topk-alone-ck-K2304-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il8-topk-alone-ck-K2304-s1",
+  "repeats": null,
+  "path": "runs/il8-topk-alone-ck-K2304-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il8-topk-alone-ck2-K4608-s42",
+  "repeats": "il8-topk-alone-ck-K4608-s42",
+  "path": "runs/il8-topk-alone-ck2-K4608-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il8-topk-alone-ck-K4608-s0",
+  "repeats": null,
+  "path": "runs/il8-topk-alone-ck-K4608-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il8-topk-alone-ck-K4608-s1",
+  "repeats": null,
+  "path": "runs/il8-topk-alone-ck-K4608-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il8-topk-alone-ck2-K9216-s42",
+  "repeats": "il8-topk-alone-ck-K9216-s42",
+  "path": "runs/il8-topk-alone-ck2-K9216-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il8-topk-alone-ck-K9216-s0",
+  "repeats": null,
+  "path": "runs/il8-topk-alone-ck-K9216-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il8-topk-alone-ck-K9216-s1",
+  "repeats": null,
+  "path": "runs/il8-topk-alone-ck-K9216-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K1152-s42",
+  "repeats": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-K1152-s42",
+  "path": "runs/il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K1152-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K1152-s0",
+  "repeats": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-K1152-s0",
+  "path": "runs/il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K1152-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K1152-s1",
+  "repeats": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-K1152-s1",
+  "path": "runs/il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K1152-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K2304-s42",
+  "repeats": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-K2304-s42",
+  "path": "runs/il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K2304-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K2304-s0",
+  "repeats": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-K2304-s0",
+  "path": "runs/il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K2304-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K2304-s1",
+  "repeats": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-K2304-s1",
+  "path": "runs/il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K2304-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K4608-s42",
+  "repeats": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-K4608-s42",
+  "path": "runs/il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K4608-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K4608-s0",
+  "repeats": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-K4608-s0",
+  "path": "runs/il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K4608-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K4608-s1",
+  "repeats": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-K4608-s1",
+  "path": "runs/il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K4608-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K9216-s42",
+  "repeats": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-K9216-s42",
+  "path": "runs/il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K9216-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K9216-s0",
+  "repeats": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-K9216-s0",
+  "path": "runs/il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K9216-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K9216-s1",
+  "repeats": "il8-topk-rcorr-fresh-b1-lr3e-05-clip10-K9216-s1",
+  "path": "runs/il8-topk-rcorr-fresh-b1-lr3e-05-clip10-ck-K9216-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K1152-s42",
+  "repeats": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K1152-s42",
+  "path": "runs/il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K1152-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K1152-s0",
+  "repeats": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K1152-s0",
+  "path": "runs/il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K1152-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K1152-s1",
+  "repeats": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K1152-s1",
+  "path": "runs/il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K1152-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K2304-s42",
+  "repeats": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K2304-s42",
+  "path": "runs/il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K2304-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K2304-s0",
+  "repeats": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K2304-s0",
+  "path": "runs/il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K2304-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K2304-s1",
+  "repeats": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K2304-s1",
+  "path": "runs/il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K2304-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K4608-s42",
+  "repeats": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K4608-s42",
+  "path": "runs/il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K4608-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K4608-s0",
+  "repeats": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K4608-s0",
+  "path": "runs/il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K4608-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K4608-s1",
+  "repeats": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K4608-s1",
+  "path": "runs/il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K4608-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K9216-s42",
+  "repeats": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K9216-s42",
+  "path": "runs/il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K9216-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K9216-s0",
+  "repeats": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K9216-s0",
+  "path": "runs/il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K9216-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K9216-s1",
+  "repeats": "il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-K9216-s1",
+  "path": "runs/il8-topk-rcorr-rank1-fresh-b1-lr3e-05-clip10-ck-K9216-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il8-band-alone-ck-K1152-s42",
+  "repeats": "il8-band-alone-K1152-s42",
+  "path": "runs/il8-band-alone-ck-K1152-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il8-band-alone-K1152-s0",
+  "repeats": null,
+  "path": "runs/il8-band-alone-K1152-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il8-band-alone-K1152-s1",
+  "repeats": null,
+  "path": "runs/il8-band-alone-K1152-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il8-band-alone-ck-K2304-s42",
+  "repeats": "il8-band-alone-K2304-s42",
+  "path": "runs/il8-band-alone-ck-K2304-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il8-band-alone-K2304-s0",
+  "repeats": null,
+  "path": "runs/il8-band-alone-K2304-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il8-band-alone-K2304-s1",
+  "repeats": null,
+  "path": "runs/il8-band-alone-K2304-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il8-band-alone-ck-K4608-s42",
+  "repeats": "il8-band-alone-K4608-s42",
+  "path": "runs/il8-band-alone-ck-K4608-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il8-band-alone-K4608-s0",
+  "repeats": null,
+  "path": "runs/il8-band-alone-K4608-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il8-band-alone-K4608-s1",
+  "repeats": null,
+  "path": "runs/il8-band-alone-K4608-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il8-band-alone-ck-K9216-s42",
+  "repeats": "il8-band-alone-K9216-s42",
+  "path": "runs/il8-band-alone-ck-K9216-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il8-band-alone-K9216-s0",
+  "repeats": null,
+  "path": "runs/il8-band-alone-K9216-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il8-band-alone-K9216-s1",
+  "repeats": null,
+  "path": "runs/il8-band-alone-K9216-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K1152-s42",
+  "repeats": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K1152-s42",
+  "path": "runs/il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K1152-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K1152-s0",
+  "repeats": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K1152-s0",
+  "path": "runs/il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K1152-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K1152-s1",
+  "repeats": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K1152-s1",
+  "path": "runs/il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K1152-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K2304-s42",
+  "repeats": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K2304-s42",
+  "path": "runs/il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K2304-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K2304-s0",
+  "repeats": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K2304-s0",
+  "path": "runs/il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K2304-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K2304-s1",
+  "repeats": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K2304-s1",
+  "path": "runs/il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K2304-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K4608-s42",
+  "repeats": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K4608-s42",
+  "path": "runs/il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K4608-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K4608-s0",
+  "repeats": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K4608-s0",
+  "path": "runs/il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K4608-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K4608-s1",
+  "repeats": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K4608-s1",
+  "path": "runs/il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K4608-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K9216-s42",
+  "repeats": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K9216-s42",
+  "path": "runs/il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K9216-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K9216-s0",
+  "repeats": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K9216-s0",
+  "path": "runs/il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K9216-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K9216-s1",
+  "repeats": "il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-K9216-s1",
+  "path": "runs/il8-cutoff-track-rcorr-fresh-b1-lr3e-05-clip10-ck-K9216-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K1152-s42",
+  "repeats": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K1152-s42",
+  "path": "runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K1152-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K1152-s0",
+  "repeats": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K1152-s0",
+  "path": "runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K1152-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K1152-s1",
+  "repeats": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K1152-s1",
+  "path": "runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K1152-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K2304-s42",
+  "repeats": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K2304-s42",
+  "path": "runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K2304-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K2304-s0",
+  "repeats": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K2304-s0",
+  "path": "runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K2304-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K2304-s1",
+  "repeats": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K2304-s1",
+  "path": "runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K2304-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K4608-s42",
+  "repeats": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K4608-s42",
+  "path": "runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K4608-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K4608-s0",
+  "repeats": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K4608-s0",
+  "path": "runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K4608-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K4608-s1",
+  "repeats": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K4608-s1",
+  "path": "runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K4608-s1"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K9216-s42",
+  "repeats": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K9216-s42",
+  "path": "runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K9216-s42"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K9216-s0",
+  "repeats": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K9216-s0",
+  "path": "runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K9216-s0"
+ },
+ {
+  "model": "Qwen3-8B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K9216-s1",
+  "repeats": "il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-K9216-s1",
+  "path": "runs/il8-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr3e-05-clip10-ck-K9216-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il14-topk-alone-ck-K1280-s42",
+  "repeats": null,
+  "path": "runs/il14-topk-alone-ck-K1280-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il14-topk-alone-ck-K1280-s0",
+  "repeats": null,
+  "path": "runs/il14-topk-alone-ck-K1280-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il14-topk-alone-ck-K1280-s1",
+  "repeats": null,
+  "path": "runs/il14-topk-alone-ck-K1280-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il14-topk-alone-ck-K2560-s42",
+  "repeats": null,
+  "path": "runs/il14-topk-alone-ck-K2560-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il14-topk-alone-ck-K2560-s0",
+  "repeats": null,
+  "path": "runs/il14-topk-alone-ck-K2560-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il14-topk-alone-ck-K2560-s1",
+  "repeats": null,
+  "path": "runs/il14-topk-alone-ck-K2560-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il14-topk-alone-ck-K5120-s42",
+  "repeats": null,
+  "path": "runs/il14-topk-alone-ck-K5120-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il14-topk-alone-ck-K5120-s0",
+  "repeats": null,
+  "path": "runs/il14-topk-alone-ck-K5120-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il14-topk-alone-ck-K5120-s1",
+  "repeats": null,
+  "path": "runs/il14-topk-alone-ck-K5120-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il14-topk-alone-ck-K10240-s42",
+  "repeats": null,
+  "path": "runs/il14-topk-alone-ck-K10240-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il14-topk-alone-ck-K10240-s0",
+  "repeats": null,
+  "path": "runs/il14-topk-alone-ck-K10240-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k Only",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il14-topk-alone-ck-K10240-s1",
+  "repeats": null,
+  "path": "runs/il14-topk-alone-ck-K10240-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K1280-s42",
+  "repeats": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K1280-s42",
+  "path": "runs/il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K1280-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K1280-s0",
+  "repeats": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K1280-s0",
+  "path": "runs/il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K1280-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K1280-s1",
+  "repeats": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K1280-s1",
+  "path": "runs/il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K1280-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K2560-s42",
+  "repeats": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K2560-s42",
+  "path": "runs/il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K2560-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K2560-s0",
+  "repeats": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K2560-s0",
+  "path": "runs/il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K2560-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K2560-s1",
+  "repeats": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K2560-s1",
+  "path": "runs/il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K2560-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K5120-s42",
+  "repeats": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K5120-s42",
+  "path": "runs/il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K5120-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K5120-s0",
+  "repeats": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K5120-s0",
+  "path": "runs/il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K5120-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K5120-s1",
+  "repeats": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K5120-s1",
+  "path": "runs/il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K5120-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K10240-s42",
+  "repeats": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K10240-s42",
+  "path": "runs/il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K10240-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K10240-s0",
+  "repeats": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K10240-s0",
+  "path": "runs/il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K10240-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Correction",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K10240-s1",
+  "repeats": "il14-topk-rcorr-fresh-b1-lr2e-05-clip10-K10240-s1",
+  "path": "runs/il14-topk-rcorr-fresh-b1-lr2e-05-clip10-ck-K10240-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K1280-s42",
+  "repeats": null,
+  "path": "runs/il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K1280-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K1280-s0",
+  "repeats": null,
+  "path": "runs/il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K1280-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K1280-s1",
+  "repeats": null,
+  "path": "runs/il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K1280-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K2560-s42",
+  "repeats": null,
+  "path": "runs/il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K2560-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K2560-s0",
+  "repeats": null,
+  "path": "runs/il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K2560-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K2560-s1",
+  "repeats": null,
+  "path": "runs/il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K2560-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K5120-s42",
+  "repeats": null,
+  "path": "runs/il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K5120-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K5120-s0",
+  "repeats": null,
+  "path": "runs/il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K5120-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K5120-s1",
+  "repeats": null,
+  "path": "runs/il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K5120-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K10240-s42",
+  "repeats": null,
+  "path": "runs/il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K10240-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K10240-s0",
+  "repeats": null,
+  "path": "runs/il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K10240-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Top-k + Rank-1 Correction",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K10240-s1",
+  "repeats": null,
+  "path": "runs/il14-topk-rcorr-rank1-fresh-b1-lr2e-05-clip10-K10240-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il14-band-alone-K1280-s42",
+  "repeats": null,
+  "path": "runs/il14-band-alone-K1280-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il14-band-alone-K1280-s0",
+  "repeats": null,
+  "path": "runs/il14-band-alone-K1280-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il14-band-alone-K1280-s1",
+  "repeats": null,
+  "path": "runs/il14-band-alone-K1280-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il14-band-alone-K2560-s42",
+  "repeats": null,
+  "path": "runs/il14-band-alone-K2560-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il14-band-alone-K2560-s0",
+  "repeats": null,
+  "path": "runs/il14-band-alone-K2560-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il14-band-alone-K2560-s1",
+  "repeats": null,
+  "path": "runs/il14-band-alone-K2560-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il14-band-alone-K5120-s42",
+  "repeats": null,
+  "path": "runs/il14-band-alone-K5120-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il14-band-alone-K5120-s0",
+  "repeats": null,
+  "path": "runs/il14-band-alone-K5120-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il14-band-alone-K5120-s1",
+  "repeats": null,
+  "path": "runs/il14-band-alone-K5120-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il14-band-alone-K10240-s42",
+  "repeats": null,
+  "path": "runs/il14-band-alone-K10240-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il14-band-alone-K10240-s0",
+  "repeats": null,
+  "path": "runs/il14-band-alone-K10240-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Percentile Band",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il14-band-alone-K10240-s1",
+  "repeats": null,
+  "path": "runs/il14-band-alone-K10240-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K1280-s42",
+  "repeats": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K1280-s42",
+  "path": "runs/il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K1280-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K1280-s0",
+  "repeats": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K1280-s0",
+  "path": "runs/il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K1280-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K1280-s1",
+  "repeats": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K1280-s1",
+  "path": "runs/il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K1280-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K2560-s42",
+  "repeats": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K2560-s42",
+  "path": "runs/il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K2560-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K2560-s0",
+  "repeats": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K2560-s0",
+  "path": "runs/il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K2560-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K2560-s1",
+  "repeats": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K2560-s1",
+  "path": "runs/il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K2560-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K5120-s42",
+  "repeats": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K5120-s42",
+  "path": "runs/il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K5120-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K5120-s0",
+  "repeats": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K5120-s0",
+  "path": "runs/il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K5120-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K5120-s1",
+  "repeats": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K5120-s1",
+  "path": "runs/il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K5120-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K10240-s42",
+  "repeats": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K10240-s42",
+  "path": "runs/il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K10240-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K10240-s0",
+  "repeats": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K10240-s0",
+  "path": "runs/il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K10240-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Tracked Cut-off",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K10240-s1",
+  "repeats": "il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-K10240-s1",
+  "path": "runs/il14-cutoff-track-rcorr-fresh-b1-lr2e-05-clip10-ck-K10240-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 32,
+  "seed": 42,
+  "run": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K1280-s42",
+  "repeats": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K1280-s42",
+  "path": "runs/il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K1280-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 32,
+  "seed": 0,
+  "run": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K1280-s0",
+  "repeats": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K1280-s0",
+  "path": "runs/il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K1280-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 32,
+  "seed": 1,
+  "run": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K1280-s1",
+  "repeats": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K1280-s1",
+  "path": "runs/il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K1280-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 64,
+  "seed": 42,
+  "run": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K2560-s42",
+  "repeats": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K2560-s42",
+  "path": "runs/il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K2560-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 64,
+  "seed": 0,
+  "run": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K2560-s0",
+  "repeats": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K2560-s0",
+  "path": "runs/il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K2560-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 64,
+  "seed": 1,
+  "run": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K2560-s1",
+  "repeats": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K2560-s1",
+  "path": "runs/il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K2560-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 128,
+  "seed": 42,
+  "run": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K5120-s42",
+  "repeats": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K5120-s42",
+  "path": "runs/il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K5120-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 128,
+  "seed": 0,
+  "run": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K5120-s0",
+  "repeats": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K5120-s0",
+  "path": "runs/il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K5120-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 128,
+  "seed": 1,
+  "run": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K5120-s1",
+  "repeats": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K5120-s1",
+  "path": "runs/il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K5120-s1"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 256,
+  "seed": 42,
+  "run": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K10240-s42",
+  "repeats": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K10240-s42",
+  "path": "runs/il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K10240-s42"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 256,
+  "seed": 0,
+  "run": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K10240-s0",
+  "repeats": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K10240-s0",
+  "path": "runs/il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K10240-s0"
+ },
+ {
+  "model": "Qwen3-14B",
+  "name": "Lagrangian Mask",
+  "neurons_a_layer": 256,
+  "seed": 1,
+  "run": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K10240-s1",
+  "repeats": "il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-K10240-s1",
+  "path": "runs/il14-joint-cut-track-bw0.5-thr0.005-fresh-b1-corr2e-05-clip10-ck-K10240-s1"
+ }
+]

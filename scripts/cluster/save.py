@@ -32,7 +32,7 @@ def token() -> str:
 
 
 PATTERNS = ["runs/il8-*/**", "runs/il14-*/**", "runs/il06-*/**", "runs/il17-*/**", "logs/**", "configs/cluster/**", "configs/cluster-check/**",
-            "configs/cluster2/**", "configs/cluster2-check/**", "configs/cluster2-final/**", "configs/saved-models/**"]
+            "configs/cluster2/**", "configs/cluster2-check/**", "configs/cluster2-final/**", "configs/main-table/**"]
 IGNORED = ["**/snapshots/**", "**/checkpoint.pt", "logs/day.alive"]
 
 

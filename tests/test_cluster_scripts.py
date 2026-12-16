@@ -1,6 +1,7 @@
 """The cluster's entry script, scripts/cluster/start_here.sh, run with stand-ins for the GPU tools and for the script
 that does the work: what it starts, in which order, and what it refuses. No GPU, container or network is used."""
 
+import sys
 import os
 import shutil
 import stat
@@ -451,57 +452,60 @@ def test_the_instruction_names_only_commands_and_files_that_exist():
     assert (ROOT / "scripts" / "cluster" / "CLAUDE.md").read_text().count("scripts/cluster/README.md") >= 1
 
 
-def test_the_last_list_is_every_missing_model_of_the_paper_once_and_the_instruction_says_how_many():
-    """plan.py --final: the published baselines on Qwen3-14B, Qwen3-8B's rate check, and one repeat of every reported
-    run whose trained weights were not kept; each config is valid, no name is used twice, none is a run that has
-    already been removed from the paper, and the README promises the number the plan lists."""
+def test_the_last_list_is_the_whole_main_table_in_one_recipe_and_the_instruction_says_how_many():
+    """plan.py --final: 4 models x 6 arms x 4 budgets x 3 seeds, then the rate check. Every config is valid and starts
+    from nothing; within an arm the models differ only in what a model forces (name, sizes, how 4 contexts an update
+    are split, the rate); the committed configs and manifest are the builder's; the README promises the plan's count."""
     import importlib.util
     import json
-    import re
-    import sys
+    import yaml
     from lsae.config import RunConfig
+    from lsae.experiments import published as P
     spec = importlib.util.spec_from_file_location("cluster_plan", ROOT / "scripts" / "cluster" / "plan.py")
     plan = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(plan)
-    runs = plan.final()
-    names = [c["run"]["name"] for c in runs]
-    assert len(set(names)) == len(names)
-    for c in runs:
-        RunConfig.model_validate(c)
-        assert c["run"].get("init_from") is None
-    assert not [n for n in names if "distil" in n or "band-rcorr" in n or "band-track" in n]
-    sources = json.loads((ROOT / "configs" / "saved-models" / "SOURCES.json").read_text())
-    repeats = [n for n in names if n in sources]
-    assert len(repeats) == len(sources) and all("-ck-" in n or "-ck2-" in n for n in repeats)
-    new14 = [n for n in names if n.startswith("il14-") and n not in sources]
-    assert len(new14) == 36 and names[:36] == new14                                  # the new results first
-    seeds = [n for n in names if not n.startswith("il14-") and n not in sources and "alone" in n]
-    assert len(seeds) == 48 and names[36:84] == seeds and all(n.endswith(("-s0", "-s1")) for n in seeds)
-    rate = [n for n in names if n.startswith("il8-") and n not in sources and "alone" not in n]
-    assert len(rate) == 6 and names[-6:] == rate                                     # the search is last, apart from the main table
-    # with the list, every arm of the main table has three seeds at four budgets on every model: 72 runs a model
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import published_tables as T
-    from lsae.experiments import published as P
-    for test in P.TESTS:
-        T.use(test)
-        cells = [(arm, count, seed) for arm, _ in T.SAVED for count in P.COUNTS for seed in P.SEEDS]
-        assert len(cells) == 72
-        for arm, count, seed in cells:      # the cells no run exists for yet are in the list under the name the tables read
-            if (arm in ("alone", "band") and (seed != 42 or test == "il14")) or (arm == "rank1" and test == "il14"):
-                assert any(n in names for n in T.names(arm, count, seed)), (test, arm, count, seed)
-    assert sum(n.startswith("il14-") for n in repeats) == 36 and sum(n.startswith("il8-") for n in repeats) == 36
+    names = [c["run"]["name"] for c in plan.final()]
+    cells = P.main_table()
+    assert len(cells) == 288 and len(names) == 294 and len(set(names)) == 294 and set(names[:288]) == {c["run"] for c in cells}
+    assert names[:36] == [n for n in names if n.startswith("il14-") and "-ck-" not in n.replace("alone-ck-", "alone-")][:36]
+    assert not [n for n in names if "distil" in n or "band-rcorr" in n]
+
+    def flat(x, path=""):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                yield from flat(v, f"{path}.{k}" if path else k)
+        else:
+            yield path, str(x)
+
+    forced = {"model.name", "run.name", "run.arm", "run.test", "run.seed", "data.order_seed", "data.batch_contexts", "eval.batch_contexts",
+              "optim.accumulate", "trainable.calibration_batches", "log.probe.rows", "optim.lr", "trainable.correction_lr",
+              "trainable.mask.k", "trainable.mask.initial_active", "eval.matched.target_l0", "objective.terms"}
+    resolved = {}
+    for c in cells:
+        config = RunConfig.model_validate(c["config"])
+        assert config.run.init_from is None
+        resolved[c["test"], c["arm"], c["neurons_a_layer"], c["seed"]] = dict(flat(config.model_dump()))
+        assert yaml.safe_load((ROOT / "configs" / "main-table" / f"{c['run']}.yaml").read_text()) == c["config"]
+        r = resolved[c["test"], c["arm"], c["neurons_a_layer"], c["seed"]]
+        assert r["data.batch_contexts"] != "8" and int(r["data.batch_contexts"]) * int(r["optim.accumulate"]) == 4       # 4 contexts an update
+        assert int(r["trainable.calibration_batches"]) * int(r["data.batch_contexts"]) == (500 if c["arm"] == "band" else 128)
+        assert r["model.dtype"] == "bfloat16"
+        assert r["optim.max_grad_norm"] == "10.0" and r["optim.train_contexts"] in ("20000", "0")
+    for (test, arm, count, seed), r in resolved.items():
+        ref = resolved["il8", arm, count, seed]
+        assert {k for k in set(r) | set(ref) if r.get(k) != ref.get(k)} <= forced, (test, arm, count, seed)
+    manifest = json.loads((ROOT / "configs" / "main-table" / "MANIFEST.json").read_text())
+    assert [(m["run"], m["repeats"]) for m in manifest] == [(c["run"], c["repeats"]) for c in cells]
+    assert sum(m["repeats"] is not None for m in manifest) == 92 and all(m["path"] == f"runs/{m['run']}" for m in manifest)
     text = (ROOT / "scripts" / "cluster" / "README.md").read_text()
     assert f"**the last list: {len(names)} runs on four\nmodels**" in text and f"SUMMARY {len(names)} runs: all done" in text
-    small = sum(n.startswith(("il06-", "il17-")) for n in names)
-    assert f"| 3 | {sum(n.startswith('il06-') for n in repeats)} + {sum(n.startswith('il17-') for n in repeats)} |" in text and small == 36 + 32
     assert f"{len(names)} runs" in (ROOT / "scripts" / "cluster" / "CLAUDE.md").read_text()
     script = (ROOT / "scripts" / "cluster" / "run_day.sh").read_text()
     assert "plan.py --final" in script and "save.py --run" in script
     assert script.index("save.py --run") < script.index('rm -f "runs/$n/checkpoint.pt"')      # sent before it is deleted
-    for n in names:                                                                  # every model's runs are scored and sent
-        assert n.split("-")[0] in ("il06", "il17", "il8", "il14")
-    assert re.search(r"il06-\*\) model=Qwen/Qwen3-0\.6B", script) and re.search(r"il17-\*\) model=Qwen/Qwen3-1\.7B", script)
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import load_saved
+    assert load_saved.cell("qwen3-0.6b", "lagrangian mask", 64, 42)["run"] == "il06-joint-cut-track-bw0.5-thr0.005-fresh-b1-clip10-K1792-s42"
 
 
 def test_a_checkpoint_goes_public_only_when_the_private_repository_is_full(tmp_path, monkeypatch):

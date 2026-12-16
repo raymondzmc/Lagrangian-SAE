@@ -1,3 +1,21 @@
+# Decisions of 15 Dec 2026 (lead author), late evening: the main table
+
+- The main table is **six arms x three seeds x four budgets on each of four models: 72 runs a model, 288 in all**
+  (Top-k Only and Percentile Band get seeds 0 and 1). Searches and ablations are apart from it.
+- **One recipe on all four models** (the large models' stable recipe; `published.main_table`, `configs/main-table/`):
+  Qwen3-0.6B's and Qwen3-1.7B's 72 runs each are made again in it. Their earlier runs stay as the record their
+  ablations and rate searches were made in; the report's small-model tables are of those earlier runs until the new
+  ones are back, and `scripts/published_tables.py` still reads the earlier names.
+- **All 288 are made on the co-author's cluster** (`LSAE_PLAN=final`, 294 runs with the rate check last) and stored
+  one way: `runs/<run>/` with its checkpoint in the private dataset `lsae-cluster`, the cell of each run in
+  `configs/main-table/MANIFEST.json`, loaded by `scripts/load_saved.py`. Fir's jobs were cancelled at the lead
+  author's word. The checkpoints on the laptop are kept and are not on Hugging Face.
+- Still to do when the runs are back: point the tables at the new names, regenerate the report, the Qwen3-14B
+  section, the rate check, and the audit's wording points (the lead over Tracked Cut-off at 256 a layer on
+  Qwen3-8B is 1.3%: a tie).
+
+---
+
 # Decisions of 15 Dec 2026 (lead author), evening
 
 - **M1, R1 and the percentile-band mask with our trained correction (M3 (C)) are removed from the results

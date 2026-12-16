@@ -69,35 +69,29 @@ def ordered(contexts: int, first8: bool = False) -> list[dict]:
     return out
 
 
-SAVED = Path(__file__).resolve().parents[2] / "configs" / "saved-models"
+MAIN = Path(__file__).resolve().parents[2] / "configs" / "main-table"
 
 
 def final() -> list[dict]:
-    """The last list (15 Dec), in order of priority: with it the main table has, on each of the four models, six arms
-    on three seeds at four budgets (72 runs a model), each with its trained weights kept. Its runs are of two kinds.
-    New results: on Qwen3-14B the three arms it lacks (Top-k + Rank-1 Correction, Percentile Band, Top-k Only; 36
-    runs), and on the other three models seeds 0 and 1 of the two arms that train nothing (16 runs a model). Repeats:
-    every reported run whose trained weights were not kept, again from its own config under a ``-ck`` name
-    (``configs/saved-models``, written by ``scripts/derive_saved.py``; ``SOURCES.json`` there names each one's first
-    run). Order: the new results on Qwen3-14B, the other models' new seeds, the two small models' repeats (half an
-    hour to an hour each), then the repeats on Qwen3-8B and on Qwen3-14B, 64 and 128 a layer first. Last, and not
-    part of the main table: a check of Qwen3-8B's rate (the three main arms at a third and three times it)."""
-    import json
-
+    """The last list (15 Dec): the whole main table in one recipe, and nothing of it left on another machine. Four
+    models x six arms x four budgets x three seeds = 288 runs (``lsae.experiments.published.main_table``; the cell
+    of each is in ``configs/main-table/MANIFEST.json``), every one with its trained weights uploaded. On Qwen3-0.6B
+    and Qwen3-1.7B all 72 are new: the large models' recipe replaces theirs. On Qwen3-8B and Qwen3-14B a cell that
+    was reported is run again under a ``-ck`` name, because its weights were not kept. Order: what has no result
+    yet first (Qwen3-14B's three missing arms, the two small models, the new seeds on Qwen3-8B), then the repeats on
+    Qwen3-8B and Qwen3-14B, each group with 64 and 128 a layer and seed 42 first. Last, and not part of the main
+    table: a check of Qwen3-8B's rate (the three main arms at a third and three times it)."""
     from lsae.experiments import published
 
-    baselines = published.model_configs("il14")
-    new = baselines["rank1"] + baselines["band"] + baselines["alone"] + published.other_seeds("il14")
-    for test in ("il06", "il17", "il8"):
-        new += published.other_seeds(test)
-    sources = json.loads((SAVED / "SOURCES.json").read_text())
+    cells = published.main_table()
 
-    def repeats(test: str) -> list[dict]:
-        names = [n for n, s in sources.items() if s["test"] == test]
-        names.sort(key=lambda n: (sources[n]["count"] not in (64, 128), sources[n]["seed"] != 42))     # stable: the main budgets, seed 42 first
-        return [yaml.safe_load((SAVED / f"{n}.yaml").read_text()) for n in names]
+    def group(cell: dict) -> int:
+        if cell["repeats"] is None:
+            return {"il14": 0, "il06": 1, "il17": 2, "il8": 3}[cell["test"]]
+        return 4 if cell["test"] == "il8" else 5
 
-    return new + repeats("il06") + repeats("il17") + repeats("il8") + repeats("il14") + published.rate_check()
+    cells.sort(key=lambda c: (group(c), c["neurons_a_layer"] not in (64, 128), c["seed"] != 42))      # stable within a group
+    return [c["config"] for c in cells] + published.rate_check()
 
 
 def check(first8: bool = False) -> list[dict]:

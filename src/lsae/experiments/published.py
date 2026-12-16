@@ -379,3 +379,109 @@ def health(runs: Path, run: str) -> dict:
                     "train_kl_change_over_last_tenth": later / earlier - 1})
     out["failed"] = out["probe_kl_end"] > out["probe_kl_start"]
     return out
+
+
+# ----------------------------------------------------------------------------------- the main table in one recipe (15 Dec)
+#
+# The lead author's decision of 15 Dec: the main table is six arms on three seeds at four budgets on each of the four
+# models, every run in ONE recipe, the large models' stable one (4 contexts an update as 2 x 2 or 1 x 4, 20,000
+# contexts, 5,000 updates, gradient norm clipped at 10, the frozen model in half precision, Adam's fused step,
+# Lagrangian Mask's cut-off following the batch and no averaged thresholds). Only what a model forces differs: its
+# name and sizes, how the 4 contexts are split (memory), and each arm's rate, which stays the one chosen on that
+# model's validation contexts. Qwen3-0.6B's and Qwen3-1.7B's earlier runs (8 contexts an update on the first, no
+# clipping, single precision) stay as the record their ablations and searches were made in.
+
+MAIN_ARMS = ("alone", "tuned", "rank1", "band", "cutoff", "method")
+PAPER_NAMES = {"alone": "Top-k Only", "tuned": "Top-k + Correction", "rank1": "Top-k + Rank-1 Correction", "band": "Percentile Band",
+               "cutoff": "Tracked Cut-off", "method": "Lagrangian Mask"}
+SMALL = ("il06", "il17")
+# what the cluster job of 11 Dec and the Alliance runs of 15 Dec reported, without their weights on Hugging Face:
+# these cells are run again under a ``-ck`` name (``-ck2`` in place of a ``-ck`` the name has)
+REPORTED_LARGE = {"il8": {"tuned": SEEDS, "cutoff": SEEDS, "method": SEEDS, "rank1": SEEDS, "band": (SEED,), "alone": (SEED,)},
+                  "il14": {"tuned": SEEDS, "cutoff": SEEDS, "method": SEEDS}}
+
+
+def _stable(c: dict) -> dict:
+    """A Qwen3-0.6B or Qwen3-1.7B config put into the large models' stable recipe (``improve.large_configs``)."""
+    trained = c["optim"]["train_contexts"] > 0
+    c["data"]["batch_contexts"] = c["eval"]["batch_contexts"] = 2
+    c["optim"]["accumulate"] = 2
+    if c["trainable"].get("calibration_contexts") is None:
+        c["trainable"]["calibration_batches"] = 64                  # 128 contexts, as on every model
+    else:                                                           # a band mask: its 500 contexts, in batches of 2 (not read)
+        c["trainable"]["calibration_batches"] = math.ceil(c["trainable"]["calibration_contexts"] / 2)
+    last = c["data"]["val"][1]
+    c["log"]["probe"]["rows"] = [last - 4, last]
+    c["log"]["snapshot_at"] = []
+    c["model"]["dtype"] = "bfloat16"
+    c["optim"]["max_grad_norm"] = improve.LARGE_CLIP
+    c["optim"]["fused"] = True
+    c["log"]["probe"]["lean"] = True
+    if trained:
+        c["optim"]["train_contexts"] = LARGE_CONTEXTS
+        c["trainable"]["slice_gradients"] = True
+    mask = c["trainable"]["mask"]
+    arm = c["run"]["arm"]
+    if mask.get("kind") == "threshold" and arm.startswith("joint-cut-bw"):
+        mask["track_cut"] = improve.TRACK
+        arm = arm.replace("joint-cut-bw", "joint-cut-track-bw")
+    if mask.get("average_from_step") is not None:
+        mask["average_from_step"] = None
+    return improve.named(c, f"{arm}-clip{improve.LARGE_CLIP:g}")
+
+
+def _small(test: str, arm: str, count: int, seed: int) -> dict:
+    """An arm of the main table on a small model as it was reported, before the one recipe is applied."""
+    if arm == "tuned":
+        return tuned(count, seed, test)
+    if arm == "rank1":
+        return rank1(count, seed, test)
+    if arm == "band":
+        return band(count, seed, False, test)
+    if arm == "alone":
+        return alone_on(count, test, seed)       # the tuned arm without its correction, on every model
+    if arm == "cutoff":
+        rate = (3e-5 if count == 128 else 1e-4) if test == "il06" else improve.RATE17[count]
+        return improve.tracked_cutoff(test, count, seed, rate)
+    if test == "il06":
+        return improve.kept_form(test, count, seed, bandwidth=improve._width())
+    return improve.kept_form(test, count, seed, improve.FROZEN_RATE17, bandwidth=improve._width(),
+                             arm=f"joint-cut-bw{improve._width():g}-thr0.005-fresh-b1-corr{improve.FROZEN_RATE17:g}")
+
+
+def _large(test: str, arm: str, count: int, seed: int) -> dict:
+    if arm in ("tuned", "cutoff", "method"):
+        key = {"tuned": "topk-rcorr", "cutoff": "cutoff-track", "method": "joint-cut-track"}[arm]
+        runs = improve.large_configs(test, LARGE_CONTEXTS, (seed,), (count,), recipe="stable")
+        return next(c for c in runs if c["run"]["arm"].startswith(key))
+    if arm == "rank1":
+        return rank1(count, seed, test)
+    return band(count, seed, False, test) if arm == "band" else alone_on(count, test, seed)
+
+
+def main_cell(test: str, arm: str, count: int, seed: int) -> tuple[dict, str | None]:
+    """The run of one cell of the main table as the last list makes it, and the reported run it repeats (or None when
+    the cell has no reported run in this recipe)."""
+    if test in SMALL:
+        return _stable(_small(test, arm, count, seed)), None
+    c = _large(test, arm, count, seed)
+    if seed not in REPORTED_LARGE[test].get(arm, ()):
+        return c, None
+    first, k = c["run"]["name"], improve.k_for(test, count)
+    again = first.replace(f"-ck-K{k}-", f"-ck2-K{k}-") if f"-ck-K{k}-" in first else first.replace(f"-K{k}-", f"-ck-K{k}-")
+    c["run"]["name"] = again
+    c["run"]["arm"] = again[len(test) + 1:].rsplit(f"-K{k}-", 1)[0]
+    return c, first
+
+
+def main_table() -> list[dict]:
+    """Every cell of the main table: 4 models x 6 arms x 4 budgets x 3 seeds = 288, each with its config."""
+    out = []
+    for test in TESTS:
+        for arm in MAIN_ARMS:
+            for count in COUNTS:
+                for seed in SEEDS:
+                    config, first = main_cell(test, arm, count, seed)
+                    out.append({"model": MODEL[test], "test": test, "arm": arm, "name": PAPER_NAMES[arm], "neurons_a_layer": count, "seed": seed,
+                                "run": config["run"]["name"], "repeats": first, "config": config})
+    return out

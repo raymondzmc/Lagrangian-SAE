@@ -5,7 +5,7 @@ you have not seen this project before. Read all of it before starting anything.
 
 ## 15 December: the last list (read this first)
 
-The 72 runs described below finished on 11 December. What is asked for now is **the last list: 198 runs on four
+The 72 runs described below finished on 11 December. What is asked for now is **the last list: 294 runs on four
 models**, started with one more word on the same command:
 
 ```bash
@@ -22,26 +22,29 @@ this file holds as written, with these differences:
 
   | Order | Runs | What | About, each, on a card that runs Qwen3-8B in an hour |
   |---|---|---|---|
-  | 1 | 36 | Qwen3-14B, new results: Top-k + Rank-1 Correction (`topk-rcorr-rank1`), Percentile Band (`band-alone`) and Top-k Only (`topk-alone-ck`), three seeds, four budgets | 2.6 hours for the 12 that train; 35 minutes for the 24 that train nothing |
-  | 2 | 48 | The other three models, new results: seeds 0 and 1 of Percentile Band and Top-k Only (nothing is trained) | 5 to 20 minutes |
-  | 3 | 30 + 6 | Qwen3-0.6B and Qwen3-1.7B, repeats of reported runs (names with `-ck` or `-ck2`) | 30 to 60 minutes |
-  | 4 | 36 | Qwen3-8B, repeats of the 11 December runs (`-ck`) | 1.4 hours |
+  | 1 | 36 | Qwen3-14B, the three arms it has no result for: Top-k + Rank-1 Correction (`topk-rcorr-rank1`), Percentile Band (`band-alone`), Top-k Only (`topk-alone`) | 2.6 hours for the 12 that train; 35 minutes for the 24 that train nothing |
+  | 2 | 72 + 72 | Qwen3-0.6B and Qwen3-1.7B, all six arms in the large models' recipe (names with `-clip10`) | 15 minutes and 50 minutes for the 48 a model that train; a few minutes for the rest |
+  | 3 | 16 | Qwen3-8B, seeds 0 and 1 of the two arms that train nothing | 20 minutes |
+  | 4 | 56 | Qwen3-8B, repeats of reported runs (`-ck`, `-ck2`) | 1.4 hours (36 trained in the 11 December job, 12 rank-1); 20 minutes for 8 |
   | 5 | 36 | Qwen3-14B, repeats of the 11 December runs (`-ck`) | 2.6 hours |
   | 6 | 6 | Not part of the main table: Qwen3-8B, the three main arms at rates 1e-5 and 1e-4 (a check of the rate) | 1.4 hours |
 
-  About 225 GPU-hours on such cards: a little over a day on 8 of them. With rows 1 to 5 the paper's main table has,
-  on each of the four models, six arms on three seeds at four budgets: 72 runs a model, each with its weights saved.
-- **A repeat is not a mistake.** The reported runs were collected without their trained weights. Each repeat is the
-  same config under a new name, run so that its checkpoint can be kept; `configs/saved-models/SOURCES.json` names
-  the run each one repeats. Do not skip one because a run with a similar name has finished.
+  About 280 GPU-hours on such cards: a day and a half on 8 of them. Rows 1 to 5 are the paper's whole main table:
+  on each of the four models, six arms on three seeds at four budgets, 72 runs a model and 288 in all, every one in
+  the same recipe and every one with its weights saved. `configs/main-table/MANIFEST.json` names the run of each
+  cell.
+- **A repeat is not a mistake.** On Qwen3-8B and Qwen3-14B the reported runs were collected without their trained
+  weights. Each repeat is the same config under a new name (`-ck`), run so that its checkpoint can be kept; the
+  manifest's `repeats` field names the run it repeats. Do not skip one because a run with a similar name has
+  finished.
 - **Every run's checkpoint is uploaded, and that is the point of the list.** After a run's downstream tasks are
   scored, its folder goes to the dataset repository with its `checkpoint.pt`, the upload is checked (the file is
   there at its full size), and only then is the local checkpoint deleted. The queue's log says
   `checkpoint saved <run>`. If it says `CHECKPOINT NOT SAVED <run>`, the checkpoint is still in `runs/<run>/`:
   read the end of `logs/save.log`, do **not** delete it, and give `bash scripts/cluster/start_here.sh save` once
   the cause is gone (that sends every checkpoint still on the disk). Tell the person at the first such line: the
-  usual cause is the token's permission. All checkpoints together are about 630 GB (8.4 GB for a Qwen3-14B run,
-  4.8 for Qwen3-8B, 1 or less for the small models); the account's private storage had 880 GB free on 15 December.
+  usual cause is the token's permission. All checkpoints together are about 720 GB (8.4 GB for a Qwen3-14B run,
+  4.8 for Qwen3-8B, 1 or less for the small models); the account's private storage had 880 GB free on 15 December, so the last of them may meet the limit.
   If the private repository refuses a checkpoint for the storage limit, that checkpoint goes instead, with the
   run's config and results only, to the public repository `<account>/lsae-checkpoints` (the lead author's decision;
   `logs/save.log` then says `the private repository is full`). Tell the person if that line appears.
@@ -50,11 +53,12 @@ this file holds as written, with these differences:
 - **Memory on the GPU.** Qwen3-14B's rank-1 runs peak at 68 GiB (measured on an 80 GB H100 on 15 December).
 - **The machine check** is not repeated if it passed before on this checkout. The two small models (1.5 and 4 GB)
   are downloaded with the others.
-- **Finished** when `status` shows `SUMMARY 198 runs: all done` and no `CHECKPOINT NOT SAVED` line is left
+- **Finished** when `status` shows `SUMMARY 294 runs: all done` and no `CHECKPOINT NOT SAVED` line is left
   unresolved in `logs/queue-gpu*.log`. Then `bash scripts/cluster/start_here.sh save`.
 - **To load a saved model later**, on any machine with the repository:
-  `hf download <account>/lsae-cluster --repo-type dataset --include "runs/<run>/*" --local-dir .` and then, in
-  Python, `from lsae.run import load_run; cfg, store, model, trainable = load_run("runs/<run>")`.
+  `python scripts/load_saved.py --model Qwen3-8B --arm "Lagrangian Mask" --neurons 64 --seed 42` (it finds the
+  run in the manifest, downloads `runs/<run>/` if it is not there, and loads it); `python scripts/load_saved.py --list`
+  shows, for all 288 cells, which are stored.
 
 In the rest of this file, "72 runs" and the table under "What runs" describe the first list.
 
